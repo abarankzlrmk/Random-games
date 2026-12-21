@@ -1,0 +1,156 @@
+import type { GameDefinition, GameId } from '../types/arcade';
+import { createBottleStreakGame } from './bottleStreak';
+import { createRazorGapGame } from './razorGap';
+import { createPerfectStackGame } from './perfectStack';
+import { createPulseLockGame } from './pulseLock';
+import { createBladeOrbitGame } from './bladeOrbit';
+import { createOverchargeGaugeGame } from './overchargeGauge';
+
+export const GAMES: GameDefinition[] = [
+  {
+    id: 'bottle-streak',
+    title: '100 Şişe',
+    subtitle: 'Keskin Nişan Serisi',
+    tagline: 'Lazer hattındaki şişeleri parçala, sahte bombalara sakın dokunma.',
+    accent: '#10b981',
+    accentSecondary: '#34d399',
+    controlsHint: 'Tıkla / Space: Ateş Et',
+    badge: 'HEDEF 100',
+    factory: createBottleStreakGame,
+    seededScores: [
+      { nickname: 'BurakAim', score: 6850, maxCombo: 19, hoursAgo: 4 },
+      { nickname: 'ZeynepX', score: 5400, maxCombo: 15, hoursAgo: 9 },
+      { nickname: 'Kaan_TR', score: 4250, maxCombo: 12, hoursAgo: 18 },
+      { nickname: 'RefleksBeyi', score: 3400, maxCombo: 10, hoursAgo: 26 },
+      { nickname: 'Ege99', score: 2650, maxCombo: 8, hoursAgo: 41 },
+      { nickname: 'Sila_GG', score: 1950, maxCombo: 6, hoursAgo: 55 },
+      { nickname: 'MertK', score: 1400, maxCombo: 5, hoursAgo: 70 },
+      { nickname: 'DenizPro', score: 950, maxCombo: 4, hoursAgo: 92 },
+      { nickname: 'Selin_01', score: 600, maxCombo: 3, hoursAgo: 120 },
+      { nickname: 'ArdaV', score: 350, maxCombo: 2, hoursAgo: 144 },
+    ],
+  },
+  {
+    id: 'razor-gap',
+    title: 'İnce Geçit',
+    subtitle: 'Milisaniye Atılışı',
+    tagline: 'Kapanan lazer kapılarından tam anında geç. Kıl payı kurtuluş bonus!',
+    accent: '#06b6d4',
+    accentSecondary: '#22d3ee',
+    controlsHint: 'Tıkla / Space: Atıl',
+    badge: 'KIL PAYI',
+    factory: createRazorGapGame,
+    seededScores: [
+      { nickname: 'RefleksBeyi', score: 5200, maxCombo: 16, hoursAgo: 3 },
+      { nickname: 'DenizPro', score: 4300, maxCombo: 13, hoursAgo: 11 },
+      { nickname: 'Sila_GG', score: 3650, maxCombo: 11, hoursAgo: 22 },
+      { nickname: 'Kaan_TR', score: 2900, maxCombo: 9, hoursAgo: 34 },
+      { nickname: 'ZeynepX', score: 2300, maxCombo: 7, hoursAgo: 48 },
+      { nickname: 'ArdaV', score: 1750, maxCombo: 6, hoursAgo: 66 },
+      { nickname: 'BurakAim', score: 1250, maxCombo: 5, hoursAgo: 80 },
+      { nickname: 'Ege99', score: 850, maxCombo: 3, hoursAgo: 105 },
+      { nickname: 'MertK', score: 550, maxCombo: 2, hoursAgo: 130 },
+      { nickname: 'Selin_01', score: 300, maxCombo: 2, hoursAgo: 160 },
+    ],
+  },
+  {
+    id: 'perfect-stack',
+    title: 'Mükemmel İstif',
+    subtitle: 'Kule Hizalama',
+    tagline: 'Kayan blokları tam hizada bırak. 3 tam isabet bloğu genişletir.',
+    accent: '#f59e0b',
+    accentSecondary: '#facc15',
+    controlsHint: 'Tıkla / Space: Bırak',
+    badge: 'FEVER',
+    factory: createPerfectStackGame,
+    seededScores: [
+      { nickname: 'Selin_01', score: 4800, maxCombo: 14, hoursAgo: 5 },
+      { nickname: 'Ege99', score: 3950, maxCombo: 12, hoursAgo: 14 },
+      { nickname: 'ZeynepX', score: 3200, maxCombo: 10, hoursAgo: 25 },
+      { nickname: 'MertK', score: 2550, maxCombo: 8, hoursAgo: 39 },
+      { nickname: 'Kaan_TR', score: 1950, maxCombo: 6, hoursAgo: 52 },
+      { nickname: 'DenizPro', score: 1500, maxCombo: 5, hoursAgo: 68 },
+      { nickname: 'Sila_GG', score: 1100, maxCombo: 4, hoursAgo: 84 },
+      { nickname: 'BurakAim', score: 750, maxCombo: 3, hoursAgo: 108 },
+      { nickname: 'ArdaV', score: 450, maxCombo: 2, hoursAgo: 132 },
+      { nickname: 'RefleksBeyi', score: 250, maxCombo: 1, hoursAgo: 155 },
+    ],
+  },
+  {
+    id: 'pulse-lock',
+    title: 'Tam Zamanında',
+    subtitle: 'Halka Kilidi',
+    tagline: 'Dönen ibreyi küçülen hedefin tam sarı çekirdeğinde durdur.',
+    accent: '#a855f7',
+    accentSecondary: '#d8b4fe',
+    controlsHint: 'Tıkla / Space: Kilitle',
+    badge: 'KRİTİK x3',
+    factory: createPulseLockGame,
+    seededScores: [
+      { nickname: 'ZeynepX', score: 7400, maxCombo: 20, hoursAgo: 2 },
+      { nickname: 'Kaan_TR', score: 5900, maxCombo: 16, hoursAgo: 8 },
+      { nickname: 'Sila_GG', score: 4650, maxCombo: 13, hoursAgo: 19 },
+      { nickname: 'RefleksBeyi', score: 3700, maxCombo: 11, hoursAgo: 31 },
+      { nickname: 'BurakAim', score: 2850, maxCombo: 9, hoursAgo: 45 },
+      { nickname: 'Selin_01', score: 2100, maxCombo: 7, hoursAgo: 60 },
+      { nickname: 'Ege99', score: 1500, maxCombo: 5, hoursAgo: 78 },
+      { nickname: 'MertK', score: 1000, maxCombo: 4, hoursAgo: 102 },
+      { nickname: 'DenizPro', score: 650, maxCombo: 3, hoursAgo: 126 },
+      { nickname: 'ArdaV', score: 350, maxCombo: 2, hoursAgo: 150 },
+    ],
+  },
+  {
+    id: 'blade-orbit',
+    title: 'Bıçak Çarkı',
+    subtitle: 'Dönen Hedef',
+    tagline: 'Ters yöne zıplayan çarka bıçak fırlat, diğer bıçaklara çarpma.',
+    accent: '#f43f5e',
+    accentSecondary: '#fb7185',
+    controlsHint: 'Tıkla / Space: Fırlat',
+    badge: 'AŞAMALI',
+    factory: createBladeOrbitGame,
+    seededScores: [
+      { nickname: 'Kaan_TR', score: 4950, maxCombo: 18, hoursAgo: 6 },
+      { nickname: 'BurakAim', score: 4100, maxCombo: 15, hoursAgo: 15 },
+      { nickname: 'ArdaV', score: 3350, maxCombo: 12, hoursAgo: 28 },
+      { nickname: 'MertK', score: 2700, maxCombo: 10, hoursAgo: 40 },
+      { nickname: 'DenizPro', score: 2100, maxCombo: 8, hoursAgo: 56 },
+      { nickname: 'ZeynepX', score: 1600, maxCombo: 6, hoursAgo: 74 },
+      { nickname: 'RefleksBeyi', score: 1150, maxCombo: 5, hoursAgo: 90 },
+      { nickname: 'Sila_GG', score: 800, maxCombo: 4, hoursAgo: 112 },
+      { nickname: 'Ege99', score: 500, maxCombo: 3, hoursAgo: 136 },
+      { nickname: 'Selin_01', score: 250, maxCombo: 2, hoursAgo: 165 },
+    ],
+  },
+  {
+    id: 'overcharge-gauge',
+    title: 'Ölçer Patlaması',
+    subtitle: 'Aşırı Yük Kontrolü',
+    tagline: 'İbreyi hareketli yeşil bölgede durdur. Kırmızıya basarsan patlar!',
+    accent: '#3b82f6',
+    accentSecondary: '#60a5fa',
+    controlsHint: 'Tıkla / Space: Durdur',
+    badge: '3 KALKAN',
+    factory: createOverchargeGaugeGame,
+    seededScores: [
+      { nickname: 'MertK', score: 5600, maxCombo: 17, hoursAgo: 4 },
+      { nickname: 'Sila_GG', score: 4550, maxCombo: 14, hoursAgo: 13 },
+      { nickname: 'RefleksBeyi', score: 3750, maxCombo: 12, hoursAgo: 24 },
+      { nickname: 'Ege99', score: 2950, maxCombo: 9, hoursAgo: 37 },
+      { nickname: 'ZeynepX', score: 2300, maxCombo: 8, hoursAgo: 50 },
+      { nickname: 'BurakAim', score: 1750, maxCombo: 6, hoursAgo: 64 },
+      { nickname: 'Kaan_TR', score: 1250, maxCombo: 5, hoursAgo: 86 },
+      { nickname: 'Selin_01', score: 850, maxCombo: 3, hoursAgo: 110 },
+      { nickname: 'DenizPro', score: 550, maxCombo: 2, hoursAgo: 138 },
+      { nickname: 'ArdaV', score: 300, maxCombo: 1, hoursAgo: 168 },
+    ],
+  },
+];
+
+export function getGameById(id: GameId): GameDefinition {
+  const found = GAMES.find((g) => g.id === id);
+  if (!found) {
+    throw new Error(`Unknown game id: ${id}`);
+  }
+  return found;
+}

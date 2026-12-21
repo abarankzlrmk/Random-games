@@ -1,0 +1,523 @@
+import type { GameCallbacks, MiniGameInstance } from '../../types/arcade';
+import { arcadeAudio } from '../../utils/audio';
+import {
+  FloatingTextSystem,
+  HitStop,
+  ParticleSystem,
+  ScreenShake,
+  drawFeverBackground,
+  drawStartPrompt,
+  drawTierHud,
+  getMultiplier,
+  hexToRgba,
+  setupHiDPICanvas,
+} from '../../utils/canvasEffects';
+import { DifficultyTracker, getEscalatedAccent } from '../../utils/difficulty';
+
+const ACCENT = '#3b82f6';
+const START_ANGLE = Math.PI * 0.92; // lower-left
+const END_ANGLE = Math.PI * 2.08;   // lower-right (208 deg sweep)
+const TOTAL_SWEEP = END_ANGLE - START_ANGLE;
+const RED_ZONE_START = 0.80; // clear, dangerous overload zone (0.80..1.00)
+
+export function createOverchargeGaugeGame(
+  canvas: HTMLCanvasElement,
+  callbacks: GameCallbacks
+): MiniGameInstance {
+  let width = canvas.clientWidth || 800;
+  let height = canvas.clientHeight || 520;
+  let ctx = setupHiDPICanvas(canvas, width, height).ctx;
+
+  const particles = new ParticleSystem();
+  const texts = new FloatingTextSystem();
+  const shake = new ScreenShake();
+  const hitStop = new HitStop();
+  const difficulty = new DifficultyTracker();
+
+  let rafId = 0;
+  let lastTime = performance.now();
+  let time = 0;
+
+  let phase: 'ready' | 'playing' | 'gameover' = 'ready';
+  let score = 0;
+  let combo = 0;
+  let maxCombo = 0;
+  let hits = 0;
+  let stability = 3;
+  let diffFactor = 0;
+
+  let needlePos = 0.1; // 0..1
+  let needleDir = 1;
+  let needleSpeed = 0.68; // normalized sweeps per sec
+  let sweetCenter = 0.52;
+  let sweetWidth = 0.175;
+  let driftDir = 1;
+  let hitFlash = 0;
+
+  // Logical core pressure / decay timer so player can't sit idle forever
+  let pressure = 0; // 0..1 (reaches 1 -> core overheats & drains 1 stability shield)
+  let redWallGrace = 0; // prevents double-penalizing right after a hit/rebound
+  let warnTickTimer = 0;
+
+  const normToAngle = (n: number) => START_ANGLE + n * TOTAL_SWEEP;
+
+  function relocateSweetSpot(): void {
+    sweetWidth = Math.max(0.095, 0.175 - diffFactor * 0.08);
+    let next = sweetCenter;
+    for (let i = 0; i < 16; i++) {
+      const cand = 0.13 + Math.random() * 0.58; // safely inside [0.13, 0.71]
+      if (Math.abs(cand - sweetCenter) > 0.16 && Math.abs(cand - needlePos) > 0.22) {
+        next = cand;
+        break;
+      }
+    }
+    sweetCenter = next;
+    driftDir = Math.random() > 0.5 ? 1 : -1;
+    redWallGrace = 0.35;
+  }
+
+  function reset(): void {
+    phase = 'ready';
+    score = 0;
+    combo = 0;
+    maxCombo = 0;
+    hits = 0;
+    stability = 3;
+    diffFactor = 0;
+    needlePos = 0.08;
+    needleDir = 1;
+    needleSpeed = 0.68;
+    sweetCenter = 0.52;
+    sweetWidth = 0.175;
+    driftDir = 1;
+    hitFlash = 0;
+    pressure = 0;
+    redWallGrace = 0;
+    warnTickTimer = 0;
+    particles.clear();
+    texts.clear();
+    hitStop.reset();
+    difficulty.reset();
+    callbacks.onScoreChange(0, 0, 1);
+  }
+
+  function endGame(reason: string, explode = false): void {
+    if (phase === 'gameover') return;
+    phase = 'gameover';
+    arcadeAudio.playFail();
+    shake.trigger(explode ? 24 : 15);
+    const cx = width / 2;
+    const cy = height * 0.62;
+    particles.burst(cx, cy, '#ef4444', explode ? 38 : 24, 'shard', explode ? 380 : 260);
+    particles.burst(cx, cy, '#f97316', 24, 'spark', 290);
+    particles.burst(cx, cy, '#facc15', 1, 'ring', 150);
+    callbacks.onGameOver({
+      score,
+      maxCombo,
+      reason,
+      extraStat: `${hits} Yükleme`,
+    });
+  }
+
+  function drainShield(label: string, failReason: string, tipX: number, tipY: number): boolean {
+    combo = 0;
+    stability -= 1;
+    shake.trigger(12);
+    arcadeAudio.playMetalClink();
+    particles.burst(tipX, tipY, '#f97316', 18, 'spark', 240);
+    const cx = width / 2;
+    const cy = height * 0.62;
+    const r = Math.min(195, Math.min(width, height) * 0.36);
+    texts.spawn(cx, cy - r * 0.56, label, '#fb923c', 1.15);
+
+    if (stability <= 0) {
+      endGame(failReason, true);
+      return true;
+    }
+    callbacks.onScoreChange(score, combo, getMultiplier(combo));
+    return false;
+  }
+
+  function triggerAction(): void {
+    if (phase === 'gameover') return;
+    arcadeAudio.unlock();
+
+    if (phase === 'ready') {
+      phase = 'playing';
+      callbacks.onStarted?.();
+      return;
+    }
+
+    const cx = width / 2;
+    const cy = height * 0.62;
+    const r = Math.min(195, Math.min(width, height) * 0.36);
+    const ang = normToAngle(needlePos);
+    const tipX = cx + Math.cos(ang) * r;
+    const tipY = cy + Math.sin(ang) * r;
+
+    // 1. Red Overload Zone: instant core explosion!
+    if (needlePos >= RED_ZONE_START) {
+      texts.spawn(cx, cy - r * 0.65, 'AŞIRI YÜK PATLAMASI!', '#ef4444', 1.32);
+      endGame('Kırmızı aşırı yük bölgesinde bastın', true);
+      return;
+    }
+
+    const dist = Math.abs(needlePos - sweetCenter);
+    const halfSweet = sweetWidth / 2;
+    const coreHalf = halfSweet * 0.36;
+
+    // 2. Sweet Spot Core
+    if (dist <= coreHalf) {
+      hits += 1;
+      combo += 1;
+      maxCombo = Math.max(maxCombo, combo);
+      hitStop.trigger(0.04);
+      shake.trigger(7.5);
+      hitFlash = 1;
+      pressure = 0; // vent core pressure completely!
+      const mult = getMultiplier(combo);
+      const pts = 130 * mult;
+      score += pts;
+      arcadeAudio.playCritical();
+      arcadeAudio.playComboChime(combo, difficulty.tier);
+      particles.burst(tipX, tipY, '#facc15', 22, 'spark', 300);
+      particles.burst(cx, cy, '#38bdf8', 1, 'ring', r * 0.85);
+      texts.spawn(cx, cy - r * 0.58, `TAM İSABET +${pts}`, '#facc15', 1.24);
+      relocateSweetSpot();
+    } else if (dist <= halfSweet) {
+      // 3. Outer Sweet Spot
+      hits += 1;
+      combo += 1;
+      maxCombo = Math.max(maxCombo, combo);
+      shake.trigger(3.5);
+      hitFlash = 0.7;
+      pressure = 0; // vent core pressure completely!
+      const mult = getMultiplier(combo);
+      const pts = 75 * mult;
+      score += pts;
+      arcadeAudio.playComboChime(combo, difficulty.tier);
+      particles.burst(tipX, tipY, '#34d399', 14, 'spark', 210);
+      texts.spawn(cx, cy - r * 0.55, `İYİ +${pts}`, '#34d399', 1.04);
+      relocateSweetSpot();
+    } else {
+      // 4. Safe / Weak Zone: resets streak, drains 1 shield, vents half pressure
+      pressure = Math.max(0, pressure * 0.45);
+      const dead = drainShield('SERİ BOZULDU!', 'Stabilite kalkanları tükendi', tipX, tipY);
+      if (dead) return;
+      relocateSweetSpot();
+    }
+
+    callbacks.onScoreChange(score, combo, getMultiplier(combo));
+  }
+
+  function update(dt: number): void {
+    time += dt;
+    shake.update(dt);
+    particles.update(dt);
+    texts.update(dt);
+    hitFlash = Math.max(0, hitFlash - dt * 4.5);
+    redWallGrace = Math.max(0, redWallGrace - dt);
+
+    const diffState = difficulty.update(dt, hits, phase === 'playing');
+    diffFactor = diffState.factor;
+    if (diffState.leveledUp) {
+      arcadeAudio.playPhaseUp(diffState.tier);
+      particles.burst(
+        width / 2,
+        height * 0.62,
+        getEscalatedAccent(ACCENT, diffState.tier, combo),
+        1,
+        'ring',
+        150
+      );
+    }
+
+    if (phase === 'gameover') return;
+    if (hitStop.consume(dt)) return;
+
+    // Escalate needle swing speed sharply (0.68 -> 1.72 sweeps/s)
+    needleSpeed = Math.min(1.72, 0.68 + diffFactor * 1.04);
+    const factor = phase === 'ready' ? 0.55 : 1;
+    needlePos += needleDir * needleSpeed * factor * dt;
+
+    // Gentle sweet-spot drift at tier >= 2
+    if (phase === 'playing' && difficulty.tier >= 2) {
+      const driftSpeed = 0.08 + (difficulty.tier - 2) * 0.05;
+      sweetCenter += driftDir * driftSpeed * dt;
+      const minC = 0.12 + sweetWidth / 2;
+      const maxC = RED_ZONE_START - 0.04 - sweetWidth / 2;
+      if (sweetCenter > maxC) {
+        sweetCenter = maxC;
+        driftDir = -1;
+      } else if (sweetCenter < minC) {
+        sweetCenter = minC;
+        driftDir = 1;
+      }
+    }
+
+    // Core Pressure buildup during active play (prevents stalling forever)
+    if (phase === 'playing') {
+      const pressureRate = 0.21 + diffFactor * 0.23; // ~4.8s at Tier 0 -> ~2.3s at Tier 4
+      pressure = Math.min(1, pressure + pressureRate * dt);
+
+      if (pressure >= 0.72) {
+        warnTickTimer -= dt;
+        if (warnTickTimer <= 0) {
+          arcadeAudio.playWarningTick((pressure - 0.72) / 0.28);
+          warnTickTimer = Math.max(0.16, 0.36 - (pressure - 0.72) * 0.6);
+        }
+      }
+
+      if (pressure >= 1) {
+        const cx = width / 2;
+        const cy = height * 0.62;
+        pressure = 0.25;
+        const dead = drainShield('AŞIRI ISINMA!', 'Basınç limiti aşıldı, çekirdek patladı', cx, cy);
+        if (dead) return;
+      }
+    }
+
+    // Red limit wall slam penalty (letting the needle slam past the red limit!)
+    if (needlePos >= 1) {
+      needlePos = 1;
+      needleDir = -1;
+      if (phase === 'playing' && redWallGrace <= 0) {
+        redWallGrace = 0.55;
+        pressure = Math.min(0.95, pressure + 0.25);
+        const cx = width / 2;
+        const cy = height * 0.62;
+        const r = Math.min(195, Math.min(width, height) * 0.36);
+        const ang = normToAngle(1);
+        const tipX = cx + Math.cos(ang) * r;
+        const tipY = cy + Math.sin(ang) * r;
+        const dead = drainShield('AŞIRI BASINÇ!', 'İbre kırmızı duvarda patladı', tipX, tipY);
+        if (dead) return;
+      }
+    } else if (needlePos <= 0) {
+      needlePos = 0;
+      needleDir = 1;
+    }
+  }
+
+  function render(): void {
+    const cx = width / 2;
+    const cy = height * 0.62;
+    const r = Math.min(195, Math.min(width, height) * 0.36);
+    const offset = shake.getOffset();
+    const liveAccent = getEscalatedAccent(ACCENT, difficulty.tier, combo);
+
+    ctx.save();
+    drawFeverBackground(
+      ctx,
+      width,
+      height,
+      ACCENT,
+      combo,
+      time,
+      difficulty.tier,
+      difficulty.phaseFlash
+    );
+    ctx.translate(offset.x, offset.y);
+
+    // Base Safe/Weak arc track
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+    ctx.lineWidth = 30;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, START_ANGLE, END_ANGLE);
+    ctx.stroke();
+
+    // Red Overload danger zone (0.80 -> 1.00)
+    ctx.save();
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 30;
+    ctx.lineCap = 'butt';
+    ctx.shadowColor = '#ef4444';
+    ctx.shadowBlur = needlePos >= RED_ZONE_START ? 26 : 16;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, normToAngle(RED_ZONE_START), END_ANGLE);
+    ctx.stroke();
+    ctx.restore();
+
+    // Sweet spot zone (emerald target)
+    const swStart = normToAngle(Math.max(0, sweetCenter - sweetWidth / 2));
+    const swEnd = normToAngle(Math.min(RED_ZONE_START, sweetCenter + sweetWidth / 2));
+    ctx.save();
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 32;
+    ctx.lineCap = 'butt';
+    ctx.shadowColor = '#10b981';
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, swStart, swEnd);
+    ctx.stroke();
+
+    // Golden critical core inside sweet spot
+    const cStart = normToAngle(sweetCenter - (sweetWidth * 0.36) / 2);
+    const cEnd = normToAngle(sweetCenter + (sweetWidth * 0.36) / 2);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 34;
+    ctx.shadowColor = '#facc15';
+    ctx.shadowBlur = 22;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, cStart, cEnd);
+    ctx.stroke();
+    ctx.restore();
+
+    // Tick marks along outer rim
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.28)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= 20; i++) {
+      const a = normToAngle(i / 20);
+      const inner = r + 22;
+      const outer = r + (i % 5 === 0 ? 34 : 28);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+      ctx.lineTo(cx + Math.cos(a) * outer, cy + Math.sin(a) * outer);
+      ctx.stroke();
+    }
+
+    // Center core reactor + live Pressure Decay Ring
+    const coreGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 50);
+    coreGrad.addColorStop(
+      0,
+      hitFlash > 0.2
+        ? '#fef08a'
+        : pressure > 0.75
+          ? '#ef4444'
+          : hexToRgba(liveAccent, 0.9)
+    );
+    coreGrad.addColorStop(1, '#0f172a');
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pressure ring background track
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Active pressure fill ring
+    if (pressure > 0.01) {
+      const pColor = pressure > 0.75 ? '#ef4444' : pressure > 0.48 ? '#f59e0b' : '#38bdf8';
+      ctx.save();
+      ctx.strokeStyle = pColor;
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = pColor;
+      ctx.shadowBlur = pressure > 0.75 ? 16 : 8;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 52, -Math.PI / 2, -Math.PI / 2 + pressure * Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Pressure % text inside core
+    ctx.save();
+    ctx.font = '800 13px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = pressure > 0.75 ? '#fecaca' : '#f8fafc';
+    ctx.fillText(`${Math.round(pressure * 100)}%`, cx, cy + 24);
+    ctx.restore();
+
+    // Stability shield pips under core
+    for (let i = 0; i < 3; i++) {
+      const px = cx + (i - 1) * 32;
+      const py = cy + 88;
+      const active = i < stability;
+      ctx.fillStyle = active ? '#38bdf8' : 'rgba(148, 163, 184, 0.2)';
+      ctx.shadowColor = active ? '#38bdf8' : 'transparent';
+      ctx.shadowBlur = active ? 10 : 0;
+      ctx.beginPath();
+      ctx.roundRect(px - 11, py - 4.5, 22, 9, 999);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+
+    ctx.font = '700 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+    ctx.fillText('BASINÇ & KALKAN', cx, cy + 108);
+
+    // Needle
+    const ang = normToAngle(needlePos);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    ctx.fillStyle = needlePos >= RED_ZONE_START ? '#ef4444' : '#f8fafc';
+    ctx.shadowColor = needlePos >= RED_ZONE_START ? '#ef4444' : '#38bdf8';
+    ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.moveTo(0, -6);
+    ctx.lineTo(r + 14, -2);
+    ctx.lineTo(r + 14, 2);
+    ctx.lineTo(0, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Center cap
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Danger label (clamped so it never clips on narrow screens)
+    ctx.save();
+    ctx.font = '700 10px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#f87171';
+    ctx.textAlign = 'center';
+    const dAng = normToAngle(0.92);
+    const labelX = Math.min(width - 36, Math.max(36, cx + Math.cos(dAng) * (r + 36)));
+    const labelY = cy + Math.sin(dAng) * (r + 36) + 22;
+    ctx.fillText('AŞIRI YÜK', labelX, labelY);
+    ctx.restore();
+
+    particles.draw(ctx);
+    texts.draw(ctx);
+
+    drawTierHud(
+      ctx,
+      width,
+      height,
+      difficulty.tier,
+      ACCENT,
+      difficulty.bannerText,
+      difficulty.getBannerAlpha()
+    );
+
+    if (phase === 'ready') {
+      drawStartPrompt(ctx, width, height, ACCENT, 'BASINÇ DOLMADAN YEŞİLDE DURDUR', time);
+    }
+
+    ctx.restore();
+  }
+
+  function loop(now: number): void {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+    lastTime = now;
+    update(dt);
+    render();
+    rafId = requestAnimationFrame(loop);
+  }
+
+  reset();
+  rafId = requestAnimationFrame(loop);
+
+  return {
+    triggerAction,
+    restart: reset,
+    resize(w: number, h: number) {
+      width = w;
+      height = h;
+      ctx = setupHiDPICanvas(canvas, width, height).ctx;
+    },
+    destroy() {
+      cancelAnimationFrame(rafId);
+    },
+  };
+}

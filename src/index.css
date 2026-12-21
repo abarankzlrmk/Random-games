@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --color-arcade-bg: #0b0d12;
+  --color-arcade-surface: #131722;
+  --color-arcade-elevated: #1a2030;
+  --color-arcade-border: rgba(148, 163, 184, 0.14);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: #0b0d12;
+    font-family: var(--font-sans);
+  }
+
+  button {
+    cursor: pointer;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.arcade-grid-bg {
+  background-image:
+    radial-gradient(circle at 20% 0%, rgba(16, 185, 129, 0.08), transparent 42%),
+    radial-gradient(circle at 80% 10%, rgba(56, 189, 248, 0.07), transparent 40%),
+    linear-gradient(rgba(148, 163, 184, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
+}
+
+.touch-canvas {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Custom thin scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0b0d12;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+/* Card preview animations */
+@keyframes previewScrollLeft {
+  0% { transform: translateX(130px); }
+  100% { transform: translateX(-110px); }
+}
+
+@keyframes previewGateClose {
+  0%, 100% { transform: scaleY(0.32); }
+  50% { transform: scaleY(0.88); }
+}
+
+@keyframes previewOrbPulse {
+  0%, 100% { transform: translateX(-28px) scale(1); }
+  50% { transform: translateX(28px) scale(1.12); }
+}
+
+@keyframes previewSlide {
+  0%, 100% { transform: translateX(-22px); }
+  50% { transform: translateX(22px); }
+}
+
+@keyframes previewSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes previewSpinIrregular {
+  0% { transform: rotate(0deg); }
+  45% { transform: rotate(210deg); }
+  70% { transform: rotate(150deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes previewGaugeSwing {
+  0%, 100% { transform: rotate(-78deg); }
+  50% { transform: rotate(74deg); }
+}
+
+@keyframes feverPulse {
+  0%, 100% { transform: scale(1); filter: brightness(1); }
+  50% { transform: scale(1.06); filter: brightness(1.22); }
+}
+
+@keyframes modalIn {
+  0% { opacity: 0; transform: scale(0.95) translateY(8px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.animate-modal-in {
+  animation: modalIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-fever {
+  animation: feverPulse 0.7s ease-in-out infinite;
+}
+
+.animate-preview-spin {
+  animation: previewSpin 3.4s linear infinite;
+}
+
+.animate-preview-spin-irregular {
+  animation: previewSpinIrregular 4.2s ease-in-out infinite;
+}
+
+.animate-preview-slide {
+  animation: previewSlide 2.1s ease-in-out infinite;
+}
+
+.animate-preview-gauge {
+  animation: previewGaugeSwing 1.8s ease-in-out infinite;
+}
+
+.animate-preview-gate {
+  animation: previewGateClose 2.2s ease-in-out infinite;
+}
+
+.animate-preview-orb {
+  animation: previewOrbPulse 1.6s ease-in-out infinite;
+}
