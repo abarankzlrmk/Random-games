@@ -61,8 +61,17 @@ export function GameShell({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const instanceRef = useRef<MiniGameInstance | null>(null);
-  const restartReadyAtRef = useRef<number>(0);
+  const gameOverAtRef = useRef<number>(0);
+  const actionsTimerRef = useRef<number | null>(null);
   const runIdRef = useRef<number>(0);
+  const GAME_OVER_LOCK_MS = 700;
+
+  const clearActionsTimer = useCallback(() => {
+    if (actionsTimerRef.current !== null) {
+      window.clearTimeout(actionsTimerRef.current);
+      actionsTimerRef.current = null;
+    }
+  }, []);
 
   const readCurrentPB = useCallback((): number => {
     return isSignedIn ? userBestScores[game.id] ?? 0 : getGuestPersonalBest(game.id);
@@ -72,6 +81,7 @@ export function GameShell({
   const [combo, setCombo] = useState(0);
   const [multiplier, setMultiplier] = useState(1);
   const [started, setStarted] = useState(false);
+  const [actionsReady, setActionsReady] = useState(false);
   const [personalBest, setPersonalBest] = useState(() => readCurrentPB());
   const [gameOver, setGameOver] = useState<GameOverState | null>(null);
 
@@ -107,7 +117,14 @@ export function GameShell({
     instanceRef.current?.triggerAction();
   }, []);
 
+  const isGameOverActionLocked = useCallback(() => {
+    return performance.now() - gameOverAtRef.current < GAME_OVER_LOCK_MS;
+  }, []);
+
   const handleRestart = useCallback(() => {
+    if (gameOverRef.current && isGameOverActionLocked()) return;
+    clearActionsTimer();
+    setActionsReady(false);
     runIdRef.current += 1;
     setGameOver(null);
     setScore(0);
@@ -120,7 +137,7 @@ export function GameShell({
     instanceRef.current?.restart();
     // Skip start overlay on instant restart so Play Again launches immediately
     instanceRef.current?.triggerAction();
-  }, [game.id]);
+  }, [clearActionsTimer, game.id, isGameOverActionLocked]);
 
   // Mount canvas game instance
   useEffect(() => {
@@ -128,6 +145,8 @@ export function GameShell({
     const container = containerRef.current;
     if (!canvas || !container) return;
 
+    clearActionsTimer();
+    setActionsReady(false);
     runIdRef.current += 1;
     setGameOver(null);
     setScore(0);
@@ -175,7 +194,14 @@ export function GameShell({
           arcadeAudio.playNewRecord();
         }
         setPersonalBest(Math.max(baseRes.previousPB, summary.score));
-        restartReadyAtRef.current = performance.now() + 260;
+        // Hard 700ms lock prevents the losing tap's trailing pointerup/click from triggering Play Again
+        gameOverAtRef.current = performance.now();
+        setActionsReady(false);
+        clearActionsTimer();
+        actionsTimerRef.current = window.setTimeout(() => {
+          actionsTimerRef.current = null;
+          setActionsReady(true);
+        }, GAME_OVER_LOCK_MS);
 
         if (isPendingOnlineSync) {
           // Hold final celebration badge & message until live rank resolves from Supabase
@@ -265,13 +291,14 @@ export function GameShell({
 
     return () => {
       runIdRef.current += 1;
+      clearActionsTimer();
       ro.disconnect();
       window.removeEventListener('orientationchange', applySize);
       window.visualViewport?.removeEventListener('resize', applySize);
       instance.destroy();
       instanceRef.current = null;
     };
-  }, [game]);
+  }, [clearActionsTimer, game]);
 
   // Keyboard bindings: Space / Enter for action or instant restart, Escape for Hub
   useEffect(() => {
@@ -288,7 +315,7 @@ export function GameShell({
           document.activeElement.blur();
         }
         if (gameOverRef.current) {
-          if (performance.now() >= restartReadyAtRef.current) {
+          if (!isGameOverActionLocked()) {
             handleRestart();
           }
         } else if (!startedRef.current) {
@@ -300,7 +327,7 @@ export function GameShell({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleRestart, handleStartGame, onBackToHub]);
+  }, [handleRestart, handleStartGame, isGameOverActionLocked, onBackToHub]);
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!e.isPrimary) return;
@@ -582,8 +609,13 @@ export function GameShell({
                         <span>{t.guestSavedLocal}</span>
                         <button
                           type="button"
-                          onClick={() => openAuthModal('signup')}
-                          className="font-semibold text-amber-600 dark:text-amber-400 underline underline-offset-2 hover:opacity-80"
+                          onClick={() => {
+                            if (isGameOverActionLocked()) return;
+                            openAuthModal('signup');
+                          }}
+                          className={`font-semibold text-amber-600 dark:text-amber-400 underline underline-offset-2 hover:opacity-80 ${
+                            actionsReady ? '' : 'pointer-events-none'
+                          }`}
                         >
                           {t.guestSignInToRank}
                         </button>
@@ -592,33 +624,44 @@ export function GameShell({
                   </div>
                 )}
 
-                {/* Instant Restart Button */}
-                <button
-                  type="button"
-                  onClick={handleRestart}
-                  className="mt-4 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-sm font-semibold transition-colors active:scale-[0.99]"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>{t.playAgain}</span>
-                </button>
+                {/* Instant Restart & Secondary Actions (locked for 700ms after Game Over to block ghost clicks) */}
+                <div className={actionsReady ? '' : 'pointer-events-none'}>
+                  <button
+                    type="button"
+                    onClick={handleRestart}
+                    aria-disabled={!actionsReady}
+                    className={`mt-4 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-sm font-semibold transition-all active:scale-[0.99] ${
+                      actionsReady ? 'opacity-100' : 'opacity-75'
+                    }`}
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>{t.playAgain}</span>
+                  </button>
 
-                <div className="mt-2 flex items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={onOpenLeaderboard}
-                    className="min-h-[44px] px-3 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors flex items-center gap-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800/80"
-                  >
-                    <Trophy className="w-3.5 h-3.5" />
-                    <span>{t.leaderboard}</span>
-                  </button>
-                  <span className="text-zinc-300 dark:text-zinc-700">·</span>
-                  <button
-                    type="button"
-                    onClick={onBackToHub}
-                    className="min-h-[44px] px-3 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800/80"
-                  >
-                    {t.backToHub}
-                  </button>
+                  <div className="mt-2 flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isGameOverActionLocked()) return;
+                        onOpenLeaderboard();
+                      }}
+                      className="min-h-[44px] px-3 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors flex items-center gap-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800/80"
+                    >
+                      <Trophy className="w-3.5 h-3.5" />
+                      <span>{t.leaderboard}</span>
+                    </button>
+                    <span className="text-zinc-300 dark:text-zinc-700">·</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isGameOverActionLocked()) return;
+                        onBackToHub();
+                      }}
+                      className="min-h-[44px] px-3 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800/80"
+                    >
+                      {t.backToHub}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
