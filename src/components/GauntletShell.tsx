@@ -84,6 +84,9 @@ export function GauntletShell({
   phaseRef.current = phase;
   const stageStatsRef = useRef(stageStats);
   stageStatsRef.current = stageStats;
+  const advanceStageRef = useRef<
+    (finalStageScore: number, reportedMaxCombo?: number, failReason?: string) => void
+  >(() => {});
 
   const currentGame = getGameById(stages[stageIdx] ?? 'razor-gap');
   const accumulatedPrior = stageStats.reduce((a, b) => a + b.score, 0);
@@ -152,6 +155,7 @@ export function GauntletShell({
     },
     [dailyGauntlet.dateKey, stageIdx, stages, t.guestBadge, user?.id, username]
   );
+  advanceStageRef.current = advanceStage;
 
   // Brief intermission banner between stages (player plays until fail!)
   useEffect(() => {
@@ -174,7 +178,7 @@ export function GauntletShell({
     return () => window.clearInterval(interval);
   }, [phase, stageIdx, stageStarted]);
 
-  // Mount active mini-game with deterministic daily seed
+  // Mount active mini-game with deterministic daily seed (strictly isolated per stage)
   useEffect(() => {
     if (phase !== 'playing') return;
     const canvas = canvasRef.current;
@@ -182,31 +186,46 @@ export function GauntletShell({
     if (!canvas || !container) return;
 
     let cancelled = false;
+    let activeInstance: MiniGameInstance | null = null;
+    let ro: ResizeObserver | null = null;
+
     setLoadingGame(true);
     setStageScore(0);
     setStageMaxCombo(0);
 
+    // Clear any residual canvas pixels before mounting
+    const clearCtx = canvas.getContext('2d');
+    clearCtx?.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Destroy any lingering prior instance before loading the new stage
+    instanceRef.current?.destroy();
+    instanceRef.current = null;
+
     restoreSeedRef.current?.();
     restoreSeedRef.current = installScopedSeed(`${dailyGauntlet.seed}-${currentGame.id}`);
 
-    let ro: ResizeObserver | null = null;
+    const stageId = currentGame.id;
     currentGame.loadFactory().then((factory) => {
-      if (cancelled) return;
+      if (cancelled || phaseRef.current !== 'playing') return;
       setLoadingGame(false);
       const instance = factory(canvas, {
         onStarted: () => {
+          if (cancelled) return;
           stageStartRef.current = performance.now();
           setStageStarted(true);
         },
         onScoreChange: (sc, c) => {
+          if (cancelled) return;
           setStageScore(sc);
           if (c > stageMaxComboRef.current) setStageMaxCombo(c);
           if (c > maxComboRef.current) setMaxCombo(c);
         },
         onGameOver: (summary) => {
-          advanceStage(summary.score, summary.maxCombo, summary.reason);
+          if (cancelled) return;
+          advanceStageRef.current(summary.score, summary.maxCombo, summary.reason);
         },
       });
+      activeInstance = instance;
       instanceRef.current = instance;
       const rect = container.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
@@ -220,6 +239,7 @@ export function GauntletShell({
       }
 
       ro = new ResizeObserver(() => {
+        if (cancelled) return;
         const r = container.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) instance.resize(r.width, r.height);
       });
@@ -229,12 +249,21 @@ export function GauntletShell({
     return () => {
       cancelled = true;
       ro?.disconnect();
-      instanceRef.current?.destroy();
-      instanceRef.current = null;
+      if (activeInstance) {
+        activeInstance.destroy();
+        activeInstance = null;
+      }
+      if (instanceRef.current) {
+        instanceRef.current.destroy();
+        instanceRef.current = null;
+      }
+      const ctx = canvas.getContext('2d');
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
       restoreSeedRef.current?.();
       restoreSeedRef.current = null;
+      void stageId;
     };
-  }, [phase, stageIdx, currentGame, dailyGauntlet.seed, advanceStage]);
+  }, [phase, stageIdx, currentGame, dailyGauntlet.seed]);
 
   // Keyboard Space/Escape
   useEffect(() => {
@@ -349,18 +378,21 @@ export function GauntletShell({
       {/* Main Playfield */}
       <div className="relative flex-1 w-full overflow-hidden">
         <div ref={containerRef} className="relative h-full w-full">
-          <canvas
-            ref={canvasRef}
-            onPointerDown={(e) => {
-              if (!e.isPrimary) return;
-              if (e.pointerType === 'mouse' && e.button !== 0) return;
-              e.preventDefault();
-              if (phaseRef.current === 'playing') {
-                instanceRef.current?.triggerAction();
-              }
-            }}
-            className="block w-full h-full touch-canvas cursor-pointer"
-          />
+          {phase === 'playing' && (
+            <canvas
+              key={`gauntlet-${stageIdx}-${currentGame.id}`}
+              ref={canvasRef}
+              onPointerDown={(e) => {
+                if (!e.isPrimary) return;
+                if (e.pointerType === 'mouse' && e.button !== 0) return;
+                e.preventDefault();
+                if (phaseRef.current === 'playing') {
+                  instanceRef.current?.triggerAction();
+                }
+              }}
+              className="block w-full h-full touch-canvas cursor-pointer"
+            />
+          )}
 
           {loadingGame && (
             <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/40">

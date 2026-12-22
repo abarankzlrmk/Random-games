@@ -102,6 +102,7 @@ export function PartyShell({
   screenRef.current = screen;
   const myPerGameRef = useRef<Partial<Record<GameId, DuelPlayerGameStat>>>({});
   const matchSavedRef = useRef(false);
+  const finishRoundRef = useRef<(earned: number, reportedMaxCombo: number) => void>(() => {});
   const botTargetsRef = useRef<Map<string, number>>(new Map());
 
   const loadHistory = useCallback(async () => {
@@ -304,6 +305,7 @@ export function PartyShell({
     },
     [matchConfig, persistMatchToHistory, roundIdx, selfId]
   );
+  finishRoundRef.current = finishRound;
 
   const startNextRound = useCallback(() => {
     if (!matchConfig) return;
@@ -384,17 +386,25 @@ export function PartyShell({
     const game = getGameById(gid);
     const restoreSeed = installScopedSeed(`${matchConfig.seed}-r${roundIdx}`);
     let cancelled = false;
+    let activeInstance: MiniGameInstance | null = null;
     let lastBroadcast = 0;
     let ro: ResizeObserver | null = null;
 
+    const clearCtx = canvas.getContext('2d');
+    clearCtx?.clearRect(0, 0, canvas.width, canvas.height);
+    instanceRef.current?.destroy();
+    instanceRef.current = null;
+
     game.loadFactory().then((factory) => {
-      if (cancelled) return;
+      if (cancelled || screenRef.current !== 'playing') return;
       const inst = factory(canvas, {
         onStarted: () => {
+          if (cancelled) return;
           roundStartRef.current = performance.now();
           setRoundStarted(true);
         },
         onScoreChange: (sc, c) => {
+          if (cancelled) return;
           setMyRoundScore(sc);
           if (c > myRoundComboRef.current) setMyRoundCombo(c);
           const now = performance.now();
@@ -414,15 +424,18 @@ export function PartyShell({
           }
         },
         onGameOver: (summary) => {
-          finishRound(summary.score, summary.maxCombo);
+          if (cancelled) return;
+          finishRoundRef.current(summary.score, summary.maxCombo);
         },
       });
+      activeInstance = inst;
       instanceRef.current = inst;
       const rect = container.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) inst.resize(rect.width, rect.height);
       // Wait for player's first tap/Space so they never lose immediately during round transition
 
       ro = new ResizeObserver(() => {
+        if (cancelled) return;
         const r = container.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) inst.resize(r.width, r.height);
       });
@@ -432,11 +445,19 @@ export function PartyShell({
     return () => {
       cancelled = true;
       ro?.disconnect();
+      if (activeInstance) {
+        activeInstance.destroy();
+        activeInstance = null;
+      }
+      if (instanceRef.current) {
+        instanceRef.current.destroy();
+        instanceRef.current = null;
+      }
+      const ctx = canvas.getContext('2d');
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
       restoreSeed();
-      instanceRef.current?.destroy();
-      instanceRef.current = null;
     };
-  }, [screen, matchConfig, roundIdx, selfId, finishRound]);
+  }, [screen, matchConfig, roundIdx, selfId]);
 
   // Keyboard support
   useEffect(() => {
@@ -979,6 +1000,7 @@ export function PartyShell({
         {screen === 'playing' && (
           <div ref={containerRef} className="relative h-full w-full bg-[#0D0F14]">
             <canvas
+              key={`party-${roundIdx}-${currentRoundGame?.id ?? 'game'}`}
               ref={canvasRef}
               onPointerDown={(e) => {
                 if (!e.isPrimary) return;
