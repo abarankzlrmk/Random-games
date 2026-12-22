@@ -29,6 +29,12 @@ import { useAuth } from '../context/AuthContext';
 import { getRankInfo } from '../utils/ranks';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { formatNumber } from '../utils/format';
+import {
+  fetchWeeklyChampions,
+  getMsUntilNextUtcMonday,
+  type WeeklyChampionBadge,
+} from '../services/playerStats';
+import { PlayerProfileModal, type PlayerProfileTarget } from './PlayerProfileModal';
 
 export type LeaderboardTab = GameId | 'overall';
 
@@ -69,6 +75,29 @@ export function LeaderboardModal({
   );
   const [loading, setLoading] = useState(true);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [inspectedPlayer, setInspectedPlayer] = useState<PlayerProfileTarget | null>(null);
+  const [weeklyChampions, setWeeklyChampions] = useState<WeeklyChampionBadge[]>([]);
+
+  useEffect(() => {
+    if (period !== 'weekly') return;
+    let cancelled = false;
+    fetchWeeklyChampions().then((list) => {
+      if (!cancelled) setWeeklyChampions(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [period, refreshTick]);
+
+  const weeklyResetText = useMemo(() => {
+    const ms = getMsUntilNextUtcMonday();
+    const totalHours = Math.floor(ms / 3600000);
+    const days = Math.floor(totalHours / 24);
+    const hours = totalHours % 24;
+    return lang === 'en'
+      ? `Resets Mon 00:00 UTC (${days}d ${hours}h)`
+      : `Pzt 00:00 UTC sıfırlanır (${days}g ${hours}s)`;
+  }, [lang]);
 
   const isOverall = selectedTab === 'overall';
   const selectedGame = isOverall ? null : games.find((g) => g.id === selectedTab) ?? games[0];
@@ -184,6 +213,7 @@ export function LeaderboardModal({
           : 'bg-zinc-50 border-zinc-200 text-zinc-500 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-400';
 
   return (
+    <>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       onClick={onClose}
@@ -261,7 +291,13 @@ export function LeaderboardModal({
               </button>
             ))}
           </div>
-          <div className="hidden sm:flex items-center gap-1">
+          <div className="flex items-center gap-2">
+            {period === 'weekly' && (
+              <span className="hidden md:inline-flex items-center rounded-md bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 font-mono-num">
+                {weeklyResetText}
+              </span>
+            )}
+            <div className="hidden sm:flex items-center gap-1">
             <button
               type="button"
               onClick={() => scrollTabs(-1)}
@@ -278,6 +314,7 @@ export function LeaderboardModal({
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
+            </div>
           </div>
         </div>
 
@@ -360,6 +397,27 @@ export function LeaderboardModal({
 
         {/* Entries list */}
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1.5">
+          {period === 'weekly' && weeklyChampions.length > 0 && (
+            <div className="mb-2 flex items-center gap-2 overflow-x-auto no-scrollbar rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+              <Crown className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 shrink-0">
+                {lang === 'en' ? 'Champions:' : 'Şampiyonlar:'}
+              </span>
+              {weeklyChampions.map((c) => (
+                <button
+                  key={c.weekLabel}
+                  type="button"
+                  onClick={() => setInspectedPlayer({ userId: c.userId, nickname: c.nickname ?? 'Player' })}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-white/80 dark:bg-zinc-900 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-zinc-800 transition-colors"
+                >
+                  <span>{c.weekLabel}</span>
+                  <span>·</span>
+                  <span>{c.nickname}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
           {isOverall ? (
             loading && globalEntries.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-zinc-500 gap-2">
@@ -407,8 +465,12 @@ export function LeaderboardModal({
 
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span
-                            className={`truncate text-sm font-semibold ${
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInspectedPlayer({ userId: entry.userId, nickname: entry.nickname })
+                            }
+                            className={`truncate text-sm font-semibold hover:underline text-left ${
                               isPlayer
                                 ? 'text-emerald-700 dark:text-emerald-300'
                                 : isRank1
@@ -417,7 +479,7 @@ export function LeaderboardModal({
                             }`}
                           >
                             {entry.nickname}
-                          </span>
+                          </button>
                           {isPlayer && (
                             <span className="rounded bg-emerald-100 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                               {t.youBadge}
@@ -471,9 +533,18 @@ export function LeaderboardModal({
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
-                              <span className="truncate text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setInspectedPlayer({
+                                    userId: overallPlayerEntry.userId,
+                                    nickname: overallPlayerEntry.nickname,
+                                  })
+                                }
+                                className="truncate text-sm font-semibold text-emerald-700 dark:text-emerald-300 hover:underline text-left"
+                              >
                                 {overallPlayerEntry.nickname}
-                              </span>
+                              </button>
                               <span className="rounded bg-emerald-100 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                                 {t.youBadge}
                               </span>
@@ -547,15 +618,19 @@ export function LeaderboardModal({
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span
-                          className={`truncate text-sm font-medium ${
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInspectedPlayer({ userId: entry.userId, nickname: entry.nickname })
+                          }
+                          className={`truncate text-sm font-medium hover:underline text-left ${
                             isPlayer
                               ? 'text-emerald-700 dark:text-emerald-300'
                               : 'text-zinc-900 dark:text-zinc-100'
                           }`}
                         >
                           {entry.nickname}
-                        </span>
+                        </button>
                         {isPlayer && (
                           <span className="rounded bg-emerald-100 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                             {t.youBadge}
@@ -598,5 +673,8 @@ export function LeaderboardModal({
         )}
       </div>
     </div>
+
+    <PlayerProfileModal target={inspectedPlayer} onClose={() => setInspectedPlayer(null)} />
+    </>
   );
 }

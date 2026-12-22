@@ -52,6 +52,7 @@ import {
 } from '../utils/progression';
 import type { ChallengeTarget } from '../utils/router';
 import { ShareCardModal } from './ShareCardModal';
+import { fetchGameRunStats, type GameRunStats } from '../services/playerStats';
 
 interface GameShellProps {
   game: GameDefinition;
@@ -74,6 +75,7 @@ interface GameOverState {
   onlineRank: number | null;
   beatChallenge: boolean;
   newAchievements: AchievementDef[];
+  runStats: GameRunStats | null;
 }
 
 export function GameShell({
@@ -307,6 +309,7 @@ export function GameShell({
               onlineRank: null,
               beatChallenge: false,
               newAchievements: [],
+              runStats: null,
             });
             return;
           }
@@ -366,6 +369,12 @@ export function GameShell({
               onlineRank: null,
               beatChallenge,
               newAchievements: newlyUnlocked,
+              runStats: null,
+            });
+
+            fetchGameRunStats(game.id, summary.score).then((stats) => {
+              if (runIdRef.current !== currentRunId) return;
+              setGameOver((prev) => (prev ? { ...prev, runStats: stats } : prev));
             });
 
             recordSignedInRunRef
@@ -425,7 +434,14 @@ export function GameShell({
               onlineRank: null,
               beatChallenge,
               newAchievements: newlyUnlocked,
+              runStats: null,
             });
+            if (summary.score > 0) {
+              fetchGameRunStats(game.id, summary.score).then((stats) => {
+                if (runIdRef.current !== currentRunId) return;
+                setGameOver((prev) => (prev ? { ...prev, runStats: stats } : prev));
+              });
+            }
             if (!signedInNow) {
               onGuestRunFinishedRef.current?.();
             }
@@ -486,6 +502,7 @@ export function GameShell({
       }
       if (e.code === 'KeyR' && !e.repeat && (startedRef.current || gameOverRef.current)) {
         e.preventDefault();
+        if (gameOverRef.current && isGameOverActionLocked()) return;
         handleRestart();
         return;
       }
@@ -893,39 +910,16 @@ export function GameShell({
                       </div>
                     </div>
 
-                    {/* Rank Pill */}
-                    {(() => {
-                      const totalNow = isSignedIn
-                        ? allIds.reduce(
-                            (sum, id) =>
-                              sum +
-                              (id === game.id && gameOver.syncState === 'online'
-                                ? Math.max(userBestScores[id] ?? 0, gameOver.summary.score)
-                                : userBestScores[id] ?? 0),
-                            0
-                          )
-                        : (() => {
-                            const gb = getGuestBestScores(allIds);
-                            return allIds.reduce((sum, id) => sum + (gb[id]?.score ?? 0), 0);
-                          })();
-                      const rankBadge = getRankInfo(totalNow, lang);
-                      return (
-                        <div className="mt-2.5 flex items-center justify-center">
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${rankBadge.tier.pillClass}`}
-                          >
-                            <span
-                              className="h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: rankBadge.tier.dotColor }}
-                            />
-                            <span>{rankBadge.rankTitle}</span>
-                            <span className="font-mono-num opacity-70">
-                              · {formatNumber(totalNow, lang)}
-                            </span>
-                          </span>
-                        </div>
-                      );
-                    })()}
+                    {/* Global Average & Percentile Comparative Line (replaces Rank Pill) */}
+                    {gameOver.runStats && gameOver.runStats.avgScore > 0 && gameOver.syncState !== 'practice' && (
+                      <div className="mt-2.5 flex items-center justify-center">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/70 px-3 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
+                          {lang === 'en'
+                            ? `Better than ${gameOver.runStats.percentile}% of players · Avg: ${formatNumber(gameOver.runStats.avgScore, lang)}`
+                            : `Oyuncuların %${gameOver.runStats.percentile}'inden daha iyisin · Ortalama: ${formatNumber(gameOver.runStats.avgScore, lang)}`}
+                        </span>
+                      </div>
+                    )}
 
                     {/* Sync status */}
                     {gameOver.summary.score > 0 &&

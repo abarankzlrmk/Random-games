@@ -66,10 +66,11 @@ function sanitizeNickname(raw: string): string {
     .slice(0, 14);
 }
 
+import { getCurrentUtcWeekStartMs } from './playerStats';
+
 function getPeriodCutoffMs(period: LeaderboardPeriod): number | null {
   if (period === 'all') return null;
-  const now = Date.now();
-  if (period === 'weekly') return now - 7 * 24 * 3600 * 1000;
+  if (period === 'weekly') return getCurrentUtcWeekStartMs();
   // Daily: UTC midnight
   const d = new Date();
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());

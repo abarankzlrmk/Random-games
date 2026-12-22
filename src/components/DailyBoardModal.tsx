@@ -17,6 +17,7 @@ import type { ScoreEntry } from '../types/arcade';
 import { formatDurationMs, formatNumber } from '../utils/format';
 import { formatRelativeTime } from '../utils/storage';
 import { getGameById } from '../games/gamesRegistry';
+import { PlayerProfileModal, type PlayerProfileTarget } from './PlayerProfileModal';
 
 export type DailyBoardTab = 'challenge' | 'gauntlet';
 
@@ -45,6 +46,7 @@ export function DailyBoardModal({
   const [gauntletEntries, setGauntletEntries] = useState<DailyGauntletEntry[]>([]);
   const [needsSql, setNeedsSql] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [inspectedPlayer, setInspectedPlayer] = useState<PlayerProfileTarget | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -88,6 +90,7 @@ export function DailyBoardModal({
           : 'bg-zinc-50 border-zinc-200 text-zinc-500 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-400';
 
   return (
+    <>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-3 sm:p-4"
       onClick={onClose}
@@ -236,7 +239,15 @@ export function DailyBoardModal({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate text-sm font-semibold">{entry.nickname}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInspectedPlayer({ userId: entry.userId, nickname: entry.nickname })
+                          }
+                          className="truncate text-sm font-semibold hover:underline text-left"
+                        >
+                          {entry.nickname}
+                        </button>
                         {mine && (
                           <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                             {t.youBadge}
@@ -297,7 +308,15 @@ export function DailyBoardModal({
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="truncate text-sm font-semibold">{entry.nickname}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInspectedPlayer({ userId: entry.userId, nickname: entry.nickname })
+                              }
+                              className="truncate text-sm font-semibold hover:underline text-left"
+                            >
+                              {entry.nickname}
+                            </button>
                             {mine && (
                               <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                                 {t.youBadge}
@@ -353,5 +372,8 @@ export function DailyBoardModal({
         </div>
       </div>
     </div>
+
+    <PlayerProfileModal target={inspectedPlayer} onClose={() => setInspectedPlayer(null)} />
+    </>
   );
 }

@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Award,
   CheckCircle2,
+  Crown,
   Flame,
   Palette,
   Sliders,
@@ -10,6 +11,11 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import {
+  fetchPublicPlayerProfile,
+  type PlayerGameMetric,
+  type WeeklyChampionBadge,
+} from '../services/playerStats';
 import { GAMES } from '../games/gamesRegistry';
 import type { GameId, SkillCategory } from '../types/arcade';
 import { useLanguage } from '../context/LanguageContext';
@@ -112,6 +118,21 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
 
   const [tab, setTab] = useState<'overview' | 'quests' | 'settings'>('overview');
   const [prefs, setPrefs] = useState(() => getUserPreferences());
+  const [metricsByGame, setMetricsByGame] = useState<Map<GameId, PlayerGameMetric>>(new Map());
+  const [weeklyBadges, setWeeklyBadges] = useState<WeeklyChampionBadge[]>([]);
+
+  useEffect(() => {
+    if (!open || !isSignedIn || !user) return;
+    let cancelled = false;
+    fetchPublicPlayerProfile({ userId: user.id, nickname: username || '' }).then((res) => {
+      if (cancelled) return;
+      setMetricsByGame(new Map(res.games.map((g) => [g.gameId, g])));
+      setWeeklyBadges(res.weeklyBadges);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, isSignedIn, user, username]);
 
   if (!open) return null;
 
@@ -321,13 +342,43 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
                 </div>
               </div>
 
+              {weeklyBadges.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {weeklyBadges.map((b) => (
+                    <span
+                      key={b.weekLabel}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/45 bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-800 dark:text-amber-300"
+                    >
+                      <Crown className="h-3.5 w-3.5" />
+                      <span>
+                        {lang === 'en' ? `${b.weekLabel} Champion` : `${b.weekLabel} Şampiyonu`}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
               <div className="space-y-1.5">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                  {lang === 'en' ? 'Personal Bests (10 Games)' : 'Kişisel Rekorlar (10 Oyun)'}
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500 px-1">
+                  <span>{lang === 'en' ? 'Personal Bests & AVG 10' : 'Rekorlar & AVG 10'}</span>
+                  <div className="flex items-center gap-4">
+                    <span className="w-14 text-right">AVG 10</span>
+                    <span className="w-14 text-right">PB</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-1.5">
                   {GAMES.map((g) => {
                     const sc = scoresByGame[g.id] ?? 0;
+                    const remoteAvg10 = metricsByGame.get(g.id)?.avg10;
+                    const localRuns = prog.recentRuns
+                      .filter((r) => r.gameId === g.id && r.score > 0)
+                      .slice(0, 10);
+                    const avg10 =
+                      remoteAvg10 && remoteAvg10 > 0
+                        ? remoteAvg10
+                        : localRuns.length > 0
+                          ? Math.round(localRuns.reduce((a, b) => a + b.score, 0) / localRuns.length)
+                          : 0;
                     return (
                       <div
                         key={g.id}
@@ -342,9 +393,14 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
                             {t.games[g.id].title}
                           </span>
                         </div>
-                        <span className="font-mono-num text-xs font-bold text-[#18181B] dark:text-zinc-50">
-                          {sc > 0 ? formatNumber(sc, lang) : '—'}
-                        </span>
+                        <div className="flex items-center gap-4 font-mono-num text-xs shrink-0">
+                          <span className="w-14 text-right text-[#52525B] dark:text-zinc-400">
+                            {avg10 > 0 ? formatNumber(avg10, lang) : '—'}
+                          </span>
+                          <span className="w-14 text-right font-bold text-[#18181B] dark:text-zinc-50">
+                            {sc > 0 ? formatNumber(sc, lang) : '—'}
+                          </span>
+                        </div>
                       </div>
                     );
                   })}
