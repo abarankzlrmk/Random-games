@@ -181,11 +181,142 @@ $$;
 GRANT EXECUTE ON FUNCTION public.submit_verified_score(text, text, integer, integer, integer, integer, text, text) TO authenticated;
 
 -- ============================================================================
--- 2. WEEKLY CHAMPIONS ARCHIVE INDEX
+-- 2. WEEKLY CHAMPIONS TABLE, ARCHIVE INDEX & RPCs (Self-Contained)
 -- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.weekly_champions (
+  week_label text PRIMARY KEY,
+  week_start timestamptz NOT NULL UNIQUE,
+  week_end timestamptz NOT NULL,
+  user_id uuid,
+  nickname text NOT NULL,
+  total_score bigint NOT NULL,
+  games_played integer NOT NULL DEFAULT 1,
+  awarded_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.weekly_champions ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND tablename = 'weekly_champions' AND policyname = 'weekly_champions_read_all'
+  ) THEN
+    CREATE POLICY weekly_champions_read_all ON public.weekly_champions
+      FOR SELECT USING (true);
+  END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_weekly_champions_week_start_desc
   ON public.weekly_champions (week_start DESC);
+
+CREATE OR REPLACE FUNCTION public.award_completed_weekly_champions()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_first_week timestamptz;
+  v_current_week timestamptz := date_trunc('week', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC';
+  v_wk timestamptz;
+  v_wk_num integer := 0;
+  v_label text;
+  v_awarded integer := 0;
+  v_winner record;
+BEGIN
+  SELECT (date_trunc('week', MIN(created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+    INTO v_first_week
+  FROM public.scores
+  WHERE score > 0;
+
+  IF v_first_week IS NULL OR v_first_week >= v_current_week THEN
+    RETURN 0;
+  END IF;
+
+  v_wk := v_first_week;
+  WHILE v_wk < v_current_week LOOP
+    v_wk_num := v_wk_num + 1;
+    v_label := 'W' || v_wk_num;
+
+    IF NOT EXISTS (SELECT 1 FROM public.weekly_champions WHERE week_start = v_wk) THEN
+      WITH per_game AS (
+        SELECT
+          COALESCE(user_id::text, 'nick:' || lower(trim(nickname))) AS pkey,
+          MAX(user_id::text)::uuid AS uid,
+          (ARRAY_AGG(nickname ORDER BY created_at DESC))[1] AS nick,
+          game_id,
+          MAX(score) AS best_score
+        FROM public.scores
+        WHERE score > 0
+          AND created_at >= v_wk
+          AND created_at < (v_wk + interval '7 days')
+        GROUP BY 1, game_id
+      ),
+      totals AS (
+        SELECT
+          MAX(uid::text)::uuid AS user_id,
+          (ARRAY_AGG(nick ORDER BY best_score DESC))[1] AS nickname,
+          SUM(best_score)::bigint AS total_score,
+          COUNT(*)::integer AS games_played
+        FROM per_game
+        GROUP BY pkey
+        ORDER BY total_score DESC, games_played DESC
+        LIMIT 1
+      )
+      SELECT * INTO v_winner FROM totals;
+
+      IF FOUND THEN
+        INSERT INTO public.weekly_champions (
+          week_label, week_start, week_end, user_id, nickname, total_score, games_played
+        ) VALUES (
+          v_label, v_wk, v_wk + interval '7 days',
+          v_winner.user_id, v_winner.nickname, v_winner.total_score, v_winner.games_played
+        )
+        ON CONFLICT DO NOTHING;
+        v_awarded := v_awarded + 1;
+      END IF;
+    END IF;
+
+    v_wk := v_wk + interval '7 days';
+  END LOOP;
+
+  RETURN v_awarded;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_weekly_champions()
+RETURNS TABLE (
+  week_label text,
+  week_start timestamptz,
+  week_end timestamptz,
+  user_id uuid,
+  nickname text,
+  total_score bigint,
+  games_played integer
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  PERFORM public.award_completed_weekly_champions();
+  RETURN QUERY
+  SELECT
+    wc.week_label,
+    wc.week_start,
+    wc.week_end,
+    wc.user_id,
+    wc.nickname,
+    wc.total_score,
+    wc.games_played
+  FROM public.weekly_champions wc
+  ORDER BY wc.week_start DESC;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_weekly_champions() TO anon, authenticated;
 
 -- ============================================================================
 -- 3. REAL-TIME 1v1 ELO AFK / DISCONNECT PROTECTION (HEARTBEAT + FORFEIT RPC)
