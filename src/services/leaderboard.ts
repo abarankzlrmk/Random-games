@@ -291,6 +291,14 @@ export async function submitScoreOnline(
           online_rank: number | null;
           online_top_score: number | null;
         };
+        if (!row.accepted) {
+          console.warn('[REFLEXA] Score rejected by submit_verified_score:', row.reason, {
+            gameId,
+            score: cleanScore,
+            mode: telemetry?.mode ?? 'normal',
+            durationMs: telemetry?.durationMs,
+          });
+        }
         return {
           synced: Boolean(row.accepted),
           source: 'online',
@@ -299,11 +307,28 @@ export async function submitScoreOnline(
           error: row.accepted ? undefined : row.reason,
         };
       }
+      if (error && !isRpcNotFoundError(error)) {
+        console.error('[REFLEXA] submit_verified_score RPC error:', error.code, error.message);
+        return {
+          synced: false,
+          source: 'local',
+          onlineRank: null,
+          onlineTopScore: null,
+          error: error.message,
+        };
+      }
       if (isRpcNotFoundError(error)) {
         rpcMissing.add('submit_verified_score');
       }
-    } catch {
-      // fall through to direct insert
+    } catch (err) {
+      console.error('[REFLEXA] submit_verified_score exception:', err);
+      return {
+        synced: false,
+        source: 'local',
+        onlineRank: null,
+        onlineTopScore: null,
+        error: err instanceof Error ? err.message : 'Network error',
+      };
     }
   }
 

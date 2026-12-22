@@ -69,6 +69,8 @@ export function createColorClashGame(
 
   const isEn = () => getCurrentLang() === 'en';
 
+  let firstCard = true;
+
   function spawnCard(): void {
     const wordIdx = Math.floor(Math.random() * COLORS.length);
     // Keep match rate lively (~52%) and never allow >2 mismatches in a row
@@ -84,7 +86,9 @@ export function createColorClashGame(
     wordColor = COLORS[wordIdx];
     inkColor = COLORS[inkIdx];
     isMatch = match;
-    cardDuration = Math.max(0.72, 1.68 - diffFactor * 0.88);
+    const baseDur = Math.max(0.82, 2.15 - diffFactor * 1.15);
+    cardDuration = firstCard ? Math.max(2.6, baseDur) : baseDur;
+    firstCard = false;
     cardTimer = cardDuration;
     cardPop = 1;
   }
@@ -100,8 +104,9 @@ export function createColorClashGame(
     wordColor = COLORS[2];
     inkColor = COLORS[2];
     isMatch = true;
-    cardDuration = 1.68;
-    cardTimer = 1.68;
+    firstCard = true;
+    cardDuration = 2.6;
+    cardTimer = 2.6;
     cardPop = 0;
     particles.clear();
     texts.clear();

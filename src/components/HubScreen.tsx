@@ -33,10 +33,13 @@ import { ThemeLangControls } from './ThemeLangControls';
 import { formatNumber } from '../utils/format';
 import {
   formatCountdown,
+  getDailyGauntletLocalRecord,
   getDailyLocalRecord,
   getMsUntilNextUtcMidnight,
   getTodayDailyChallenge,
+  getTodayDailyGauntlet,
 } from '../utils/dailyChallenge';
+import type { DailyBoardTab } from './DailyBoardModal';
 import { getDailyQuests, getProgression } from '../utils/progression';
 
 interface HubScreenProps {
@@ -45,6 +48,7 @@ interface HubScreenProps {
   nudgeVisible?: boolean;
   onPlayGame: (id: GameId, mode?: GameMode) => void;
   onOpenLeaderboard: (id: GameId | 'overall') => void;
+  onOpenDailyBoard: (tab: DailyBoardTab) => void;
   onOpenProfile: () => void;
   onOpenGauntlet: () => void;
   onOpenParty: () => void;
@@ -57,6 +61,7 @@ export function HubScreen({
   nudgeVisible = false,
   onPlayGame,
   onOpenLeaderboard,
+  onOpenDailyBoard,
   onOpenProfile,
   onOpenGauntlet,
   onOpenParty,
@@ -112,7 +117,9 @@ export function HubScreen({
   const rankInfo = getRankInfo(rating.total, lang);
 
   const daily = getTodayDailyChallenge();
+  const dailyGauntlet = getTodayDailyGauntlet();
   const dailyRec = getDailyLocalRecord(daily.dateKey);
+  const dailyGauntletRec = getDailyGauntletLocalRecord(dailyGauntlet.dateKey);
   const prog = getProgression();
   const questsDone = getDailyQuests(prog).filter((q) => q.completed).length;
 
@@ -284,39 +291,76 @@ export function HubScreen({
                   🥇 {formatNumber(daily.targets.gold, lang)}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => onPlayGame(daily.game.id, 'daily')}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 px-3.5 text-xs font-bold transition-colors"
-              >
-                <span>{t.dailyChallengePlay}</span>
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onOpenDailyBoard('challenge')}
+                  className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-3 text-xs font-bold transition-colors"
+                >
+                  <Trophy className="h-3.5 w-3.5" />
+                  <span>{lang === 'en' ? 'Daily Board' : 'Günlük Sıralama'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onPlayGame(daily.game.id, 'daily')}
+                  className="flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 px-3.5 text-xs font-bold transition-colors"
+                >
+                  <span>{t.dailyChallengePlay}</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Reflex Gauntlet Card (3 cols) */}
-          <button
-            type="button"
-            onClick={onOpenGauntlet}
-            className="lg:col-span-3 group flex flex-col justify-between rounded-2xl border border-rose-500/35 bg-gradient-to-br from-rose-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-rose-500/12 dark:via-[#111113] dark:to-[#111113] p-4 text-left transition-all hover:-translate-y-0.5 hover:border-rose-500/60"
-          >
+          {/* Daily Reflex Marathon Card (3 cols) */}
+          <div className="lg:col-span-3 flex flex-col justify-between rounded-2xl border border-rose-500/35 bg-gradient-to-br from-rose-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-rose-500/12 dark:via-[#111113] dark:to-[#111113] p-4 text-left">
             <div>
-              <div className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">
-                <Swords className="h-4 w-4" />
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                  <Swords className="h-4 w-4" />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenDailyBoard('gauntlet')}
+                  className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-500/20"
+                >
+                  <Trophy className="h-3 w-3" />
+                  <span>{lang === 'en' ? 'Board' : 'Sıralama'}</span>
+                </button>
               </div>
               <h3 className="mt-2.5 font-display text-base font-bold text-[#18181B] dark:text-zinc-50">
-                {t.gauntletTitle}
+                {lang === 'en' ? 'Daily Marathon' : 'Günlük Maraton'}
               </h3>
               <p className="mt-1 text-xs text-[#52525B] dark:text-zinc-400">
-                {t.gauntletSub}
+                {lang === 'en'
+                  ? '4 daily games • Play until fail!'
+                  : 'Günlük 4 oyun • Yanana kadar oyna!'}
               </p>
+              <div className="mt-2 flex items-center gap-1.5">
+                {dailyGauntlet.stages.map((g) => (
+                  <span
+                    key={g.id}
+                    title={t.games[g.id].title}
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: g.accent }}
+                  />
+                ))}
+                {dailyGauntletRec && dailyGauntletRec.bestScore > 0 && (
+                  <span className="ml-auto font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                    {formatNumber(dailyGauntletRec.bestScore, lang)}
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="mt-3 flex items-center justify-between text-xs font-semibold text-rose-700 dark:text-rose-400">
+            <button
+              type="button"
+              onClick={onOpenGauntlet}
+              className="mt-3 group flex items-center justify-between text-xs font-bold text-rose-700 dark:text-rose-400"
+            >
               <span>{t.gauntletPlay}</span>
               <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-            </div>
-          </button>
+            </button>
+          </div>
 
           {/* 1v1 / Party Room Card (3 cols) */}
           <button
@@ -332,7 +376,9 @@ export function HubScreen({
                 {t.partyTitle}
               </h3>
               <p className="mt-1 text-xs text-[#52525B] dark:text-zinc-400">
-                {t.partySub}
+                {lang === 'en'
+                  ? 'Play until fail + Past duel stats'
+                  : 'Yanana kadar + Geçmiş düello istatistikleri'}
               </p>
             </div>
             <div className="mt-3 flex items-center justify-between text-xs font-semibold text-indigo-700 dark:text-indigo-400">

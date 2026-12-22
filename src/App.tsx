@@ -13,12 +13,14 @@ import { GameShell } from './components/GameShell';
 import { GauntletShell } from './components/GauntletShell';
 import { PartyShell } from './components/PartyShell';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { DailyBoardModal, type DailyBoardTab } from './components/DailyBoardModal';
 import { AuthModal } from './components/AuthModal';
 import { ChooseUsernameModal } from './components/ChooseUsernameModal';
 import { AccountModal } from './components/AccountModal';
 import { ProfileModal } from './components/ProfileModal';
 import { GuestSignupNudge } from './components/GuestSignupNudge';
 import { useAuth } from './context/AuthContext';
+import { getTodayDailyChallenge } from './utils/dailyChallenge';
 import {
   navigateToRoute,
   parseCurrentRoute,
@@ -30,6 +32,7 @@ export default function App() {
   const [profile, setProfile] = useState<PlayerProfile>(() => getProfile());
   const [route, setRoute] = useState<AppRoute>(() => parseCurrentRoute());
   const [leaderboardTarget, setLeaderboardTarget] = useState<GameId | 'overall' | null>(null);
+  const [dailyBoardTab, setDailyBoardTab] = useState<DailyBoardTab | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [showNudge, setShowNudge] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
@@ -101,7 +104,13 @@ export default function App() {
           challenge={route.challenge}
           muted={profile.muted}
           onBackToHub={() => goTo({ view: 'hub' })}
-          onOpenLeaderboard={() => setLeaderboardTarget(activeGame.id)}
+          onOpenLeaderboard={() => {
+            if (route.mode === 'daily') {
+              setDailyBoardTab('challenge');
+            } else {
+              setLeaderboardTarget(activeGame.id);
+            }
+          }}
           onToggleMute={handleToggleMute}
           onGuestRunFinished={handleGuestRunFinished}
         />
@@ -110,6 +119,7 @@ export default function App() {
           muted={profile.muted}
           onToggleMute={handleToggleMute}
           onBackToHub={() => goTo({ view: 'hub' })}
+          onOpenDailyBoard={() => setDailyBoardTab('gauntlet')}
         />
       ) : route.view === 'party' ? (
         <PartyShell
@@ -125,6 +135,7 @@ export default function App() {
           nudgeVisible={nudgeVisible}
           onPlayGame={handlePlayGame}
           onOpenLeaderboard={(id) => setLeaderboardTarget(id)}
+          onOpenDailyBoard={(tab) => setDailyBoardTab(tab)}
           onOpenProfile={() => setProfileModalOpen(true)}
           onOpenGauntlet={() => {
             arcadeAudio.unlock();
@@ -144,6 +155,18 @@ export default function App() {
           initialGameId={leaderboardTarget}
           onClose={() => setLeaderboardTarget(null)}
           onPlayGame={(id) => handlePlayGame(id, 'normal')}
+        />
+      )}
+
+      {dailyBoardTab && (
+        <DailyBoardModal
+          initialTab={dailyBoardTab}
+          onClose={() => setDailyBoardTab(null)}
+          onPlayDailyChallenge={() => handlePlayGame(getTodayDailyChallenge().game.id, 'daily')}
+          onPlayDailyGauntlet={() => {
+            arcadeAudio.unlock();
+            goTo({ view: 'gauntlet' });
+          }}
         />
       )}
 

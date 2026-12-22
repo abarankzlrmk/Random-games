@@ -8,8 +8,6 @@ import {
   Medal,
   RefreshCw,
   Trophy,
-  Wifi,
-  WifiOff,
   X,
 } from 'lucide-react';
 import type { GameDefinition, GameId, LeaderboardPeriod, ScoreEntry } from '../types/arcade';
@@ -207,16 +205,6 @@ export function LeaderboardModal({
                 <h2 className="font-display text-base sm:text-lg font-semibold leading-tight text-zinc-900 dark:text-zinc-50">
                   {isOverall ? t.overallTitle : t.leaderboard}
                 </h2>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium border ${
-                    isOnline
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-400'
-                      : 'bg-zinc-100 border-zinc-200 text-zinc-600 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-400'
-                  }`}
-                >
-                  {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-                  <span>{isOnline ? t.liveBoard : t.offlineLocal}</span>
-                </span>
               </div>
               <p className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
                 {isOverall

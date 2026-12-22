@@ -1,0 +1,220 @@
+import { supabase } from '../lib/supabase';
+import type { GameId } from '../types/arcade';
+
+const DUEL_HISTORY_KEY = 'reflexa_duel_history_v1';
+
+export interface DuelPlayerGameStat {
+  score: number;
+  maxCombo: number;
+  durationMs: number;
+}
+
+export interface DuelPlayerRecord {
+  id: string;
+  name: string;
+  isBot?: boolean;
+  isSelf?: boolean;
+  totalScore: number;
+  rank: number;
+  finishedMatch?: boolean;
+  perGame: Partial<Record<GameId, DuelPlayerGameStat>>;
+}
+
+export interface DuelMatchRecord {
+  id: string;
+  matchId?: string;
+  roomCode: string;
+  playedAt: number;
+  mode: '1v1' | 'party';
+  outcome: 'win' | 'loss' | 'draw';
+  selfScore: number;
+  selfPlayerId?: string;
+  games: GameId[];
+  players: DuelPlayerRecord[];
+  isComplete?: boolean;
+  synced?: boolean;
+}
+
+function recomputeOutcomeAndRanks(
+  players: DuelPlayerRecord[],
+  selfPlayerId?: string
+): { players: DuelPlayerRecord[]; outcome: 'win' | 'loss' | 'draw'; selfScore: number } {
+  const cloned = players.map((p) => ({
+    ...p,
+    isSelf: selfPlayerId ? p.id === selfPlayerId : p.isSelf,
+  }));
+  cloned.sort((a, b) => b.totalScore - a.totalScore);
+  cloned.forEach((p, idx) => {
+    p.rank = idx + 1;
+  });
+
+  const selfRec = cloned.find((p) => p.isSelf) ?? cloned[0];
+  const topScore = cloned[0]?.totalScore ?? 0;
+  const selfScore = selfRec?.totalScore ?? 0;
+  const tiedTop = cloned.filter((p) => p.totalScore === topScore).length;
+  const outcome: 'win' | 'loss' | 'draw' =
+    cloned.length <= 1
+      ? 'win'
+      : selfScore === topScore
+        ? tiedTop > 1
+          ? 'draw'
+          : 'win'
+        : 'loss';
+
+  return { players: cloned, outcome, selfScore };
+}
+
+export function getLocalDuelHistory(): DuelMatchRecord[] {
+  try {
+    const raw = localStorage.getItem(DUEL_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as DuelMatchRecord[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveDuelMatchLocal(record: DuelMatchRecord): DuelMatchRecord[] {
+  const existing = getLocalDuelHistory();
+  const matchKey = record.matchId || record.id;
+  const deduped = [
+    record,
+    ...existing.filter((m) => (m.matchId || m.id) !== matchKey),
+  ].slice(0, 50);
+  try {
+    localStorage.setItem(DUEL_HISTORY_KEY, JSON.stringify(deduped));
+  } catch {
+    // ignore storage errors
+  }
+  return deduped;
+}
+
+export async function saveDuelMatch(
+  record: DuelMatchRecord,
+  userId?: string | null
+): Promise<void> {
+  saveDuelMatchLocal(record);
+  if (!supabase || !userId) return;
+
+  const isComplete = record.isComplete ?? record.players.every((p) => p.isBot || p.finishedMatch !== false);
+
+  // Prefer v2.2 async upsert RPC so early leavers receive rival's final stats automatically
+  try {
+    const { data, error } = await supabase.rpc('record_party_player_finish', {
+      p_match_id: record.matchId || record.id,
+      p_room_code: record.roomCode,
+      p_mode: record.mode,
+      p_outcome: record.outcome,
+      p_self_score: Math.max(0, Math.floor(record.selfScore)),
+      p_games_json: record.games,
+      p_players_json: record.players,
+      p_is_complete: isComplete,
+      p_player_key: record.selfPlayerId ?? null,
+    });
+    if (!error && data === true) {
+      saveDuelMatchLocal({ ...record, synced: true, isComplete });
+      return;
+    }
+  } catch {
+    // fall through to direct insert if RPC not yet installed
+  }
+
+  try {
+    const { error } = await supabase.from('party_matches').insert({
+      user_id: userId,
+      room_code: record.roomCode,
+      mode: record.mode,
+      outcome: record.outcome,
+      self_score: Math.max(0, Math.floor(record.selfScore)),
+      games_json: record.games,
+      players_json: record.players,
+      played_at: new Date(record.playedAt).toISOString(),
+    });
+    if (!error) {
+      saveDuelMatchLocal({ ...record, synced: true, isComplete });
+    }
+  } catch {
+    // Table may not exist yet before SQL migration — local history already saved!
+  }
+}
+
+export async function fetchDuelHistory(userId?: string | null): Promise<DuelMatchRecord[]> {
+  const local = getLocalDuelHistory();
+  if (!supabase || !userId) return local;
+
+  const mapRows = (
+    rows: Array<{
+      id: string | number;
+      match_id?: string | null;
+      room_code: string;
+      mode: '1v1' | 'party';
+      outcome: 'win' | 'loss' | 'draw';
+      self_score: number;
+      games_json: GameId[];
+      players_json: DuelPlayerRecord[];
+      is_complete?: boolean | null;
+      player_key?: string | null;
+      played_at: string;
+    }>
+  ): DuelMatchRecord[] =>
+    rows.map((r) => {
+      const rawPlayers = Array.isArray(r.players_json) ? r.players_json : [];
+      const evalRes = recomputeOutcomeAndRanks(rawPlayers, r.player_key ?? undefined);
+      return {
+        id: r.match_id || `pm-${r.id}`,
+        matchId: r.match_id ?? undefined,
+        roomCode: r.room_code,
+        playedAt: Date.parse(r.played_at) || Date.now(),
+        mode: r.mode === 'party' ? 'party' : '1v1',
+        outcome: r.player_key ? evalRes.outcome : r.outcome,
+        selfScore: r.player_key ? evalRes.selfScore : Number(r.self_score) || 0,
+        selfPlayerId: r.player_key ?? undefined,
+        games: Array.isArray(r.games_json) ? r.games_json : [],
+        players: evalRes.players,
+        isComplete: r.is_complete ?? true,
+        synced: true,
+      };
+    });
+
+  // Try merged async RPC first so early leavers see rivals' final completed scores!
+  try {
+    const { data, error } = await supabase.rpc('get_my_party_matches', { p_limit: 40 });
+    if (!error && Array.isArray(data)) {
+      const remote = mapRows(data);
+      const keys = new Set(remote.map((m) => m.matchId || `${m.roomCode}:${Math.floor(m.playedAt / 60000)}`));
+      const merged = [...remote];
+      for (const loc of local) {
+        const k = loc.matchId || `${loc.roomCode}:${Math.floor(loc.playedAt / 60000)}`;
+        if (!keys.has(k)) merged.push(loc);
+      }
+      merged.sort((a, b) => b.playedAt - a.playedAt);
+      return merged.slice(0, 50);
+    }
+  } catch {
+    // fall through
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('party_matches')
+      .select('id, room_code, mode, outcome, self_score, games_json, players_json, played_at')
+      .eq('user_id', userId)
+      .order('played_at', { ascending: false })
+      .limit(40);
+
+    if (error || !data) return local;
+
+    const remote = mapRows(data);
+    const keys = new Set(remote.map((m) => `${m.roomCode}:${Math.floor(m.playedAt / 60000)}`));
+    const merged = [...remote];
+    for (const loc of local) {
+      const k = `${loc.roomCode}:${Math.floor(loc.playedAt / 60000)}`;
+      if (!keys.has(k)) merged.push(loc);
+    }
+    merged.sort((a, b) => b.playedAt - a.playedAt);
+    return merged.slice(0, 50);
+  } catch {
+    return local;
+  }
+}

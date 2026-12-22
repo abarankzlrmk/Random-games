@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Calendar,
+  Clock,
   Flame,
   Loader2,
   RotateCcw,
   Share2,
   Swords,
-  Timer,
   Trophy,
   Volume2,
   VolumeX,
@@ -16,121 +17,164 @@ import type { GameId, MiniGameInstance } from '../types/arcade';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { arcadeAudio } from '../utils/audio';
-import { formatNumber } from '../utils/format';
+import { formatDurationMs, formatNumber } from '../utils/format';
 import { getProgression, recordSpecialMilestone } from '../utils/progression';
 import { ShareCardModal } from './ShareCardModal';
 import { getRankInfo } from '../utils/ranks';
 import { getGuestBestScores, getRatingFromScores } from '../utils/storage';
+import {
+  formatCountdown,
+  getDailyGauntletLocalRecord,
+  getMsUntilNextUtcMidnight,
+  getTodayDailyGauntlet,
+  type GauntletStageStat,
+} from '../utils/dailyChallenge';
+import { installScopedSeed } from '../utils/prng';
+import { submitDailyGauntletRun } from '../services/dailyBoards';
 
 interface GauntletShellProps {
   muted: boolean;
   onToggleMute: () => void;
   onBackToHub: () => void;
+  onOpenDailyBoard: () => void;
 }
 
-const STAGE_DURATION_SEC = 18;
-const GAUNTLET_POOL: GameId[] = [
-  'bottle-streak',
-  'razor-gap',
-  'perfect-stack',
-  'pulse-lock',
-  'blade-orbit',
-  'overcharge-gauge',
-  'signal-snap',
-  'color-clash',
-  'twin-lane',
-  'echo-grid',
-];
-
-function pickGauntletStages(): GameId[] {
-  const copy = [...GAUNTLET_POOL];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy.slice(0, 4);
-}
-
-export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShellProps) {
+export function GauntletShell({
+  muted,
+  onToggleMute,
+  onBackToHub,
+  onOpenDailyBoard,
+}: GauntletShellProps) {
   const { t, lang } = useLanguage();
   const { user, username, userBestScores } = useAuth();
+
+  // Deterministic Daily 4-Game Lineup (same 4 games for everyone today, rotates daily!)
+  const dailyGauntlet = useMemo(() => getTodayDailyGauntlet(), []);
+  const stages = useMemo(() => dailyGauntlet.stages.map((g) => g.id), [dailyGauntlet]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const instanceRef = useRef<MiniGameInstance | null>(null);
+  const restoreSeedRef = useRef<(() => void) | null>(null);
+  const stageStartRef = useRef<number>(0);
 
-  const [stages, setStages] = useState<GameId[]>(() => pickGauntletStages());
   const [stageIdx, setStageIdx] = useState(0);
   const [phase, setPhase] = useState<'intro' | 'playing' | 'intermission' | 'finished'>('intro');
-  const [timeLeft, setTimeLeft] = useState(STAGE_DURATION_SEC);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [countdown, setCountdown] = useState(() => formatCountdown(getMsUntilNextUtcMidnight()));
   const [stageScore, setStageScore] = useState(0);
-  const [stageScores, setStageScores] = useState<number[]>([]);
+  const [stageStats, setStageStats] = useState<GauntletStageStat[]>([]);
   const [maxCombo, setMaxCombo] = useState(0);
+  const [stageMaxCombo, setStageMaxCombo] = useState(0);
   const [loadingGame, setLoadingGame] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [dailyRank, setDailyRank] = useState<number | null>(null);
+  const [syncingDaily, setSyncingDaily] = useState(false);
+  const [lastFailReason, setLastFailReason] = useState<string>('');
+  const [lastStageSummary, setLastStageSummary] = useState<GauntletStageStat | null>(null);
+  const [stageStarted, setStageStarted] = useState(false);
+  const stageStartedRef = useRef(false);
+  stageStartedRef.current = stageStarted;
 
-  const stageScoreRef = useRef(0);
-  stageScoreRef.current = stageScore;
+  const stageMaxComboRef = useRef(0);
+  stageMaxComboRef.current = stageMaxCombo;
   const maxComboRef = useRef(0);
   maxComboRef.current = maxCombo;
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
+  const stageStatsRef = useRef(stageStats);
+  stageStatsRef.current = stageStats;
 
   const currentGame = getGameById(stages[stageIdx] ?? 'razor-gap');
-  const accumulatedPrior = stageScores.reduce((a, b) => a + b, 0);
+  const accumulatedPrior = stageStats.reduce((a, b) => a + b.score, 0);
   const liveTotal = accumulatedPrior + (phase === 'playing' ? stageScore : 0);
 
+  // Midnight reset countdown on intro/finished
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setCountdown(formatCountdown(getMsUntilNextUtcMidnight()));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const advanceStage = useCallback(
-    (finalStageScore: number) => {
+    (finalStageScore: number, reportedMaxCombo?: number, failReason?: string) => {
       if (phaseRef.current !== 'playing') return;
       instanceRef.current?.destroy();
       instanceRef.current = null;
+      restoreSeedRef.current?.();
+      restoreSeedRef.current = null;
 
-      const nextScores = [...stageScores, finalStageScore];
-      setStageScores(nextScores);
+      const durationMs =
+        stageStartRef.current > 0
+          ? Math.max(250, Math.round(performance.now() - stageStartRef.current))
+          : 1000;
+      const comboForStage = Math.max(stageMaxComboRef.current, reportedMaxCombo ?? 0);
+      const stat: GauntletStageStat = {
+        gameId: stages[stageIdx] ?? 'razor-gap',
+        score: Math.max(0, Math.floor(finalStageScore)),
+        maxCombo: comboForStage,
+        durationMs,
+      };
+      const nextStats = [...stageStatsRef.current, stat];
+      setStageStats(nextStats);
+      setLastStageSummary(stat);
+      setLastFailReason(failReason || '');
       setStageScore(0);
+      setStageMaxCombo(0);
+      setElapsedMs(0);
+      setStageStarted(false);
 
       if (stageIdx + 1 >= stages.length) {
-        const total = nextScores.reduce((a, b) => a + b, 0);
+        const total = nextStats.reduce((a, b) => a + b.score, 0);
         recordSpecialMilestone('gauntlet', total);
         arcadeAudio.playNewRecord();
         setPhase('finished');
+
+        setSyncingDaily(true);
+        submitDailyGauntletRun(
+          user?.id ?? null,
+          username || t.guestBadge,
+          total,
+          nextStats,
+          dailyGauntlet.dateKey
+        ).then((res) => {
+          setSyncingDaily(false);
+          if (res.synced && res.rank) {
+            setDailyRank(res.rank);
+          }
+        });
       } else {
         arcadeAudio.playStageClear();
         setStageIdx((i) => i + 1);
         setPhase('intermission');
       }
     },
-    [stageIdx, stageScores, stages.length]
+    [dailyGauntlet.dateKey, stageIdx, stages, t.guestBadge, user?.id, username]
   );
 
-  // Intermission auto-advance
+  // Brief intermission banner between stages (player plays until fail!)
   useEffect(() => {
     if (phase !== 'intermission') return;
     const id = window.setTimeout(() => {
-      setTimeLeft(STAGE_DURATION_SEC);
       setPhase('playing');
-    }, 2000);
+    }, 1800);
     return () => window.clearTimeout(id);
   }, [phase]);
 
-  // Countdown timer during active stage
+  // Live elapsed stopwatch starts only once the player taps to begin the stage
   useEffect(() => {
-    if (phase !== 'playing') return;
+    if (phase !== 'playing' || !stageStarted) return;
+    const startedAt = performance.now();
+    stageStartRef.current = startedAt;
+    setElapsedMs(0);
     const interval = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(interval);
-          advanceStage(stageScoreRef.current);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+      setElapsedMs(performance.now() - startedAt);
+    }, 250);
     return () => window.clearInterval(interval);
-  }, [phase, advanceStage]);
+  }, [phase, stageIdx, stageStarted]);
 
-  // Mount active mini-game
+  // Mount active mini-game with deterministic daily seed
   useEffect(() => {
     if (phase !== 'playing') return;
     const canvas = canvasRef.current;
@@ -140,18 +184,27 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
     let cancelled = false;
     setLoadingGame(true);
     setStageScore(0);
+    setStageMaxCombo(0);
 
+    restoreSeedRef.current?.();
+    restoreSeedRef.current = installScopedSeed(`${dailyGauntlet.seed}-${currentGame.id}`);
+
+    let ro: ResizeObserver | null = null;
     currentGame.loadFactory().then((factory) => {
       if (cancelled) return;
       setLoadingGame(false);
       const instance = factory(canvas, {
+        onStarted: () => {
+          stageStartRef.current = performance.now();
+          setStageStarted(true);
+        },
         onScoreChange: (sc, c) => {
           setStageScore(sc);
+          if (c > stageMaxComboRef.current) setStageMaxCombo(c);
           if (c > maxComboRef.current) setMaxCombo(c);
         },
         onGameOver: (summary) => {
-          // Early fail ends this stage immediately with earned points and moves to next stage!
-          advanceStage(summary.score);
+          advanceStage(summary.score, summary.maxCombo, summary.reason);
         },
       });
       instanceRef.current = instance;
@@ -159,26 +212,29 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
       if (rect.width > 0 && rect.height > 0) {
         instance.resize(rect.width, rect.height);
       }
-      // Auto-launch stage right away!
-      instance.triggerAction();
+      // Wait for first tap on Stage 1 only; auto-start subsequent stages for snappy marathon flow!
+      if (stageIdx > 0) {
+        stageStartRef.current = performance.now();
+        setStageStarted(true);
+        instance.triggerAction();
+      }
 
-      const ro = new ResizeObserver(() => {
+      ro = new ResizeObserver(() => {
         const r = container.getBoundingClientRect();
         if (r.width > 0 && r.height > 0) instance.resize(r.width, r.height);
       });
       ro.observe(container);
-
-      return () => {
-        ro.disconnect();
-      };
     });
 
     return () => {
       cancelled = true;
+      ro?.disconnect();
       instanceRef.current?.destroy();
       instanceRef.current = null;
+      restoreSeedRef.current?.();
+      restoreSeedRef.current = null;
     };
-  }, [phase, currentGame, advanceStage]);
+  }, [phase, stageIdx, currentGame, dailyGauntlet.seed, advanceStage]);
 
   // Keyboard Space/Escape
   useEffect(() => {
@@ -200,35 +256,33 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
     return () => window.removeEventListener('keydown', onKey);
   }, [onBackToHub]);
 
-  const handleBeginCurrentStages = () => {
+  const handleStartDaily = () => {
     arcadeAudio.unlock();
     setStageIdx(0);
-    setStageScores([]);
+    setStageStats([]);
     setStageScore(0);
+    setStageMaxCombo(0);
     setMaxCombo(0);
-    setTimeLeft(STAGE_DURATION_SEC);
-    setPhase('playing');
-  };
-
-  const handleStartFresh = () => {
-    arcadeAudio.unlock();
-    setStages(pickGauntletStages());
-    setStageIdx(0);
-    setStageScores([]);
-    setStageScore(0);
-    setMaxCombo(0);
-    setTimeLeft(STAGE_DURATION_SEC);
+    setElapsedMs(0);
+    setDailyRank(null);
+    setLastFailReason('');
+    setLastStageSummary(null);
+    setStageStarted(false);
     setPhase('playing');
   };
 
   const prog = getProgression();
+  const todayLocal = getDailyGauntletLocalRecord(dailyGauntlet.dateKey);
   const allIds = GAMES.map((g) => g.id);
-  const scoresByGame = user && username ? userBestScores : (() => {
-    const g = getGuestBestScores(allIds);
-    const map: Partial<Record<GameId, number>> = {};
-    for (const id of allIds) map[id] = g[id]?.score ?? 0;
-    return map;
-  })();
+  const scoresByGame =
+    user && username
+      ? userBestScores
+      : (() => {
+          const g = getGuestBestScores(allIds);
+          const map: Partial<Record<GameId, number>> = {};
+          for (const id of allIds) map[id] = g[id]?.score ?? 0;
+          return map;
+        })();
   const rankInfo = getRankInfo(getRatingFromScores(scoresByGame, allIds).total, lang);
 
   return (
@@ -247,7 +301,7 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
         </button>
 
         <div className="flex items-center gap-3 sm:gap-5">
-          <div className="flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">
+          <div className="flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/10 px-2.5 py-1 text-xs font-bold text-rose-700 dark:text-rose-300">
             <Swords className="h-3.5 w-3.5" />
             <span>
               {stageIdx + 1}/{stages.length}
@@ -256,7 +310,7 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
 
           <div className="flex flex-col items-center leading-none">
             <span className="text-[9px] font-semibold uppercase tracking-widest text-zinc-500">
-              {t.gauntletTitle}
+              {lang === 'en' ? 'DAILY MARATHON' : 'GÜNLÜK MARATON'}
             </span>
             <span className="font-mono-num text-xl sm:text-2xl font-bold">
               {formatNumber(liveTotal, lang)}
@@ -264,27 +318,32 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
           </div>
 
           {phase === 'playing' && (
-            <div
-              className={`flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono-num text-xs font-bold ${
-                timeLeft <= 5
-                  ? 'border-rose-400/60 bg-rose-500/15 text-rose-600 dark:text-rose-400 animate-pulse'
-                  : 'border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900'
-              }`}
-            >
-              <Timer className="h-3.5 w-3.5" />
-              <span>{timeLeft}s</span>
+            <div className="flex items-center gap-1 rounded-full border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 px-2.5 py-1 font-mono-num text-xs font-bold">
+              <Clock className="h-3.5 w-3.5 text-emerald-500" />
+              <span>{formatDurationMs(elapsedMs)}</span>
             </div>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleMute}
-          className="flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800"
-          aria-label={muted ? t.unmute : t.mute}
-        >
-          {muted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4" />}
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenDailyBoard}
+            aria-label={t.leaderboard}
+            title={lang === 'en' ? 'Daily Marathon Board' : 'Günlük Maraton Sıralaması'}
+            className="flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-amber-600 dark:text-amber-400"
+          >
+            <Trophy className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleMute}
+            className="flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800"
+            aria-label={muted ? t.unmute : t.mute}
+          >
+            {muted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+        </div>
       </header>
 
       {/* Main Playfield */}
@@ -313,11 +372,20 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
           {phase === 'intro' && (
             <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4">
               <div className="w-full max-w-md rounded-2xl border border-zinc-300 dark:border-zinc-800 bg-white dark:bg-[#111113] p-6 text-center shadow-2xl animate-modal-in">
-                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500">
-                  <Swords className="h-6 w-6" />
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 border border-rose-500/30 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-300 mb-3">
+                  <Calendar className="h-3 w-3" />
+                  <span>
+                    {dailyGauntlet.dateKey} · {countdown}
+                  </span>
                 </div>
-                <h1 className="font-display text-2xl font-bold">{t.gauntletTitle}</h1>
-                <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">{t.gauntletSub}</p>
+                <h1 className="font-display text-2xl font-bold">
+                  {lang === 'en' ? 'Daily Reflex Marathon' : 'Günlük Refleks Maratonu'}
+                </h1>
+                <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                  {lang === 'en'
+                    ? '4 daily rotating games • Play each stage until you fail! Resets daily.'
+                    : 'Her gün değişen 4 oyun • Her oyunda yanana kadar oyna! Sıralama her gün sıfırlanır.'}
+                </p>
 
                 <div className="mt-4 space-y-1.5 text-left">
                   {stages.map((gid, i) => {
@@ -332,36 +400,76 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
                           <span className="h-2 w-2 rounded-full" style={{ backgroundColor: g.accent }} />
                           <span>{t.games[gid].title}</span>
                         </span>
-                        <span className="font-mono-num text-zinc-500">{STAGE_DURATION_SEC}s</span>
+                        <span className="font-mono-num text-[10px] font-semibold uppercase text-zinc-500">
+                          {lang === 'en' ? 'Until Fail' : 'Yanana Kadar'}
+                        </span>
                       </div>
                     );
                   })}
                 </div>
 
-                {prog.gauntletBest > 0 && (
-                  <div className="mt-3 text-xs font-medium text-amber-600 dark:text-amber-400">
-                    Gauntlet PB: <span className="font-mono-num font-bold">{formatNumber(prog.gauntletBest, lang)}</span>
-                  </div>
-                )}
+                <div className="mt-3 flex items-center justify-center gap-3 text-xs">
+                  {todayLocal && todayLocal.bestScore > 0 && (
+                    <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                      {lang === 'en' ? 'Today:' : 'Bugün:'}{' '}
+                      <strong className="font-mono-num">
+                        {formatNumber(todayLocal.bestScore, lang)}
+                      </strong>
+                    </span>
+                  )}
+                  {prog.gauntletBest > 0 && (
+                    <span className="font-medium text-amber-600 dark:text-amber-400">
+                      PB:{' '}
+                      <strong className="font-mono-num">
+                        {formatNumber(prog.gauntletBest, lang)}
+                      </strong>
+                    </span>
+                  )}
+                </div>
 
-                <button
-                  type="button"
-                  onClick={handleBeginCurrentStages}
-                  className="mt-5 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-sm font-semibold transition-colors"
-                >
-                  <Flame className="h-4 w-4" />
-                  <span>{t.gauntletPlay}</span>
-                </button>
+                <div className="mt-5 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleStartDaily}
+                    className="flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-sm font-semibold transition-colors"
+                  >
+                    <Flame className="h-4 w-4" />
+                    <span>{t.gauntletPlay}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenDailyBoard}
+                    className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 text-xs font-bold text-amber-700 dark:text-amber-300"
+                  >
+                    <Trophy className="h-4 w-4" />
+                    <span>{lang === 'en' ? 'Board' : 'Sıralama'}</span>
+                  </button>
+                </div>
               </div>
             </div>
           )}
 
-          {/* Intermission Banner */}
+          {/* Intermission Banner (shows why the previous stage ended!) */}
           {phase === 'intermission' && (
             <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-              <div className="rounded-2xl border border-zinc-700 bg-[#111113] px-8 py-6 text-center text-white shadow-2xl animate-modal-in">
-                <div className="font-mono-num text-xs font-bold uppercase tracking-widest text-amber-400">
-                  {lang === 'en' ? `NEXT STAGE ${stageIdx + 1}/${stages.length}` : `SIRADAKİ AŞAMA ${stageIdx + 1}/${stages.length}`}
+              <div className="w-full max-w-sm rounded-2xl border border-zinc-700 bg-[#111113] px-7 py-6 text-center text-white shadow-2xl animate-modal-in">
+                {lastStageSummary && (
+                  <div className="mb-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs">
+                    <div className="font-semibold text-zinc-200">
+                      {t.games[lastStageSummary.gameId].title}:{' '}
+                      <span className="font-mono-num text-amber-400">
+                        {formatNumber(lastStageSummary.score, lang)}
+                      </span>
+                    </div>
+                    {lastFailReason && (
+                      <div className="mt-0.5 text-[11px] text-rose-400">{lastFailReason}</div>
+                    )}
+                  </div>
+                )}
+                <div className="font-mono-num text-xs font-bold uppercase tracking-widest text-rose-400">
+                  {lang === 'en'
+                    ? `NEXT STAGE ${stageIdx + 1}/${stages.length}`
+                    : `SIRADAKİ AŞAMA ${stageIdx + 1}/${stages.length}`}
                 </div>
                 <div className="mt-2 font-display text-3xl font-bold">
                   {t.games[currentGame.id].title}
@@ -373,11 +481,19 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
 
           {/* Finished Summary */}
           {phase === 'finished' && (
-            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto">
               <div className="w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] p-6 text-center shadow-2xl animate-modal-in">
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 px-3 py-1 text-[11px] font-bold text-amber-600 dark:text-amber-300 mb-3">
                   <Trophy className="h-3.5 w-3.5" />
-                  <span>{lang === 'en' ? 'GAUNTLET COMPLETE!' : 'MARATON TAMAMLANDI!'}</span>
+                  <span>
+                    {syncingDaily
+                      ? t.syncing
+                      : dailyRank
+                        ? `${lang === 'en' ? 'DAILY RANK' : 'GÜNLÜK SIRA'} #${dailyRank}`
+                        : lang === 'en'
+                          ? 'MARATHON COMPLETE!'
+                          : 'MARATON TAMAMLANDI!'}
+                  </span>
                 </div>
 
                 <div className="font-mono-num text-5xl font-bold">
@@ -385,14 +501,19 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
                 </div>
 
                 <div className="mt-4 space-y-1.5 text-left">
-                  {stages.map((gid, i) => (
+                  {stageStats.map((st, i) => (
                     <div
-                      key={gid}
-                      className="flex items-center justify-between rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-3 py-1.5 text-xs"
+                      key={`${st.gameId}-${i}`}
+                      className="flex items-center justify-between rounded-lg bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-3 py-2 text-xs"
                     >
-                      <span className="font-medium">{t.games[gid].title}</span>
-                      <span className="font-mono-num font-bold">
-                        {formatNumber(stageScores[i] ?? 0, lang)}
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{t.games[st.gameId].title}</div>
+                        <div className="text-[10px] text-zinc-500 font-mono-num">
+                          x{st.maxCombo} · {formatDurationMs(st.durationMs)}
+                        </div>
+                      </div>
+                      <span className="font-mono-num font-bold text-sm">
+                        {formatNumber(st.score, lang)}
                       </span>
                     </div>
                   ))}
@@ -401,7 +522,7 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={handleStartFresh}
+                    onClick={handleStartDaily}
                     className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 text-xs font-semibold"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
@@ -419,8 +540,19 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
 
                 <button
                   type="button"
+                  onClick={onOpenDailyBoard}
+                  className="mt-2 flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-xs font-bold text-amber-700 dark:text-amber-300"
+                >
+                  <Trophy className="h-3.5 w-3.5" />
+                  <span>
+                    {lang === 'en' ? 'Daily Marathon Leaderboard' : 'Günlük Maraton Sıralaması'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={onBackToHub}
-                  className="mt-2 min-h-[40px] w-full rounded-lg text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
+                  className="mt-1 min-h-[38px] w-full rounded-lg text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
                 >
                   {t.backToHub}
                 </button>
@@ -434,13 +566,13 @@ export function GauntletShell({ muted, onToggleMute, onBackToHub }: GauntletShel
         open={shareOpen}
         onClose={() => setShareOpen(false)}
         gameId={stages[0] ?? 'razor-gap'}
-        gameTitle={t.gauntletTitle}
-        accent="#f59e0b"
+        gameTitle={lang === 'en' ? 'Daily Marathon' : 'Günlük Maraton'}
+        accent="#f43f5e"
         score={accumulatedPrior}
         maxCombo={maxCombo}
         rankTitle={rankInfo.rankTitle}
         playerName={username || t.guestBadge}
-        modeLabel="GAUNTLET 4×18s"
+        modeLabel={`DAILY ${dailyGauntlet.dateKey}`}
       />
     </div>
   );
