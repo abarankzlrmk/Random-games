@@ -538,7 +538,7 @@ export function PartyShell({
               ? rivals.map((r) => r.name).join(', ')
               : lang === 'en'
                 ? 'Solo Run'
-                : 'Solo Maç';
+                : 'Tekli Maç';
 
           return (
             <div
@@ -885,7 +885,13 @@ export function PartyShell({
                 <div>
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
                     {lang === 'en' ? 'Room Code' : 'Oda Kodu'} ·{' '}
-                    {onlineRoom ? 'Live Realtime' : 'Local Bot Mode'}
+                    {onlineRoom
+                      ? lang === 'en'
+                        ? 'Online'
+                        : 'Çevrimiçi'
+                      : lang === 'en'
+                        ? 'Bot Mode'
+                        : 'Bot Modu'}
                   </div>
                   <div className="font-mono-num text-3xl font-extrabold tracking-widest text-indigo-600 dark:text-indigo-400">
                     {roomCode}

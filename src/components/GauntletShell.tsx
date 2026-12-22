@@ -451,7 +451,7 @@ export function GauntletShell({
                   )}
                   {prog.gauntletBest > 0 && (
                     <span className="font-medium text-amber-600 dark:text-amber-400">
-                      PB:{' '}
+                      {lang === 'en' ? 'PB:' : 'Rekor:'}{' '}
                       <strong className="font-mono-num">
                         {formatNumber(prog.gauntletBest, lang)}
                       </strong>
@@ -604,7 +604,7 @@ export function GauntletShell({
         maxCombo={maxCombo}
         rankTitle={rankInfo.rankTitle}
         playerName={username || t.guestBadge}
-        modeLabel={`DAILY ${dailyGauntlet.dateKey}`}
+        modeLabel={lang === 'en' ? `DAILY ${dailyGauntlet.dateKey}` : `GÜNLÜK ${dailyGauntlet.dateKey}`}
       />
     </div>
   );

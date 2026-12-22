@@ -92,8 +92,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'gauntlet_finisher',
     icon: '⚔️',
-    tr: { title: 'Maraton Savaşçısı', desc: 'Refleks Maratonu (Gauntlet) tamamla' },
-    en: { title: 'Gauntlet Survivor', desc: 'Complete a Reflex Gauntlet run' },
+    tr: { title: 'Maraton Savaşçısı', desc: 'Günlük Maratonu tamamla' },
+    en: { title: 'Marathon Survivor', desc: 'Complete a Daily Marathon run' },
   },
   {
     id: 'party_racer',

@@ -161,11 +161,13 @@ export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps)
 
               {/* Per-Game PB & AVG 10 Breakdown */}
               <div>
-                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500 px-2 pb-1.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500 px-2 pb-1.5 gap-2">
                   <span>{lang === 'en' ? 'Game' : 'Oyun'}</span>
-                  <div className="flex items-center gap-4">
-                    <span className="w-16 text-right">AVG 10</span>
-                    <span className="w-16 text-right">PB</span>
+                  <div className="flex items-center gap-3 shrink-0 whitespace-nowrap">
+                    <span className="w-[76px] text-right">
+                      {lang === 'en' ? 'AVG 10' : 'Son 10 Ort.'}
+                    </span>
+                    <span className="w-16 text-right">{lang === 'en' ? 'PB' : 'Rekor'}</span>
                   </div>
                 </div>
                 <div className="space-y-1.5">
@@ -192,8 +194,8 @@ export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps)
                             )}
                           </div>
                         </div>
-                        <div className="flex items-center gap-4 shrink-0 font-mono-num text-xs">
-                          <span className="w-16 text-right text-[#52525B] dark:text-zinc-400">
+                        <div className="flex items-center gap-3 shrink-0 font-mono-num text-xs">
+                          <span className="w-[76px] text-right text-[#52525B] dark:text-zinc-400">
                             {m && m.avg10 > 0 ? formatNumber(m.avg10, lang) : '—'}
                           </span>
                           <span className="w-16 text-right font-bold text-[#18181B] dark:text-zinc-50">

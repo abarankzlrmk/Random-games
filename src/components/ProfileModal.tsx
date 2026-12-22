@@ -333,7 +333,9 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
                       </div>
                     </div>
                     <div className="rounded-lg bg-zinc-100 dark:bg-zinc-900 p-2">
-                      <div className="text-[10px] text-zinc-500 uppercase">Gauntlet PB</div>
+                      <div className="text-[10px] text-zinc-500 uppercase">
+                        {lang === 'en' ? 'Marathon PB' : 'Maraton Rekoru'}
+                      </div>
                       <div className="font-mono-num font-bold text-zinc-900 dark:text-zinc-100">
                         {prog.gauntletBest > 0 ? formatNumber(prog.gauntletBest, lang) : '—'}
                       </div>
@@ -359,11 +361,15 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
               )}
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500 px-1">
-                  <span>{lang === 'en' ? 'Personal Bests & AVG 10' : 'Rekorlar & AVG 10'}</span>
-                  <div className="flex items-center gap-4">
-                    <span className="w-14 text-right">AVG 10</span>
-                    <span className="w-14 text-right">PB</span>
+                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500 px-1 gap-2">
+                  <span className="truncate">
+                    {lang === 'en' ? 'Records & AVG 10' : 'Rekorlar & Son 10 Ort.'}
+                  </span>
+                  <div className="flex items-center gap-3 shrink-0 whitespace-nowrap">
+                    <span className="w-[74px] text-right">
+                      {lang === 'en' ? 'AVG 10' : 'Son 10 Ort.'}
+                    </span>
+                    <span className="w-14 text-right">{lang === 'en' ? 'PB' : 'Rekor'}</span>
                   </div>
                 </div>
                 <div className="grid grid-cols-1 gap-1.5">
@@ -393,8 +399,8 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
                             {t.games[g.id].title}
                           </span>
                         </div>
-                        <div className="flex items-center gap-4 font-mono-num text-xs shrink-0">
-                          <span className="w-14 text-right text-[#52525B] dark:text-zinc-400">
+                        <div className="flex items-center gap-3 font-mono-num text-xs shrink-0">
+                          <span className="w-[74px] text-right text-[#52525B] dark:text-zinc-400">
                             {avg10 > 0 ? formatNumber(avg10, lang) : '—'}
                           </span>
                           <span className="w-14 text-right font-bold text-[#18181B] dark:text-zinc-50">
