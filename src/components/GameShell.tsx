@@ -9,7 +9,6 @@ import {
   Trophy,
   Volume2,
   VolumeX,
-  Wifi,
   WifiOff,
 } from 'lucide-react';
 import type {
@@ -589,40 +588,35 @@ export function GameShell({
                   );
                 })()}
 
-                {/* Online Sync Status (hidden while syncing so we don't duplicate the top syncing badge) */}
-                {gameOver.summary.score > 0 && gameOver.syncState !== 'syncing' && (
-                  <div className="mt-3 flex items-center justify-center">
-                    {gameOver.syncState === 'online' && (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                        <Wifi className="w-3.5 h-3.5" />
-                        {t.syncedOnline}
-                      </span>
-                    )}
-                    {gameOver.syncState === 'local' && (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-500">
-                        <WifiOff className="w-3 h-3" />
-                        {t.savedOffline}
-                      </span>
-                    )}
-                    {gameOver.syncState === 'guest' && (
-                      <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                        <span>{t.guestSavedLocal}</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (isGameOverActionLocked()) return;
-                            openAuthModal('signup');
-                          }}
-                          className={`font-semibold text-amber-600 dark:text-amber-400 underline underline-offset-2 hover:opacity-80 ${
-                            actionsReady ? '' : 'pointer-events-none'
-                          }`}
-                        >
-                          {t.guestSignInToRank}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
+                {/* Online Sync Status (only shown for offline fallback or guest CTA) */}
+                {gameOver.summary.score > 0 &&
+                  (gameOver.syncState === 'local' || gameOver.syncState === 'guest') && (
+                    <div className="mt-3 flex items-center justify-center">
+                      {gameOver.syncState === 'local' && (
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-500">
+                          <WifiOff className="w-3 h-3" />
+                          {t.savedOffline}
+                        </span>
+                      )}
+                      {gameOver.syncState === 'guest' && (
+                        <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                          <span>{t.guestSavedLocal}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isGameOverActionLocked()) return;
+                              openAuthModal('signup');
+                            }}
+                            className={`font-semibold text-amber-600 dark:text-amber-400 underline underline-offset-2 hover:opacity-80 ${
+                              actionsReady ? '' : 'pointer-events-none'
+                            }`}
+                          >
+                            {t.guestSignInToRank}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                 {/* Instant Restart & Secondary Actions (locked for 700ms after Game Over to block ghost clicks) */}
                 <div className={actionsReady ? '' : 'pointer-events-none'}>
