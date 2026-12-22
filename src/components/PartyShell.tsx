@@ -72,6 +72,7 @@ interface PartyShellProps {
 const SPRINT_DURATIONS: PartySprintDuration[] = [15, 30, 45, 60];
 const ROUND_QUICK_CHIPS = [1, 3, 5, 10] as const;
 const SERIES_OPTIONS: PartySeriesMode[] = [1, 3, 5];
+const NEXT_GAME_MICRO_PAUSE_MS = 500;
 
 export function PartyShell({
   initialRoomCode,
@@ -122,6 +123,11 @@ export function PartyShell({
     text: string;
     tone: 'indigo' | 'rose';
   } | null>(null);
+  const [roundPause, setRoundPause] = useState<{
+    score: number;
+    nextLabel: string;
+    accent: string;
+  } | null>(null);
 
   const clientRef = useRef<PartyRoomClient | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -131,6 +137,7 @@ export function PartyShell({
   const hasMatchStartedRef = useRef(false);
   const swallowUntilRef = useRef(0);
   const flashTimerRef = useRef<number | null>(null);
+  const advanceTimerRef = useRef<number | null>(null);
   const myTotalRef = useRef(0);
   myTotalRef.current = myTotal;
   const myRoundScoreRef = useRef(0);
@@ -230,6 +237,11 @@ export function PartyShell({
             roundStartRef.current = 0;
             hasMatchStartedRef.current = false;
             swallowUntilRef.current = 0;
+            if (advanceTimerRef.current !== null) {
+              window.clearTimeout(advanceTimerRef.current);
+              advanceTimerRef.current = null;
+            }
+            setRoundPause(null);
             setRoundFlash(null);
             sprintBestRef.current = 0;
             sprintCumRef.current = 0;
@@ -265,6 +277,7 @@ export function PartyShell({
     return () => {
       if (lockTimerRef.current) window.clearTimeout(lockTimerRef.current);
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+      if (advanceTimerRef.current !== null) window.clearTimeout(advanceTimerRef.current);
       clientRef.current?.disconnect();
       instanceRef.current?.destroy();
     };
@@ -407,20 +420,17 @@ export function PartyShell({
         }
         setScreen('podium');
       } else {
-        // Instant non-blocking advance into next active round (no blocking intermission screen, no ghost-click lock!)
+        // Brief ~500ms micro-pause over the arena so player registers score/fail before next game auto-starts!
         arcadeAudio.playStageClear();
         hasMatchStartedRef.current = true;
-        swallowUntilRef.current = performance.now() + 160;
+        swallowUntilRef.current = performance.now() + NEXT_GAME_MICRO_PAUSE_MS + 160;
         const nextIdx = roundIdx + 1;
         const nextGameId = matchConfig.games[nextIdx] ?? gameId;
+        const nextAccent = getGameById(nextGameId).accent;
         const nextLabel =
           nextGameId === gameId
             ? `${lang === 'en' ? 'Round' : 'Tur'} ${nextIdx + 1}/${matchConfig.games.length}`
             : t.games[nextGameId].title;
-        triggerRoundFlash(
-          `+${formatNumber(cleanEarned, lang)} · ${nextLabel}`,
-          'indigo'
-        );
         sprintBestRef.current = 0;
         sprintCumRef.current = 0;
         sprintAttemptsRef.current = 1;
@@ -429,7 +439,28 @@ export function PartyShell({
         setSprintBestScore(0);
         setSprintCumScore(0);
         setSprintResetFlash(false);
-        setRoundIdx(nextIdx);
+
+        const isMultiGame = matchConfig.settings.format === 'marathon' || matchConfig.games.length > 1;
+        if (isMultiGame) {
+          setRoundPause({ score: cleanEarned, nextLabel, accent: nextAccent });
+          if (advanceTimerRef.current !== null) {
+            window.clearTimeout(advanceTimerRef.current);
+          }
+          advanceTimerRef.current = window.setTimeout(() => {
+            advanceTimerRef.current = null;
+            if (screenRef.current !== 'playing') return;
+            setRoundPause(null);
+            swallowUntilRef.current = performance.now() + 160;
+            setRoundIdx(nextIdx);
+          }, NEXT_GAME_MICRO_PAUSE_MS);
+        } else {
+          triggerRoundFlash(
+            `+${formatNumber(cleanEarned, lang)} · ${nextLabel}`,
+            'indigo'
+          );
+          swallowUntilRef.current = performance.now() + 160;
+          setRoundIdx(nextIdx);
+        }
       }
     },
     [engageGhostClickLock, lang, matchConfig, persistMatchToHistory, roundIdx, selfId, t.games, triggerRoundFlash]
@@ -616,8 +647,9 @@ export function PartyShell({
       instanceRef.current = inst;
       const rect = container.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) inst.resize(rect.width, rect.height);
-      // Skip "Tap to start" overlay on every round/game after Round 1 starts!
+      // Skip "Tap to start" overlay on every round/game after Round 1 starts; keep 160ms swallow guard active
       if (shouldAutoStart) {
+        swallowUntilRef.current = Math.max(swallowUntilRef.current, performance.now() + 160);
         inst.triggerAction();
       }
 
@@ -1835,6 +1867,24 @@ export function PartyShell({
               }}
               className="block h-full w-full touch-canvas cursor-pointer"
             />
+            {/* Brief 500ms micro-pause score / next-game badge (auto-advances, zero click required) */}
+            {roundPause && (
+              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/25">
+                <div className="inline-flex items-center gap-2.5 rounded-2xl border border-white/15 bg-zinc-950/85 px-4 py-2.5 text-white shadow-xl backdrop-blur-sm animate-modal-in">
+                  <span className="font-mono-num text-sm font-extrabold text-emerald-400">
+                    +{formatNumber(roundPause.score, lang)}
+                  </span>
+                  <span className="h-3.5 w-px bg-white/20" />
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                    <span
+                      className="h-2 w-2 rounded-full shrink-0"
+                      style={{ backgroundColor: roundPause.accent }}
+                    />
+                    <span>{roundPause.nextLabel}</span>
+                  </span>
+                </div>
+              </div>
+            )}
             {/* Brief non-blocking score/round flash (never pauses or blocks input) */}
             {roundFlash && (
               <div className="pointer-events-none fixed left-1/2 top-24 z-30 -translate-x-1/2">
