@@ -102,6 +102,8 @@ export interface Translations {
   phaseLabels: readonly [string, string, string, string, string];
   phaseBadge: (num: number) => string;
   tapSpace: string;
+  startClickPrompt: string;
+  startTapPrompt: string;
   // Auth & Guest Mode
   authSignInSignUp: string;
   authTabLogin: string;
@@ -150,7 +152,7 @@ export interface Translations {
 
 export const TRANSLATIONS: Record<Lang, Translations> = {
   tr: {
-    brandSubtitle: 'Tek dokunuş. Sıfır hata. 6 viral refleks oyunu.',
+    brandSubtitle: '6 viral refleks oyunu',
     defaultPlayer: 'Oyuncu',
     play: 'Oyna',
     scores: 'Skorlar',
@@ -270,6 +272,8 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     phaseLabels: ['', 'HIZLANIYOR!', 'TEMPO ARTTI!', 'ATEŞ HATTINDA!', 'DELİ MODU!'],
     phaseBadge: (n) => `FAZ ${n}`,
     tapSpace: 'DOKUN / SPACE',
+    startClickPrompt: 'Oyunu başlatmak için tıkla',
+    startTapPrompt: 'Başlamak için dokun',
     authSignInSignUp: 'Giriş / Kayıt',
     authTabLogin: 'Giriş Yap',
     authTabSignup: 'Kayıt Ol',
@@ -315,7 +319,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     nudgeLater: 'Daha sonra',
   },
   en: {
-    brandSubtitle: 'One tap. Zero mistakes. 6 viral reflex games.',
+    brandSubtitle: '6 viral reflex games',
     defaultPlayer: 'Player',
     play: 'Play',
     scores: 'Scores',
@@ -435,6 +439,8 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     phaseLabels: ['', 'SPEEDING UP!', 'TEMPO RISING!', 'ON FIRE!', 'INSANE MODE!'],
     phaseBadge: (n) => `PHASE ${n}`,
     tapSpace: 'TAP / SPACE',
+    startClickPrompt: 'Click to start',
+    startTapPrompt: 'Tap to start',
     authSignInSignUp: 'Sign In / Sign Up',
     authTabLogin: 'Sign In',
     authTabSignup: 'Sign Up',

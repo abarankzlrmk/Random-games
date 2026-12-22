@@ -4,6 +4,7 @@ import {
   Crown,
   Flame,
   Loader2,
+  Play,
   RotateCcw,
   Sparkles,
   Trophy,
@@ -69,8 +70,12 @@ export function GameShell({
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
   const [multiplier, setMultiplier] = useState(1);
+  const [started, setStarted] = useState(false);
   const [personalBest, setPersonalBest] = useState(() => readCurrentPB());
   const [gameOver, setGameOver] = useState<GameOverState | null>(null);
+
+  const startedRef = useRef(false);
+  startedRef.current = started;
 
   const gameOverRef = useRef<GameOverState | null>(null);
   gameOverRef.current = gameOver;
@@ -94,16 +99,26 @@ export function GameShell({
     setPersonalBest(readCurrentPB());
   }, [readCurrentPB]);
 
+  const handleStartGame = useCallback(() => {
+    if (startedRef.current || gameOverRef.current) return;
+    arcadeAudio.unlock();
+    setStarted(true);
+    instanceRef.current?.triggerAction();
+  }, []);
+
   const handleRestart = useCallback(() => {
     runIdRef.current += 1;
     setGameOver(null);
     setScore(0);
     setCombo(0);
     setMultiplier(1);
+    setStarted(true);
     setPersonalBest(
       isSignedInRef.current ? userBestRef.current[game.id] ?? 0 : getGuestPersonalBest(game.id)
     );
     instanceRef.current?.restart();
+    // Skip start overlay on instant restart so Play Again launches immediately
+    instanceRef.current?.triggerAction();
   }, [game.id]);
 
   // Mount canvas game instance
@@ -117,11 +132,15 @@ export function GameShell({
     setScore(0);
     setCombo(0);
     setMultiplier(1);
+    setStarted(false);
     setPersonalBest(
       isSignedInRef.current ? userBestRef.current[game.id] ?? 0 : getGuestPersonalBest(game.id)
     );
 
     const instance = game.factory(canvas, {
+      onStarted: () => {
+        setStarted(true);
+      },
       onScoreChange: (newScore, newCombo, newMult) => {
         setScore(newScore);
         setCombo(newCombo);
@@ -149,27 +168,20 @@ export function GameShell({
               beatRank1: false, // Guests are not ranked on the live leaderboard
             };
 
-        const initialCommentary = getGameOverCommentary({
-          score: summary.score,
-          maxCombo: summary.maxCombo,
-          previousPB: baseRes.previousPB,
-          topScore: baseRes.topScore,
-          isNewPB: baseRes.isNewPB,
-          beatRank1: false,
-          lang: langRef.current,
-        });
-        const playedRecordSound = baseRes.isNewPB && summary.score > 100;
+        const isPendingOnlineSync = signedInNow && summary.score > 0;
+        const playedRecordSound = !isPendingOnlineSync && baseRes.isNewPB && summary.score > 100;
         if (playedRecordSound) {
           arcadeAudio.playNewRecord();
         }
         setPersonalBest(Math.max(baseRes.previousPB, summary.score));
         restartReadyAtRef.current = performance.now() + 260;
 
-        if (signedInNow && summary.score > 0) {
+        if (isPendingOnlineSync) {
+          // Hold final celebration badge & message until live rank resolves from Supabase
           setGameOver({
             summary,
             result: baseRes,
-            commentary: initialCommentary,
+            commentary: '',
             syncState: 'syncing',
             onlineRank: null,
           });
@@ -180,7 +192,7 @@ export function GameShell({
             const confirmedRank1 =
               onlineRes.synced &&
               confirmedRank === 1 &&
-              baseRes.isNewPB &&
+              (baseRes.isNewPB || baseRes.previousPB === 0) &&
               summary.score > 0;
             const nextTopScore = onlineRes.onlineTopScore ?? baseRes.topScore;
             const syncedCommentary = getGameOverCommentary({
@@ -192,7 +204,7 @@ export function GameShell({
               beatRank1: confirmedRank1,
               lang: langRef.current,
             });
-            if (confirmedRank1 && !playedRecordSound) {
+            if (confirmedRank1 || (baseRes.isNewPB && summary.score > 100)) {
               arcadeAudio.playNewRecord();
             }
             setGameOver((prev) => {
@@ -212,6 +224,15 @@ export function GameShell({
             });
           });
         } else {
+          const initialCommentary = getGameOverCommentary({
+            score: summary.score,
+            maxCombo: summary.maxCombo,
+            previousPB: baseRes.previousPB,
+            topScore: baseRes.topScore,
+            isNewPB: baseRes.isNewPB,
+            beatRank1: false,
+            lang: langRef.current,
+          });
           setGameOver({
             summary,
             result: baseRes,
@@ -269,6 +290,8 @@ export function GameShell({
           if (performance.now() >= restartReadyAtRef.current) {
             handleRestart();
           }
+        } else if (!startedRef.current) {
+          handleStartGame();
         } else {
           instanceRef.current?.triggerAction();
         }
@@ -276,13 +299,17 @@ export function GameShell({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleRestart, onBackToHub]);
+  }, [handleRestart, handleStartGame, onBackToHub]);
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!e.isPrimary) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     if (gameOverRef.current) return;
+    if (!startedRef.current) {
+      handleStartGame();
+      return;
+    }
     instanceRef.current?.triggerAction();
   };
 
@@ -389,20 +416,54 @@ export function GameShell({
             className="block w-full h-full touch-canvas cursor-pointer"
           />
 
+          {/* Clean Semi-Transparent Click / Tap to Start Overlay */}
+          {!gameOver && (
+            <div
+              onPointerDown={(e) => {
+                if (!e.isPrimary) return;
+                if (e.pointerType === 'mouse' && e.button !== 0) return;
+                e.preventDefault();
+                handleStartGame();
+              }}
+              className={`absolute inset-0 z-20 flex items-center justify-center bg-[#D8DCE2]/50 dark:bg-black/45 backdrop-blur-[2px] cursor-pointer transition-opacity duration-200 ${
+                started ? 'opacity-0 pointer-events-none' : 'opacity-100'
+              }`}
+            >
+              <div className="flex flex-col items-center gap-2 rounded-2xl border border-zinc-400/50 dark:border-zinc-700/80 bg-[#EAEDF1]/90 dark:bg-[#111113]/88 px-6 py-4 text-center shadow-lg backdrop-blur-md">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#18181B] text-white dark:bg-zinc-100 dark:text-zinc-950">
+                  <Play className="h-4 w-4 fill-current ml-0.5" />
+                </div>
+                <span className="font-display text-sm sm:text-base font-semibold text-[#18181B] dark:text-zinc-50">
+                  <span className="hidden sm:inline">{t.startClickPrompt}</span>
+                  <span className="sm:hidden">{t.startTapPrompt}</span>
+                </span>
+                <span className="font-mono-num text-[11px] font-medium text-[#52525B] dark:text-zinc-400">
+                  {t.games[game.id].controlsHint}
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Minimal Game Over Overlay */}
           {gameOver &&
             (() => {
+              const isSyncing = gameOver.syncState === 'syncing';
               const displayRank = gameOver.onlineRank ?? gameOver.result.rank;
               const isConfirmedRank1 =
                 gameOver.syncState === 'online' &&
                 displayRank === 1 &&
-                gameOver.result.isNewPB &&
+                (gameOver.result.isNewPB || gameOver.result.previousPB === 0) &&
                 gameOver.summary.score > 0;
               return (
                 <div className="absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/60 backdrop-blur-[2px] p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
                   <div className="my-auto w-full max-w-sm rounded-2xl bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800 p-5 sm:p-6 text-center shadow-xl animate-modal-in">
-                    {/* Status Badge (strictly derived from displayRank) */}
-                    {isConfirmedRank1 ? (
+                    {/* Status Badge (strictly locked to live Supabase rank after sync) */}
+                    {isSyncing ? (
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-600 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-300 px-3 py-1 text-[11px] font-semibold mb-3">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>{t.syncing}</span>
+                      </div>
+                    ) : isConfirmedRank1 ? (
                       <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 dark:bg-amber-500/15 dark:border-amber-500/30 dark:text-amber-300 px-3 py-1 text-[11px] font-semibold mb-3">
                         <Crown className="w-3.5 h-3.5" />
                         <span>{t.newRank1Badge}</span>
@@ -423,10 +484,16 @@ export function GameShell({
                   {gameOver.summary.score.toLocaleString()}
                 </div>
 
-                {/* Witty Commentary */}
-                <p className="mt-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
-                  “{gameOver.commentary}”
-                </p>
+                {/* Witty Commentary (held cleanly while syncing so it always matches final rank) */}
+                {isSyncing ? (
+                  <p className="mt-3 text-xs text-zinc-400 dark:text-zinc-500 min-h-[20px]">
+                    …
+                  </p>
+                ) : (
+                  <p className="mt-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                    “{gameOver.commentary}”
+                  </p>
+                )}
 
                 {/* Stats Grid */}
                 <div className="mt-5 grid grid-cols-3 gap-2 rounded-xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 p-3">
@@ -451,7 +518,7 @@ export function GameShell({
                       {t.rank}
                     </div>
                     <div className="font-mono-num text-sm font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
-                      {displayRank ? `#${displayRank}` : '—'}
+                      {isSyncing ? '…' : displayRank ? `#${displayRank}` : '—'}
                     </div>
                   </div>
                 </div>

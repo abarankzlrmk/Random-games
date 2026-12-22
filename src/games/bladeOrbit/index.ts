@@ -83,23 +83,30 @@ export function createBladeOrbitGame(
   let flying: FlyingBlade | null = null;
   let deflectBlade: { x: number; y: number; vx: number; vy: number; rot: number } | null = null;
 
-  const getDiscRadius = () => Math.max(46, Math.min(82, Math.min(width, height) * 0.145));
+  const getIsDesktop = () => width >= 768 && height >= 480;
+  const getDiscRadius = () =>
+    getIsDesktop()
+      ? Math.max(102, Math.min(144, Math.min(width, height) * 0.215))
+      : Math.max(50, Math.min(86, Math.min(width, height) * 0.155));
+  const getBladeScale = () => Math.max(1, Math.min(1.52, getDiscRadius() / 78));
+  const getBladeTipLen = () => Math.round(BLADE_TIP_LEN * getBladeScale());
   const getDiscCenter = () => {
     const r = getDiscRadius();
     return {
       x: width / 2,
-      y: height < 440 ? Math.max(r + 42, height * 0.34) : Math.max(155, height * 0.37),
+      y: height < 440 ? Math.max(r + 42, height * 0.34) : Math.max(r + 74, height * 0.38),
     };
   };
   const getLaunchY = () => {
     const r = getDiscRadius();
     const { y: cy } = getDiscCenter();
-    const preferred = height < 440 ? height - 42 : height - 88;
+    const s = getBladeScale();
+    const preferred = height < 440 ? height - 42 : height - Math.round(58 + 30 * s);
     // Always keep the waiting blade clear of the stuck blades at the bottom of the disc
-    return Math.max(preferred, cy + r + BLADE_TIP_LEN + 26);
+    return Math.max(preferred, cy + r + getBladeTipLen() + Math.round(24 * s));
   };
-  // Exact radial clearance derived from guard width (~18px) and disc radius so visuals never overlap safely
-  const getMinBladeAngle = () => Math.max(0.24, 17 / getDiscRadius());
+  // Exact radial clearance derived from scaled guard width and disc radius so visuals never overlap safely
+  const getMinBladeAngle = () => Math.max(0.24, (18 * getBladeScale()) / getDiscRadius());
 
   function setupStage(stageNum: number): void {
     stage = stageNum;
@@ -217,6 +224,7 @@ export function createBladeOrbitGame(
     if (phase === 'ready') {
       phase = 'playing';
       callbacks.onStarted?.();
+      return;
     }
 
     if (flying) return;
@@ -365,8 +373,8 @@ export function createBladeOrbitGame(
     if (flying) {
       flying.y += flying.vy * dt;
       const { y: cy } = getDiscCenter();
-      // Trigger impact when blade tip hits the disc rim (exact physical contact)
-      if (flying.y - BLADE_TIP_LEN <= cy + getDiscRadius()) {
+      // Trigger impact when scaled blade tip hits the disc rim (exact physical contact)
+      if (flying.y - getBladeTipLen() <= cy + getDiscRadius()) {
         handleBladeImpact();
       }
     }
@@ -377,6 +385,9 @@ export function createBladeOrbitGame(
     len = BLADE_TIP_LEN,
     isObstacle = false
   ): void {
+    const s = getBladeScale();
+    ctxLocal.save();
+    ctxLocal.scale(s, s);
     // Handle extends outward (+y)
     ctxLocal.fillStyle = isObstacle ? '#451a03' : '#334155';
     ctxLocal.strokeStyle = isObstacle ? '#f59e0b' : '#94a3b8';
@@ -399,6 +410,7 @@ export function createBladeOrbitGame(
     ctxLocal.lineTo(4, -2);
     ctxLocal.closePath();
     ctxLocal.fill();
+    ctxLocal.restore();
   }
 
   function render(): void {
@@ -524,13 +536,13 @@ export function createBladeOrbitGame(
 
     ctx.fillStyle = dark ? '#0d0f14' : '#18181b';
     ctx.beginPath();
-    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.arc(0, 0, Math.round(22 * getBladeScale()), 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     // Center counter text (upright)
     ctx.save();
-    ctx.font = '800 18px "JetBrains Mono", monospace';
+    ctx.font = `800 ${Math.round(18 * getBladeScale())}px "JetBrains Mono", monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = reverseWarningTimer > 0 ? '#facc15' : '#fafafa';

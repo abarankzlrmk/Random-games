@@ -141,6 +141,7 @@ export function createPulseLockGame(
     if (phase === 'ready') {
       phase = 'playing';
       callbacks.onStarted?.();
+      return;
     }
 
     const diff = shortestAngleDiff(needleAngle, targetAngle);

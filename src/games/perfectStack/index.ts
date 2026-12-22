@@ -184,6 +184,7 @@ export function createPerfectStackGame(
     if (phase === 'ready') {
       phase = 'playing';
       callbacks.onStarted?.();
+      return;
     }
 
     const top = stack[stack.length - 1];

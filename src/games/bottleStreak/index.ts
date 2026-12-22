@@ -159,10 +159,10 @@ export function createBottleStreakGame(
     if (phase === 'gameover') return;
     arcadeAudio.unlock();
 
-    const wasReady = phase === 'ready';
-    if (wasReady) {
+    if (phase === 'ready') {
       phase = 'playing';
       callbacks.onStarted?.();
+      return;
     }
 
     const cx = getCrosshairX();
@@ -203,13 +203,6 @@ export function createBottleStreakGame(
     const perfectRadius = 13;
 
     if (!isBottle || !best || bestDist > hitRadius) {
-      // On the initial launch tap, start the belt with visual/audio feedback instead of sabotaging the player
-      if (wasReady) {
-        laserColor = ACCENT;
-        arcadeAudio.playShot(difficulty.tier);
-        particles.burst(cx, ry - 26, ACCENT, 10, 'spark', 150);
-        return;
-      }
       failKind = 'miss';
       laserColor = '#f43f5e';
       arcadeAudio.playMissCrack();

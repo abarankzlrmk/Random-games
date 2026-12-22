@@ -17,8 +17,8 @@ import { getCanvasStrings } from '../../i18n/translations';
 import { isDarkTheme } from '../../context/ThemeContext';
 
 const ACCENT = '#3b82f6';
-const START_ANGLE = Math.PI * 0.92; // lower-left
-const END_ANGLE = Math.PI * 2.08;   // lower-right (208 deg sweep)
+const START_ANGLE = Math.PI * 0.90; // lower-left (wide commanding sweep)
+const END_ANGLE = Math.PI * 2.10;   // lower-right (216 deg sweep)
 const TOTAL_SWEEP = END_ANGLE - START_ANGLE;
 const RED_ZONE_START = 0.80; // clear, dangerous overload zone (0.80..1.00)
 
@@ -50,9 +50,9 @@ export function createOverchargeGaugeGame(
 
   let needlePos = 0.1; // 0..1
   let needleDir = 1;
-  let needleSpeed = 0.62; // balanced starting sweeps per sec
+  let needleSpeed = 0.6; // smooth readable starting sweeps per sec
   let sweetCenter = 0.52;
-  let sweetWidth = 0.2;
+  let sweetWidth = 0.21;
   let driftDir = 1;
   let hitFlash = 0;
 
@@ -66,18 +66,24 @@ export function createOverchargeGaugeGame(
 
   const getLayout = () => {
     const isShort = height < 430;
-    const r = isShort
-      ? Math.max(84, Math.min(132, height * 0.36))
-      : Math.max(96, Math.min(195, Math.min(width - 96, height) * 0.36));
-    const cy = isShort ? height * 0.56 : height * 0.6;
-    const coreR = isShort ? 30 : 44;
-    const pressureR = coreR + 8;
-    const pipY = cy + (isShort ? 58 : 88);
-    return { cx: width / 2, cy, r, coreR, pressureR, pipY, isShort };
+    const isMobile = width < 640;
+    const strokeW = isShort ? 26 : isMobile ? 32 : 40;
+    const horizPad = isMobile ? 34 : 76;
+    const maxRByWidth = (width - horizPad * 2) / 2;
+    const maxRByHeight = isShort ? height * 0.44 : height * 0.5;
+    const r = Math.max(
+      104,
+      Math.min(isMobile ? 225 : 290, maxRByWidth, maxRByHeight)
+    );
+    const cy = isShort ? height * 0.64 : isMobile ? height * 0.59 : height * 0.64;
+    const coreR = Math.round(Math.max(32, Math.min(60, r * 0.23)));
+    const pressureR = coreR + (isShort ? 7 : 10);
+    const pipY = Math.min(height - 34, cy + coreR + (isShort ? 28 : 44));
+    return { cx: width / 2, cy, r, strokeW, coreR, pressureR, pipY, isShort, isMobile };
   };
 
   function relocateSweetSpot(preferAheadOfDir = false): void {
-    sweetWidth = Math.max(0.105, 0.2 - Math.pow(diffFactor, 1.15) * 0.095);
+    sweetWidth = Math.max(0.11, 0.21 - Math.pow(diffFactor, 1.15) * 0.1);
     let next = sweetCenter;
     for (let i = 0; i < 20; i++) {
       const cand = 0.13 + Math.random() * 0.58; // safely inside [0.13, 0.71]
@@ -113,9 +119,9 @@ export function createOverchargeGaugeGame(
     diffFactor = 0;
     needlePos = 0.08;
     needleDir = 1;
-    needleSpeed = 0.62;
+    needleSpeed = 0.6;
     sweetCenter = 0.52;
-    sweetWidth = 0.2;
+    sweetWidth = 0.21;
     driftDir = 1;
     hitFlash = 0;
     pressure = 0;
@@ -170,6 +176,7 @@ export function createOverchargeGaugeGame(
     if (phase === 'ready') {
       phase = 'playing';
       callbacks.onStarted?.();
+      return;
     }
 
     const { cx, cy, r } = getLayout();
@@ -269,8 +276,8 @@ export function createOverchargeGaugeGame(
     if (phase === 'gameover') return;
     if (hitStop.consume(dt)) return;
 
-    // Gentle, fair needle speed scaling (0.62 -> 1.52 sweeps/s)
-    needleSpeed = Math.min(1.52, 0.62 + Math.pow(diffFactor, 1.18) * 0.9);
+    // Smooth, readable needle speed scaling (0.60 -> 1.48 sweeps/s)
+    needleSpeed = Math.min(1.48, 0.6 + Math.pow(diffFactor, 1.18) * 0.88);
     needlePos += needleDir * needleSpeed * dt;
 
     // Only arm red-wall penalty once the needle actually sweeps rightward PAST the sweet spot
@@ -295,7 +302,7 @@ export function createOverchargeGaugeGame(
 
     // Core Pressure buildup during active play (prevents stalling forever, fairer early window)
     if (phase === 'playing') {
-      const pressureRate = 0.15 + Math.pow(diffFactor, 1.15) * 0.23;
+      const pressureRate = 0.14 + Math.pow(diffFactor, 1.15) * 0.22;
       pressure = Math.min(1, pressure + pressureRate * dt);
 
       if (pressure >= 0.72) {
@@ -348,7 +355,7 @@ export function createOverchargeGaugeGame(
   }
 
   function render(): void {
-    const { cx, cy, r, coreR, pressureR, pipY, isShort } = getLayout();
+    const { cx, cy, r, strokeW, coreR, pressureR, pipY, isShort } = getLayout();
     const offset = shake.getOffset();
     const dark = isDarkTheme();
     const liveAccent = getEscalatedAccent(ACCENT, difficulty.tier, combo);
@@ -368,7 +375,7 @@ export function createOverchargeGaugeGame(
 
     // Base Safe/Weak arc track
     ctx.strokeStyle = dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(24, 24, 27, 0.13)';
-    ctx.lineWidth = 30;
+    ctx.lineWidth = strokeW;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(cx, cy, r, START_ANGLE, END_ANGLE);
@@ -377,7 +384,7 @@ export function createOverchargeGaugeGame(
     // Red Overload danger zone (0.80 -> 1.00)
     ctx.save();
     ctx.strokeStyle = '#ef4444';
-    ctx.lineWidth = 30;
+    ctx.lineWidth = strokeW;
     ctx.lineCap = 'butt';
     ctx.shadowColor = '#ef4444';
     ctx.shadowBlur = needlePos >= RED_ZONE_START ? 26 : 16;
@@ -391,7 +398,7 @@ export function createOverchargeGaugeGame(
     const swEnd = normToAngle(Math.min(RED_ZONE_START, sweetCenter + sweetWidth / 2));
     ctx.save();
     ctx.strokeStyle = '#10b981';
-    ctx.lineWidth = 32;
+    ctx.lineWidth = strokeW + 2;
     ctx.lineCap = 'butt';
     ctx.shadowColor = '#10b981';
     ctx.shadowBlur = 18;
@@ -403,7 +410,7 @@ export function createOverchargeGaugeGame(
     const cStart = normToAngle(sweetCenter - (sweetWidth * 0.36) / 2);
     const cEnd = normToAngle(sweetCenter + (sweetWidth * 0.36) / 2);
     ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 34;
+    ctx.lineWidth = strokeW + 4;
     ctx.shadowColor = '#facc15';
     ctx.shadowBlur = 22;
     ctx.beginPath();
@@ -416,8 +423,8 @@ export function createOverchargeGaugeGame(
     ctx.lineWidth = 2;
     for (let i = 0; i <= 20; i++) {
       const a = normToAngle(i / 20);
-      const inner = r + 22;
-      const outer = r + (i % 5 === 0 ? 34 : 28);
+      const inner = r + strokeW * 0.62;
+      const outer = r + strokeW * 0.62 + (i % 5 === 0 ? 12 : 6);
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
       ctx.lineTo(cx + Math.cos(a) * outer, cy + Math.sin(a) * outer);
@@ -493,7 +500,7 @@ export function createOverchargeGaugeGame(
     ctx.fillStyle = dark ? 'rgba(212, 212, 216, 0.78)' : 'rgba(82, 82, 91, 0.88)';
     ctx.fillText(getCanvasStrings().pressureShieldLabel, cx, pipY + 18);
 
-    // Needle
+    // Needle (scaled cleanly with gauge strokeW)
     const ang = normToAngle(needlePos);
     ctx.save();
     ctx.translate(cx, cy);
@@ -502,10 +509,10 @@ export function createOverchargeGaugeGame(
     ctx.shadowColor = needlePos >= RED_ZONE_START ? '#ef4444' : dark ? '#38bdf8' : 'rgba(24,24,27,0.3)';
     ctx.shadowBlur = 16;
     ctx.beginPath();
-    ctx.moveTo(0, -6);
-    ctx.lineTo(r + 14, -2);
-    ctx.lineTo(r + 14, 2);
-    ctx.lineTo(0, 6);
+    ctx.moveTo(0, -7);
+    ctx.lineTo(r + strokeW * 0.45, -2.5);
+    ctx.lineTo(r + strokeW * 0.45, 2.5);
+    ctx.lineTo(0, 7);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
@@ -513,17 +520,18 @@ export function createOverchargeGaugeGame(
     // Center cap
     ctx.fillStyle = dark ? '#fafafa' : '#18181b';
     ctx.beginPath();
-    ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+    ctx.arc(cx, cy, Math.max(10, Math.round(coreR * 0.24)), 0, Math.PI * 2);
     ctx.fill();
 
-    // Danger label (clamped so it never clips on narrow or short screens)
+    // Danger label (clamped cleanly so it never clips on narrow phones or wide desktop)
     ctx.save();
     ctx.font = '700 10px "JetBrains Mono", monospace';
     ctx.fillStyle = dark ? '#f87171' : '#dc2626';
     ctx.textAlign = 'center';
     const dAng = normToAngle(0.92);
-    const labelX = Math.min(width - 38, Math.max(38, cx + Math.cos(dAng) * (r + (isShort ? 26 : 36))));
-    const labelY = Math.min(height - (isShort ? 44 : 64), cy + Math.sin(dAng) * (r + 36) + 22);
+    const labelDist = r + strokeW * 0.68 + (isShort ? 12 : 20);
+    const labelX = Math.min(width - 42, Math.max(42, cx + Math.cos(dAng) * labelDist));
+    const labelY = Math.min(height - (isShort ? 26 : 42), cy + Math.sin(dAng) * labelDist + 20);
     ctx.fillText(getCanvasStrings().dangerLabel, labelX, labelY);
     ctx.restore();
 

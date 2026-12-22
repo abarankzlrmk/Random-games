@@ -258,7 +258,10 @@ export function HubScreen({
                       {top ? top.score.toLocaleString() : '—'}
                     </div>
                     {top && (
-                      <div className="text-[10px] text-[#52525B] dark:text-zinc-500 truncate">{top.nickname}</div>
+                      <div className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-xs font-semibold text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300">
+                        <User className="h-3 w-3 shrink-0 opacity-80" />
+                        <span className="truncate">{top.nickname}</span>
+                      </div>
                     )}
                   </div>
                 </div>

@@ -173,6 +173,7 @@ export function createRazorGapGame(
     if (phase === 'ready') {
       phase = 'playing';
       callbacks.onStarted?.();
+      return;
     }
 
     if (dashCooldown > 0) return;
