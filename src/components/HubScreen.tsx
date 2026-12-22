@@ -235,52 +235,52 @@ export function HubScreen({
               className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 border border-amber-500/35 dark:border-amber-400/30 px-3 text-xs font-semibold text-amber-800 dark:text-amber-300 transition-colors shrink-0"
             >
               <Crown className="h-3.5 w-3.5 shrink-0" />
-              <span>{t.overallTab}</span>
+              <span className="whitespace-nowrap">{t.overallTab}</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenProfile}
-              className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-[#111113] hover:bg-[#D5D9E0] dark:hover:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 px-3 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors shrink-0"
+              className="flex min-h-[40px] whitespace-nowrap items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-[#111113] hover:bg-[#D5D9E0] dark:hover:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 px-3 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors shrink-0"
             >
-              <User className="w-3.5 h-3.5 text-zinc-500" />
+              <User className="w-3.5 h-3.5 shrink-0 text-zinc-500" />
               <span>{t.profileTitle}</span>
             </button>
           </div>
         </section>
 
-        {/* Featured Modes Row: Daily Challenge + Reflex Gauntlet + 1v1 Party Room */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 mb-6">
+        {/* Featured Modes Row: Daily Challenge + Daily Marathon + 1v1 Party Room (Locked identical height across TR/EN) */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 mb-6 items-stretch">
           {/* Daily Challenge Card (6 cols) */}
-          <div className="lg:col-span-6 flex flex-col justify-between rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-amber-500/12 dark:via-[#111113] dark:to-[#111113] p-4 shadow-xs">
+          <div className="lg:col-span-6 h-full min-h-[152px] flex flex-col justify-between rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-amber-500/12 dark:via-[#111113] dark:to-[#111113] p-4 shadow-xs">
             <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/35 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-                  <Calendar className="h-3 w-3" />
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-500/15 border border-amber-500/35 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                  <Calendar className="h-3 w-3 shrink-0" />
                   <span>{t.dailyChallengeTitle}</span>
                 </div>
-                <h2 className="mt-2 font-display text-lg font-bold text-[#18181B] dark:text-zinc-50">
+                <h2 className="mt-2 font-display text-lg font-bold text-[#18181B] dark:text-zinc-50 truncate">
                   {t.games[daily.game.id].title}
                 </h2>
-                <p className="text-xs text-[#52525B] dark:text-zinc-400">
+                <p className="text-xs text-[#52525B] dark:text-zinc-400 truncate">
                   {t.dailyChallengeSub}
                 </p>
               </div>
               <div className="flex flex-col items-end text-right shrink-0">
-                <span className="inline-flex items-center gap-1 font-mono-num text-[11px] font-semibold text-zinc-600 dark:text-zinc-400">
-                  <Clock className="h-3 w-3" />
+                <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono-num text-[11px] font-semibold text-zinc-600 dark:text-zinc-400">
+                  <Clock className="h-3 w-3 shrink-0" />
                   {countdown}
                 </span>
                 {dailyRec && dailyRec.bestScore > 0 && (
-                  <span className="mt-1 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                  <span className="mt-1 whitespace-nowrap rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                     {formatNumber(dailyRec.bestScore, lang)}
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-amber-500/20">
-              <div className="flex items-center gap-1.5 font-mono-num text-[10px] font-semibold">
+            <div className="mt-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-3 border-t border-amber-500/20">
+              <div className="flex items-center gap-1.5 font-mono-num text-[10px] font-semibold shrink-0 whitespace-nowrap">
                 <span className="rounded bg-orange-500/15 text-orange-700 dark:text-orange-300 px-1.5 py-0.5">
                   🥉 {formatNumber(daily.targets.bronze, lang)}
                 </span>
@@ -291,62 +291,60 @@ export function HubScreen({
                   🥇 {formatNumber(daily.targets.gold, lang)}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
                 <button
                   type="button"
                   onClick={() => onOpenDailyBoard('challenge')}
-                  className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-3 text-xs font-bold transition-colors"
+                  className="flex h-[36px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-3 text-xs font-bold transition-colors"
                 >
-                  <Trophy className="h-3.5 w-3.5" />
-                  <span>{lang === 'en' ? 'Daily Board' : 'Günlük Sıralama'}</span>
+                  <Trophy className="h-3.5 w-3.5 shrink-0" />
+                  <span>{lang === 'en' ? 'Board' : 'Sıralama'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onPlayGame(daily.game.id, 'daily')}
-                  className="flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 px-3.5 text-xs font-bold transition-colors"
+                  className="flex h-[36px] shrink-0 whitespace-nowrap items-center gap-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 px-3.5 text-xs font-bold transition-colors"
                 >
                   <span>{t.dailyChallengePlay}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5" />
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
                 </button>
               </div>
             </div>
           </div>
 
           {/* Daily Reflex Marathon Card (3 cols) */}
-          <div className="lg:col-span-3 flex flex-col justify-between rounded-2xl border border-rose-500/35 bg-gradient-to-br from-rose-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-rose-500/12 dark:via-[#111113] dark:to-[#111113] p-4 text-left">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <div className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">
+          <div className="lg:col-span-3 h-full min-h-[152px] flex flex-col justify-between rounded-2xl border border-rose-500/35 bg-gradient-to-br from-rose-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-rose-500/12 dark:via-[#111113] dark:to-[#111113] p-4 text-left">
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2 h-8">
+                <div className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">
                   <Swords className="h-4 w-4" />
                 </div>
                 <button
                   type="button"
                   onClick={() => onOpenDailyBoard('gauntlet')}
-                  className="inline-flex items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-500/20"
+                  className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-500/20"
                 >
-                  <Trophy className="h-3 w-3" />
+                  <Trophy className="h-3 w-3 shrink-0" />
                   <span>{lang === 'en' ? 'Board' : 'Sıralama'}</span>
                 </button>
               </div>
-              <h3 className="mt-2.5 font-display text-base font-bold text-[#18181B] dark:text-zinc-50">
-                {lang === 'en' ? 'Daily Marathon' : 'Günlük Maraton'}
+              <h3 className="mt-2 font-display text-base font-bold text-[#18181B] dark:text-zinc-50 truncate">
+                {t.gauntletTitle}
               </h3>
-              <p className="mt-1 text-xs text-[#52525B] dark:text-zinc-400">
-                {lang === 'en'
-                  ? '4 daily games • Play until fail!'
-                  : 'Günlük 4 oyun • Yanana kadar oyna!'}
+              <p className="mt-0.5 text-xs text-[#52525B] dark:text-zinc-400 truncate">
+                {t.gauntletSub}
               </p>
-              <div className="mt-2 flex items-center gap-1.5">
+              <div className="mt-2 flex items-center gap-1.5 h-4">
                 {dailyGauntlet.stages.map((g) => (
                   <span
                     key={g.id}
                     title={t.games[g.id].title}
-                    className="h-2.5 w-2.5 rounded-full"
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: g.accent }}
                   />
                 ))}
                 {dailyGauntletRec && dailyGauntletRec.bestScore > 0 && (
-                  <span className="ml-auto font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                  <span className="ml-auto whitespace-nowrap font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                     {formatNumber(dailyGauntletRec.bestScore, lang)}
                   </span>
                 )}
@@ -355,10 +353,10 @@ export function HubScreen({
             <button
               type="button"
               onClick={onOpenGauntlet}
-              className="mt-3 group flex items-center justify-between text-xs font-bold text-rose-700 dark:text-rose-400"
+              className="mt-3 group flex items-center justify-between whitespace-nowrap text-xs font-bold text-rose-700 dark:text-rose-400"
             >
               <span>{t.gauntletPlay}</span>
-              <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              <ArrowUpRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
             </button>
           </div>
 
@@ -366,24 +364,25 @@ export function HubScreen({
           <button
             type="button"
             onClick={onOpenParty}
-            className="lg:col-span-3 group flex flex-col justify-between rounded-2xl border border-indigo-500/35 bg-gradient-to-br from-indigo-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-indigo-500/12 dark:via-[#111113] dark:to-[#111113] p-4 text-left transition-all hover:-translate-y-0.5 hover:border-indigo-500/60"
+            className="lg:col-span-3 h-full min-h-[152px] group flex flex-col justify-between rounded-2xl border border-indigo-500/35 bg-gradient-to-br from-indigo-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-indigo-500/12 dark:via-[#111113] dark:to-[#111113] p-4 text-left transition-all hover:-translate-y-0.5 hover:border-indigo-500/60"
           >
-            <div>
-              <div className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
-                <Users className="h-4 w-4" />
+            <div className="min-w-0 w-full">
+              <div className="flex items-center justify-between h-8">
+                <div className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                  <Users className="h-4 w-4" />
+                </div>
               </div>
-              <h3 className="mt-2.5 font-display text-base font-bold text-[#18181B] dark:text-zinc-50">
+              <h3 className="mt-2 font-display text-base font-bold text-[#18181B] dark:text-zinc-50 truncate">
                 {t.partyTitle}
               </h3>
-              <p className="mt-1 text-xs text-[#52525B] dark:text-zinc-400">
-                {lang === 'en'
-                  ? 'Play until fail + Past duel stats'
-                  : 'Yanana kadar + Geçmiş düello istatistikleri'}
+              <p className="mt-0.5 text-xs text-[#52525B] dark:text-zinc-400 truncate">
+                {t.partySub}
               </p>
+              <div className="mt-2 h-4" />
             </div>
-            <div className="mt-3 flex items-center justify-between text-xs font-semibold text-indigo-700 dark:text-indigo-400">
+            <div className="mt-3 w-full flex items-center justify-between whitespace-nowrap text-xs font-bold text-indigo-700 dark:text-indigo-400">
               <span>{t.partyPlay}</span>
-              <ArrowUpRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              <ArrowUpRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
             </div>
           </button>
         </section>
@@ -403,7 +402,7 @@ export function HubScreen({
               key={cat.id}
               type="button"
               onClick={() => setCategoryFilter(cat.id)}
-              className={`shrink-0 min-h-[36px] rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+              className={`shrink-0 whitespace-nowrap min-h-[36px] rounded-full border px-3.5 text-xs font-semibold transition-colors ${
                 categoryFilter === cat.id
                   ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950'
                   : 'border-zinc-400/50 dark:border-zinc-800 bg-[#EAEDF1] dark:bg-[#111113] text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-zinc-100'
@@ -473,7 +472,7 @@ export function HubScreen({
                   <p className="text-[11px] font-medium text-[#52525B] dark:text-zinc-400 mt-0.5">
                     {gt.subtitle}
                   </p>
-                  <p className="mt-2 text-xs leading-relaxed text-[#52525B] dark:text-zinc-400">
+                  <p className="mt-2 text-xs leading-relaxed text-[#52525B] dark:text-zinc-400 line-clamp-2 min-h-[39px]">
                     {gt.tagline}
                   </p>
                 </div>
@@ -481,7 +480,7 @@ export function HubScreen({
                 {/* Hairline Scores Row */}
                 <div className="mt-4 grid grid-cols-2 gap-3 border-t border-zinc-400/40 dark:border-zinc-800/80 pt-3">
                   <div>
-                    <div className="text-[10px] font-medium uppercase tracking-wider text-[#52525B] dark:text-zinc-500">
+                    <div className="text-[10px] font-medium uppercase tracking-wider text-[#52525B] dark:text-zinc-500 truncate whitespace-nowrap">
                       {t.personalBest}
                     </div>
                     <div className="font-mono-num text-sm font-semibold text-[#18181B] dark:text-zinc-100 mt-0.5">
@@ -489,7 +488,7 @@ export function HubScreen({
                     </div>
                   </div>
                   <div className="border-l border-zinc-400/40 dark:border-zinc-800/80 pl-3 min-w-0">
-                    <div className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                    <div className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-amber-700 dark:text-amber-400 whitespace-nowrap">
                       <Crown className="w-3 h-3 shrink-0" />
                       <span className="truncate">{t.rank1}</span>
                     </div>
