@@ -125,6 +125,8 @@ export function RankedArenaShell({
   stageStatsRef.current = stageStats;
   const matchRef = useRef(match);
   matchRef.current = match;
+  const swallowUntilRef = useRef(0);
+  const sprintRetryTimerRef = useRef<number | null>(null);
 
   // Load caller's 3 independent ELO ratings
   const refreshMyElo = useCallback(async () => {
@@ -155,6 +157,10 @@ export function RankedArenaShell({
   // Cleanup on unmount
   useEffect(() => {
     return () => {
+      if (sprintRetryTimerRef.current !== null) {
+        window.clearTimeout(sprintRetryTimerRef.current);
+        sprintRetryTimerRef.current = null;
+      }
       void leaveMatchmakingQueue();
       queueUnsubRef.current?.();
       duelSubRef.current?.unsubscribe();
@@ -486,16 +492,26 @@ export function RankedArenaShell({
           const runScore = Math.max(0, Math.floor(summary.score));
 
           if (match.mode === 'sprint') {
-            // Sprint mode: update Best Single Run and INSTANTLY restart from 0 inside the 30s window!
+            // Sprint mode: update Best Single Run and INSTANTLY restart from 0 inside the 30s window
+            // with 160ms input swallow + setTimeout(..., 0) so rapid mobile double-taps never cause frame-1 deaths!
             const nextBest = Math.max(sprintBestRef.current, runScore);
             setSprintBestScore(nextBest);
             duelSubRef.current?.sendLiveScore(nextBest);
             setSprintAttempts((a) => a + 1);
             setStageScore(0);
+            swallowUntilRef.current = performance.now() + 160;
             setSprintResetFlash(true);
             window.setTimeout(() => setSprintResetFlash(false), 260);
-            inst.restart();
-            inst.triggerAction();
+            if (sprintRetryTimerRef.current !== null) {
+              window.clearTimeout(sprintRetryTimerRef.current);
+            }
+            sprintRetryTimerRef.current = window.setTimeout(() => {
+              sprintRetryTimerRef.current = null;
+              if (!cancelled && viewRef.current === 'playing' && activeInstance) {
+                activeInstance.restart();
+                activeInstance.triggerAction();
+              }
+            }, 0);
             return;
           }
 
@@ -545,6 +561,10 @@ export function RankedArenaShell({
 
     return () => {
       cancelled = true;
+      if (sprintRetryTimerRef.current !== null) {
+        window.clearTimeout(sprintRetryTimerRef.current);
+        sprintRetryTimerRef.current = null;
+      }
       ro?.disconnect();
       if (activeInstance) {
         activeInstance.destroy();
@@ -576,6 +596,7 @@ export function RankedArenaShell({
       if ((e.code === 'Space' || e.code === 'ArrowUp') && viewRef.current === 'playing') {
         if (e.repeat) return;
         e.preventDefault();
+        if (performance.now() < swallowUntilRef.current) return;
         instanceRef.current?.triggerAction();
       }
     };
@@ -1016,6 +1037,7 @@ export function RankedArenaShell({
                 if (!e.isPrimary) return;
                 if (e.pointerType === 'mouse' && e.button !== 0) return;
                 e.preventDefault();
+                if (performance.now() < swallowUntilRef.current) return;
                 if (viewRef.current === 'playing') {
                   instanceRef.current?.triggerAction();
                 }

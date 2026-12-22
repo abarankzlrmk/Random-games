@@ -435,15 +435,25 @@ export function LeaderboardModal({
 
               <div className="flex items-center gap-2">
                 {period === 'weekly' && !showHallOfChampions && (
-                  <span className="hidden lg:inline-flex items-center rounded-md bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 font-mono-num whitespace-nowrap">
-                    {weeklyResetText}
+                  <span className="inline-flex items-center rounded-md bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 font-mono-num whitespace-nowrap">
+                    <span className="sm:hidden">
+                      {(() => {
+                        const ms = getMsUntilNextUtcMonday();
+                        const h = Math.floor(ms / 3600000);
+                        return lang === 'en' ? `${Math.floor(h / 24)}d ${h % 24}h` : `${Math.floor(h / 24)}g ${h % 24}s`;
+                      })()}
+                    </span>
+                    <span className="hidden sm:inline">{weeklyResetText}</span>
                   </span>
                 )}
                 {period === 'daily' && !showHallOfChampions && (
-                  <span className="hidden lg:inline-flex items-center rounded-md bg-sky-500/10 border border-sky-500/25 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300 font-mono-num whitespace-nowrap">
-                    {lang === 'en'
-                      ? `Resets in: ${dailyCountdown}`
-                      : `Sıfırlanmasına: ${dailyCountdown}`}
+                  <span className="inline-flex items-center rounded-md bg-sky-500/10 border border-sky-500/25 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300 font-mono-num whitespace-nowrap">
+                    <span className="sm:hidden">{dailyCountdown}</span>
+                    <span className="hidden sm:inline">
+                      {lang === 'en'
+                        ? `Resets in: ${dailyCountdown}`
+                        : `Sıfırlanmasına: ${dailyCountdown}`}
+                    </span>
                   </span>
                 )}
                 <button
@@ -527,7 +537,16 @@ export function LeaderboardModal({
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0 hidden sm:block" />
-                    <span className="truncate">{getEloTabLabel(mode)}</span>
+                    <span className="truncate">
+                      {mode === 'sprint' ? (
+                        <>
+                          <span className="sm:hidden">Sprint ELO</span>
+                          <span className="hidden sm:inline">{getEloTabLabel(mode)}</span>
+                        </>
+                      ) : (
+                        getEloTabLabel(mode)
+                      )}
+                    </span>
                   </button>
                 );
               })}

@@ -64,9 +64,6 @@ export interface Translations {
   unmute: string;
   toggleThemeLight: string;
   toggleThemeDark: string;
-  controlsFooter: string;
-  liveBoard: string;
-  offlineLocal: string;
   backToHub: string;
   score: string;
   best: string;
@@ -225,9 +222,6 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     unmute: 'Sesi aç',
     toggleThemeLight: 'Açık temaya geç',
     toggleThemeDark: 'Koyu temaya geç',
-    controlsFooter: 'Kontroller: Fare Tıklaması • Dokunmatik • Boşluk (Space)',
-    liveBoard: 'Canlı Sıralama',
-    offlineLocal: 'Çevrimdışı / Yerel',
     backToHub: "Hub'a Dön",
     score: 'Skor',
     best: 'Rekorun',
@@ -480,9 +474,6 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     unmute: 'Unmute sound',
     toggleThemeLight: 'Switch to light theme',
     toggleThemeDark: 'Switch to dark theme',
-    controlsFooter: 'Controls: Click • Touch • Spacebar',
-    liveBoard: 'Live Board',
-    offlineLocal: 'Offline / Local',
     backToHub: 'Back to Hub',
     score: 'Score',
     best: 'Best',

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { GAMES, getGameById } from './games/gamesRegistry';
 import type { GameId, GameMode, PlayerProfile } from './types/arcade';
 import {
@@ -11,15 +11,10 @@ import { arcadeAudio } from './utils/audio';
 import { installAutoAudioUnlock } from './utils/sound';
 import { HubScreen } from './components/HubScreen';
 import { GameShell } from './components/GameShell';
-import { GauntletShell } from './components/GauntletShell';
-import { PartyShell } from './components/PartyShell';
-import { RankedArenaShell } from './components/RankedArenaShell';
-import { LeaderboardModal } from './components/LeaderboardModal';
 import { DailyBoardModal, type DailyBoardTab } from './components/DailyBoardModal';
 import { AuthModal } from './components/AuthModal';
 import { ChooseUsernameModal } from './components/ChooseUsernameModal';
 import { AccountModal } from './components/AccountModal';
-import { ProfileModal } from './components/ProfileModal';
 import { GuestSignupNudge } from './components/GuestSignupNudge';
 import { useAuth } from './context/AuthContext';
 import { getTodayDailyChallenge } from './utils/dailyChallenge';
@@ -28,6 +23,30 @@ import {
   parseCurrentRoute,
   type AppRoute,
 } from './utils/router';
+
+const GauntletShell = lazy(() =>
+  import('./components/GauntletShell').then((m) => ({ default: m.GauntletShell }))
+);
+const PartyShell = lazy(() =>
+  import('./components/PartyShell').then((m) => ({ default: m.PartyShell }))
+);
+const RankedArenaShell = lazy(() =>
+  import('./components/RankedArenaShell').then((m) => ({ default: m.RankedArenaShell }))
+);
+const LeaderboardModal = lazy(() =>
+  import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal }))
+);
+const ProfileModal = lazy(() =>
+  import('./components/ProfileModal').then((m) => ({ default: m.ProfileModal }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="flex h-[100dvh] w-full items-center justify-center bg-[#D8DCE2] dark:bg-[#0D0F14]">
+      <div className="h-7 w-7 animate-spin rounded-full border-2 border-zinc-400/40 border-t-zinc-900 dark:border-zinc-700 dark:border-t-zinc-100" />
+    </div>
+  );
+}
 
 export default function App() {
   const { user, openAuthModal } = useAuth();
@@ -118,25 +137,31 @@ export default function App() {
           onGuestRunFinished={handleGuestRunFinished}
         />
       ) : route.view === 'gauntlet' ? (
-        <GauntletShell
-          muted={profile.muted}
-          onToggleMute={handleToggleMute}
-          onBackToHub={() => goTo({ view: 'hub' })}
-          onOpenDailyBoard={() => setDailyBoardTab('gauntlet')}
-        />
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <GauntletShell
+            muted={profile.muted}
+            onToggleMute={handleToggleMute}
+            onBackToHub={() => goTo({ view: 'hub' })}
+            onOpenDailyBoard={() => setDailyBoardTab('gauntlet')}
+          />
+        </Suspense>
       ) : route.view === 'party' ? (
-        <PartyShell
-          initialRoomCode={route.roomCode}
-          muted={profile.muted}
-          onToggleMute={handleToggleMute}
-          onBackToHub={() => goTo({ view: 'hub' })}
-        />
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <PartyShell
+            initialRoomCode={route.roomCode}
+            muted={profile.muted}
+            onToggleMute={handleToggleMute}
+            onBackToHub={() => goTo({ view: 'hub' })}
+          />
+        </Suspense>
       ) : route.view === 'ranked' ? (
-        <RankedArenaShell
-          muted={profile.muted}
-          onToggleMute={handleToggleMute}
-          onBackToHub={() => goTo({ view: 'hub' })}
-        />
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <RankedArenaShell
+            muted={profile.muted}
+            onToggleMute={handleToggleMute}
+            onBackToHub={() => goTo({ view: 'hub' })}
+          />
+        </Suspense>
       ) : (
         <HubScreen
           games={GAMES}
@@ -163,16 +188,18 @@ export default function App() {
       )}
 
       {leaderboardTarget && (
-        <LeaderboardModal
-          games={GAMES}
-          initialGameId={leaderboardTarget}
-          onClose={() => setLeaderboardTarget(null)}
-          onPlayGame={(id) => handlePlayGame(id, 'normal')}
-          onOpenRanked={() => {
-            arcadeAudio.unlock();
-            goTo({ view: 'ranked' });
-          }}
-        />
+        <Suspense fallback={null}>
+          <LeaderboardModal
+            games={GAMES}
+            initialGameId={leaderboardTarget}
+            onClose={() => setLeaderboardTarget(null)}
+            onPlayGame={(id) => handlePlayGame(id, 'normal')}
+            onOpenRanked={() => {
+              arcadeAudio.unlock();
+              goTo({ view: 'ranked' });
+            }}
+          />
+        </Suspense>
       )}
 
       {dailyBoardTab && (
@@ -187,7 +214,11 @@ export default function App() {
         />
       )}
 
-      <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
+      {profileModalOpen && (
+        <Suspense fallback={null}>
+          <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
+        </Suspense>
+      )}
       <AuthModal />
       <ChooseUsernameModal />
       <AccountModal />
