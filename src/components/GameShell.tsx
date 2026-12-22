@@ -4,7 +4,6 @@ import {
   Crown,
   Flame,
   Loader2,
-  Play,
   RotateCcw,
   Sparkles,
   Trophy,
@@ -416,31 +415,21 @@ export function GameShell({
             className="block w-full h-full touch-canvas cursor-pointer"
           />
 
-          {/* Clean Semi-Transparent Click / Tap to Start Overlay */}
+          {/* Subtle Floating Start Hint (zero backdrop blur, zero card, 100% clear canvas view) */}
           {!gameOver && (
             <div
-              onPointerDown={(e) => {
-                if (!e.isPrimary) return;
-                if (e.pointerType === 'mouse' && e.button !== 0) return;
-                e.preventDefault();
-                handleStartGame();
-              }}
-              className={`absolute inset-0 z-20 flex items-center justify-center bg-[#D8DCE2]/50 dark:bg-black/45 backdrop-blur-[2px] cursor-pointer transition-opacity duration-200 ${
-                started ? 'opacity-0 pointer-events-none' : 'opacity-100'
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-x-0 bottom-5 sm:bottom-7 z-20 flex flex-col items-center gap-0.5 px-4 text-center transition-opacity duration-200 ${
+                started ? 'opacity-0' : 'opacity-100'
               }`}
             >
-              <div className="flex flex-col items-center gap-2 rounded-2xl border border-zinc-400/50 dark:border-zinc-700/80 bg-[#EAEDF1]/90 dark:bg-[#111113]/88 px-6 py-4 text-center shadow-lg backdrop-blur-md">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#18181B] text-white dark:bg-zinc-100 dark:text-zinc-950">
-                  <Play className="h-4 w-4 fill-current ml-0.5" />
-                </div>
-                <span className="font-display text-sm sm:text-base font-semibold text-[#18181B] dark:text-zinc-50">
-                  <span className="hidden sm:inline">{t.startClickPrompt}</span>
-                  <span className="sm:hidden">{t.startTapPrompt}</span>
-                </span>
-                <span className="font-mono-num text-[11px] font-medium text-[#52525B] dark:text-zinc-400">
-                  {t.games[game.id].controlsHint}
-                </span>
-              </div>
+              <span className="animate-pulse font-display text-sm sm:text-base font-medium tracking-wide text-zinc-700/85 dark:text-zinc-200/85">
+                <span className="hidden sm:inline">{t.startClickPrompt}</span>
+                <span className="sm:hidden">{t.startTapPrompt}</span>
+              </span>
+              <span className="font-mono-num text-[10px] font-medium uppercase tracking-widest text-zinc-500/80 dark:text-zinc-400/75">
+                {t.games[game.id].controlsHint}
+              </span>
             </div>
           )}
 

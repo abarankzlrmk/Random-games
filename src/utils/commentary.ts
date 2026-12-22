@@ -53,7 +53,6 @@ const LINES: Record<Lang, Record<string, string[]>> = {
     ],
     missedBySmallMargin: [
       'Kıl payı kaçırdın rekoru… ekranı kırmadan tekrar dene!',
-      'Şaka gibi! Tek bir dokunuş daha olsa rekor sendeydi.',
       'Tam sınırda bitti. Bu el intikam garantili.',
       'Az kalsın oluyordu! Derin nefes al ve hemen geri dön.',
       'Mikron farkla kaçtı. Gerçekten çok acı.',
@@ -167,7 +166,6 @@ const LINES: Record<Lang, Record<string, string[]>> = {
     ],
     missedBySmallMargin: [
       'Missed your record by a hair… deep breath, run it back.',
-      'One more tap and that record was yours. Brutal.',
       'Painfully close. Revenge round starts now.',
       'Right on the edge. You definitely have that in you.',
       'Lost by a literal pixel. That one stings.',
@@ -293,15 +291,16 @@ export function getGameOverCommentary(ctx: CommentaryContext): string {
   if (ctx.isNewPB && ctx.score > 100) {
     return pickNonRepeating(pools.newRecord);
   }
-  if (
-    ctx.score > 0 &&
-    ((ctx.previousPB > 0 &&
-      ctx.previousPB - ctx.score > 0 &&
-      ctx.previousPB - ctx.score <= Math.max(150, ctx.previousPB * 0.1)) ||
-      (ctx.topScore > 0 &&
-        ctx.topScore - ctx.score > 0 &&
-        ctx.topScore - ctx.score <= Math.max(200, ctx.topScore * 0.08)))
-  ) {
+  const closeToPB =
+    ctx.previousPB >= 150 &&
+    ctx.score < ctx.previousPB &&
+    ctx.score >= ctx.previousPB * 0.88;
+  const closeToTop =
+    ctx.topScore >= 200 &&
+    ctx.score < ctx.topScore &&
+    ctx.score >= ctx.topScore * 0.9;
+
+  if (ctx.score > 0 && (closeToPB || closeToTop)) {
     return pickNonRepeating(pools.missedBySmallMargin);
   }
   if (ctx.score <= 220) {

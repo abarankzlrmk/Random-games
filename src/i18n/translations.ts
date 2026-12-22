@@ -272,7 +272,7 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     phaseLabels: ['', 'HIZLANIYOR!', 'TEMPO ARTTI!', 'ATEŞ HATTINDA!', 'DELİ MODU!'],
     phaseBadge: (n) => `FAZ ${n}`,
     tapSpace: 'DOKUN / SPACE',
-    startClickPrompt: 'Oyunu başlatmak için tıkla',
+    startClickPrompt: 'Başlamak için tıkla',
     startTapPrompt: 'Başlamak için dokun',
     authSignInSignUp: 'Giriş / Kayıt',
     authTabLogin: 'Giriş Yap',
