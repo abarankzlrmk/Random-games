@@ -91,7 +91,7 @@ export function PartyShell({
   const [isHost, setIsHost] = useState(false);
   const [entryTab, setEntryTab] = useState<'play' | 'history'>('play');
   const [screen, setScreen] = useState<
-    'entry' | 'lobby' | 'playing' | 'round-wait' | 'podium' | 'history'
+    'entry' | 'lobby' | 'playing' | 'podium' | 'history'
   >('entry');
   const [connecting, setConnecting] = useState(false);
   const [onlineRoom, setOnlineRoom] = useState(false);
@@ -118,12 +118,19 @@ export function PartyShell({
   const [sprintBestScore, setSprintBestScore] = useState(0);
   const [sprintCumScore, setSprintCumScore] = useState(0);
   const [sprintResetFlash, setSprintResetFlash] = useState(false);
+  const [roundFlash, setRoundFlash] = useState<{
+    text: string;
+    tone: 'indigo' | 'rose';
+  } | null>(null);
 
   const clientRef = useRef<PartyRoomClient | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const instanceRef = useRef<MiniGameInstance | null>(null);
   const roundStartRef = useRef<number>(0);
+  const hasMatchStartedRef = useRef(false);
+  const swallowUntilRef = useRef(0);
+  const flashTimerRef = useRef<number | null>(null);
   const myTotalRef = useRef(0);
   myTotalRef.current = myTotal;
   const myRoundScoreRef = useRef(0);
@@ -154,6 +161,15 @@ export function PartyShell({
       setResultLocked(false);
       lockTimerRef.current = null;
     }, 700);
+  }, []);
+
+  const triggerRoundFlash = useCallback((text: string, tone: 'indigo' | 'rose' = 'indigo') => {
+    setRoundFlash({ text, tone });
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => {
+      setRoundFlash(null);
+      flashTimerRef.current = null;
+    }, 650);
   }, []);
 
   const loadHistory = useCallback(async () => {
@@ -212,6 +228,9 @@ export function PartyShell({
             setSprintCumScore(0);
             setSprintResetFlash(false);
             roundStartRef.current = 0;
+            hasMatchStartedRef.current = false;
+            swallowUntilRef.current = 0;
+            setRoundFlash(null);
             sprintBestRef.current = 0;
             sprintCumRef.current = 0;
             sprintAttemptsRef.current = 1;
@@ -245,6 +264,7 @@ export function PartyShell({
   useEffect(() => {
     return () => {
       if (lockTimerRef.current) window.clearTimeout(lockTimerRef.current);
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
       clientRef.current?.disconnect();
       instanceRef.current?.destroy();
     };
@@ -357,9 +377,8 @@ export function PartyShell({
         finishedMatch: isLastRound,
       });
 
-      engageGhostClickLock();
-
       if (isLastRound) {
+        engageGhostClickLock();
         recordSpecialMilestone('party', nextTotal);
         arcadeAudio.playNewRecord();
         if (clientRef.current) {
@@ -388,36 +407,34 @@ export function PartyShell({
         }
         setScreen('podium');
       } else {
+        // Instant non-blocking advance into next active round (no blocking intermission screen, no ghost-click lock!)
         arcadeAudio.playStageClear();
-        setScreen('round-wait');
+        hasMatchStartedRef.current = true;
+        swallowUntilRef.current = performance.now() + 160;
+        const nextIdx = roundIdx + 1;
+        const nextGameId = matchConfig.games[nextIdx] ?? gameId;
+        const nextLabel =
+          nextGameId === gameId
+            ? `${lang === 'en' ? 'Round' : 'Tur'} ${nextIdx + 1}/${matchConfig.games.length}`
+            : t.games[nextGameId].title;
+        triggerRoundFlash(
+          `+${formatNumber(cleanEarned, lang)} · ${nextLabel}`,
+          'indigo'
+        );
+        sprintBestRef.current = 0;
+        sprintCumRef.current = 0;
+        sprintAttemptsRef.current = 1;
+        setSprintTimeLeft(matchConfig.settings.sprintDurationSec || 30);
+        setSprintAttempts(1);
+        setSprintBestScore(0);
+        setSprintCumScore(0);
+        setSprintResetFlash(false);
+        setRoundIdx(nextIdx);
       }
     },
-    [engageGhostClickLock, matchConfig, persistMatchToHistory, roundIdx, selfId]
+    [engageGhostClickLock, lang, matchConfig, persistMatchToHistory, roundIdx, selfId, t.games, triggerRoundFlash]
   );
   finishRoundRef.current = finishRound;
-
-  const startNextRound = useCallback(() => {
-    if (!matchConfig || resultLocked) return;
-    if (roundIdx + 1 >= matchConfig.games.length) {
-      setScreen('podium');
-      return;
-    }
-    setRoundIdx((i) => i + 1);
-    setMyRoundScore(0);
-    setMyRoundCombo(0);
-    setElapsedMs(0);
-    setRoundStarted(false);
-    roundStartRef.current = 0;
-    sprintBestRef.current = 0;
-    sprintCumRef.current = 0;
-    sprintAttemptsRef.current = 1;
-    setSprintTimeLeft(matchConfig.settings.sprintDurationSec || 30);
-    setSprintAttempts(1);
-    setSprintBestScore(0);
-    setSprintCumScore(0);
-    setSprintResetFlash(false);
-    setScreen('playing');
-  }, [matchConfig, resultLocked, roundIdx]);
 
   // Live elapsed stopwatch (non-sprint) OR strict countdown timer (Timed Sprint)
   useEffect(() => {
@@ -455,9 +472,9 @@ export function PartyShell({
     return () => window.clearInterval(id);
   }, [screen, roundIdx, roundStarted, matchConfig]);
 
-  // Realistic Bot simulation during playing & round-wait
+  // Realistic Bot simulation during active match
   useEffect(() => {
-    if ((screen !== 'playing' && screen !== 'round-wait') || !matchConfig) return;
+    if (screen !== 'playing' || !matchConfig) return;
     const gameId = matchConfig.games[roundIdx] ?? 'razor-gap';
 
     const interval = window.setInterval(() => {
@@ -498,7 +515,7 @@ export function PartyShell({
     return () => window.clearInterval(interval);
   }, [screen, matchConfig, roundIdx]);
 
-  // Mount current round's seeded mini-game (supports Timed Sprint instant retry!)
+  // Mount current round's seeded mini-game (instant auto-start after round 1 & zero-flicker Sprint retry!)
   useEffect(() => {
     if (screen !== 'playing' || !matchConfig) return;
     const canvas = canvasRef.current;
@@ -510,11 +527,11 @@ export function PartyShell({
     const isEndlessSprint =
       matchConfig.settings.format === 'sprint' &&
       matchConfig.settings.lifeRule === 'endless-retry';
-    const restoreSeed = installScopedSeed(
-      `${matchConfig.seed}-r${roundIdx}-a${sprintAttempts}`
-    );
+    const shouldAutoStart = roundIdx > 0 || hasMatchStartedRef.current;
+    const restoreSeed = installScopedSeed(`${matchConfig.seed}-r${roundIdx}`);
     let cancelled = false;
     let activeInstance: MiniGameInstance | null = null;
+    let retryTimer: number | null = null;
     let lastBroadcast = 0;
     let ro: ResizeObserver | null = null;
 
@@ -528,6 +545,7 @@ export function PartyShell({
       const inst = factory(canvas, {
         onStarted: () => {
           if (cancelled) return;
+          hasMatchStartedRef.current = true;
           if (!roundStartRef.current) roundStartRef.current = performance.now();
           setRoundStarted(true);
         },
@@ -559,21 +577,36 @@ export function PartyShell({
         onGameOver: (summary) => {
           if (cancelled) return;
           if (isEndlessSprint) {
-            // Instant restart from 0 inside the same Timed Sprint window
+            // Zero-flicker instant restart from 0 inside the SAME mounted canvas & Sprint countdown!
             const runScore = Math.max(0, Math.floor(summary.score));
             const nextBest = Math.max(sprintBestRef.current, runScore);
             const nextCum = sprintCumRef.current + runScore;
+            const nextAttempt = sprintAttemptsRef.current + 1;
             sprintBestRef.current = nextBest;
             sprintCumRef.current = nextCum;
+            sprintAttemptsRef.current = nextAttempt;
             setSprintBestScore(nextBest);
             setSprintCumScore(nextCum);
+            setSprintAttempts(nextAttempt);
             setMyRoundScore(0);
             if (summary.maxCombo > myRoundComboRef.current) {
               setMyRoundCombo(summary.maxCombo);
             }
+            swallowUntilRef.current = performance.now() + 160;
             setSprintResetFlash(true);
-            window.setTimeout(() => setSprintResetFlash(false), 380);
-            setSprintAttempts((a) => a + 1);
+            triggerRoundFlash(
+              lang === 'en' ? `Retry #${nextAttempt}` : `Deneme #${nextAttempt}`,
+              'rose'
+            );
+            window.setTimeout(() => setSprintResetFlash(false), 320);
+            if (retryTimer) window.clearTimeout(retryTimer);
+            retryTimer = window.setTimeout(() => {
+              retryTimer = null;
+              if (!cancelled && screenRef.current === 'playing' && activeInstance) {
+                activeInstance.restart();
+                activeInstance.triggerAction();
+              }
+            }, 0);
             return;
           }
           finishRoundRef.current(summary.score, summary.maxCombo);
@@ -583,13 +616,9 @@ export function PartyShell({
       instanceRef.current = inst;
       const rect = container.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) inst.resize(rect.width, rect.height);
-      // On endless sprint retries (attempt > 1), auto-start immediately so zero time is wasted
-      if (isEndlessSprint && sprintAttempts > 1) {
-        window.setTimeout(() => {
-          if (!cancelled && screenRef.current === 'playing') {
-            inst.triggerAction();
-          }
-        }, 60);
+      // Skip "Tap to start" overlay on every round/game after Round 1 starts!
+      if (shouldAutoStart) {
+        inst.triggerAction();
       }
 
       ro = new ResizeObserver(() => {
@@ -602,6 +631,7 @@ export function PartyShell({
 
     return () => {
       cancelled = true;
+      if (retryTimer) window.clearTimeout(retryTimer);
       ro?.disconnect();
       if (activeInstance) {
         activeInstance.destroy();
@@ -615,7 +645,7 @@ export function PartyShell({
       ctx?.clearRect(0, 0, canvas.width, canvas.height);
       restoreSeed();
     };
-  }, [screen, matchConfig, roundIdx, sprintAttempts, selfId]);
+  }, [screen, matchConfig, roundIdx, selfId, lang, triggerRoundFlash]);
 
   // Keyboard support
   useEffect(() => {
@@ -628,6 +658,7 @@ export function PartyShell({
       if ((e.code === 'Space' || e.code === 'ArrowUp') && screenRef.current === 'playing') {
         if (e.repeat) return;
         e.preventDefault();
+        if (performance.now() < swallowUntilRef.current) return;
         instanceRef.current?.triggerAction();
       }
     };
@@ -717,10 +748,6 @@ export function PartyShell({
 
   const sortedPlayers = [...players].sort((a, b) => b.totalScore - a.totalScore);
   const currentRoundGame = matchConfig ? getGameById(matchConfig.games[roundIdx] ?? 'razor-gap') : null;
-  const nextRoundGame =
-    matchConfig && roundIdx + 1 < matchConfig.games.length
-      ? getGameById(matchConfig.games[roundIdx + 1])
-      : null;
 
   const isActiveSprint = matchConfig?.settings.format === 'sprint';
   const isActiveEndlessSprint =
@@ -1795,78 +1822,33 @@ export function PartyShell({
         {screen === 'playing' && (
           <div ref={containerRef} className="relative h-full w-full bg-[#0D0F14]">
             <canvas
-              key={`party-${roundIdx}-${currentRoundGame?.id ?? 'game'}-${sprintAttempts}`}
+              key={`party-${roundIdx}-${currentRoundGame?.id ?? 'game'}`}
               ref={canvasRef}
               onPointerDown={(e) => {
                 if (!e.isPrimary) return;
                 if (e.pointerType === 'mouse' && e.button !== 0) return;
                 e.preventDefault();
+                if (performance.now() < swallowUntilRef.current) return;
                 if (screenRef.current === 'playing') {
                   instanceRef.current?.triggerAction();
                 }
               }}
               className="block h-full w-full touch-canvas cursor-pointer"
             />
-          </div>
-        )}
-
-        {/* Between rounds: Player finished current game & sees live rival scores + Next Round CTA (700ms ghost-click lock) */}
-        {screen === 'round-wait' && currentRoundGame && nextRoundGame && (
-          <div className="mx-auto flex min-h-full max-w-md flex-col items-center justify-center p-4">
-            <div className="w-full rounded-2xl border border-zinc-400/50 dark:border-zinc-800 bg-white dark:bg-[#111113] p-6 text-center shadow-2xl animate-modal-in">
-              <div className="font-mono-num text-[11px] font-bold uppercase tracking-widest text-indigo-500">
-                {lang === 'en'
-                  ? `ROUND ${roundIdx + 1}/${matchConfig?.games.length} DONE`
-                  : `TUR ${roundIdx + 1}/${matchConfig?.games.length} BİTTİ`}
+            {/* Brief non-blocking score/round flash (never pauses or blocks input) */}
+            {roundFlash && (
+              <div className="pointer-events-none fixed left-1/2 top-24 z-30 -translate-x-1/2">
+                <div
+                  className={`rounded-full border px-3.5 py-1 text-xs font-bold shadow-lg backdrop-blur-sm animate-modal-in whitespace-nowrap ${
+                    roundFlash.tone === 'rose'
+                      ? 'border-rose-400/60 bg-rose-500/20 text-rose-100'
+                      : 'border-indigo-400/60 bg-indigo-500/25 text-indigo-50'
+                  }`}
+                >
+                  {roundFlash.text}
+                </div>
               </div>
-              <h2 className="mt-1 font-display text-xl font-bold">
-                {t.games[currentRoundGame.id].title}
-              </h2>
-
-              <div className="mt-4 space-y-2 text-left">
-                {sortedPlayers.map((p) => {
-                  const st =
-                    p.id === selfId
-                      ? myPerRoundRef.current[roundIdx] ?? myPerGameRef.current[currentRoundGame.id]
-                      : p.perRound?.[roundIdx] ?? p.perGame[currentRoundGame.id];
-                  const stillPlaying =
-                    p.id !== selfId && !(p.roundIndex > roundIdx || (p.roundIndex === roundIdx && p.finishedRound));
-                  return (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-xs"
-                    >
-                      <span className="flex items-center gap-2 font-semibold">
-                        <span>{p.name}</span>
-                        {stillPlaying && (
-                          <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                            {lang === 'en' ? 'LIVE' : 'OYNUYOR'}
-                          </span>
-                        )}
-                      </span>
-                      <span className="font-mono-num font-bold">
-                        {formatNumber(st?.score ?? p.roundScore, lang)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                disabled={resultLocked}
-                onClick={startNextRound}
-                className="mt-5 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold disabled:opacity-60 transition-opacity"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                <span>
-                  {lang === 'en'
-                    ? `Next: ${t.games[nextRoundGame.id].title}`
-                    : `Sıradaki: ${t.games[nextRoundGame.id].title}`}
-                </span>
-              </button>
-            </div>
+            )}
           </div>
         )}
 
