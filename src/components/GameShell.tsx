@@ -18,7 +18,9 @@ import type {
   MiniGameInstance,
   RecordScoreResult,
 } from '../types/arcade';
-import { getGuestPersonalBest, getTopScore, recordGuestScore } from '../utils/storage';
+import { getGuestBestScores, getGuestPersonalBest, getTopScore, recordGuestScore } from '../utils/storage';
+import { getRankInfo } from '../utils/ranks';
+import { GAMES } from '../games/gamesRegistry';
 import { getGameOverCommentary } from '../utils/commentary';
 import { arcadeAudio } from '../utils/audio';
 import { useLanguage } from '../context/LanguageContext';
@@ -508,6 +510,41 @@ export function GameShell({
                     </div>
                   </div>
                 </div>
+
+                {/* Current 10-Tier Reflex Rank Pill */}
+                {(() => {
+                  const allIds = GAMES.map((g) => g.id);
+                  const totalNow = isSignedIn
+                    ? allIds.reduce(
+                        (sum, id) =>
+                          sum +
+                          (id === game.id
+                            ? Math.max(userBestScores[id] ?? 0, gameOver.summary.score)
+                            : userBestScores[id] ?? 0),
+                        0
+                      )
+                    : (() => {
+                        const gb = getGuestBestScores(allIds);
+                        return allIds.reduce((sum, id) => sum + (gb[id]?.score ?? 0), 0);
+                      })();
+                  const rankBadge = getRankInfo(totalNow, lang);
+                  return (
+                    <div className="mt-2.5 flex items-center justify-center">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${rankBadge.tier.pillClass}`}
+                      >
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: rankBadge.tier.dotColor }}
+                        />
+                        <span>{rankBadge.rankTitle}</span>
+                        <span className="font-mono-num opacity-70">
+                          · {totalNow.toLocaleString()}
+                        </span>
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 {/* Online Sync Status */}
                 {gameOver.summary.score > 0 && (

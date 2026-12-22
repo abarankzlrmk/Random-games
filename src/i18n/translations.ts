@@ -1,7 +1,17 @@
 import type { GameId } from '../types/arcade';
 
 export type Lang = 'tr' | 'en';
-export type RankKey = 'rookie' | 'quick' | 'sharp' | 'master' | 'legend';
+export type RankKey =
+  | 'sleepy'
+  | 'warmup'
+  | 'impulse'
+  | 'hairTrigger'
+  | 'neuro'
+  | 'noBlink'
+  | 'splitSecond'
+  | 'sus'
+  | 'glitch'
+  | 'singularity';
 
 const LANG_KEY = 'anlik_arcade_lang_v1';
 
@@ -223,17 +233,22 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     nickError: 'En az 2 karakterli bir takma ad gir.',
     nickRandomTitle: 'Rastgele isim üret',
     nickSave: 'Kaydet',
-    nickEnter: 'Arcade’e Gir',
+    nickEnter: 'Reflexa’ya Gir',
     ranks: {
-      rookie: 'Çaylak',
-      quick: 'Hızlı Parmak',
-      sharp: 'Keskin Göz',
-      master: 'Refleks Ustası',
-      legend: 'Arcade Efsanesi',
+      sleepy: 'Uykulu',
+      warmup: 'Isınıyor',
+      impulse: 'İmpuls',
+      hairTrigger: 'Tetikte',
+      neuro: 'Nöro',
+      noBlink: 'Göz Kırpmaz',
+      splitSecond: 'Salise Avcısı',
+      sus: 'Hile Gibi',
+      glitch: 'Sistem Hatası',
+      singularity: 'Singularity',
     },
     randomNicks: [
       'RefleksAvcısı',
-      'AnlıkEfsane',
+      'ReflexaPro',
       'KeskinGöz',
       'HızlıParmak',
       'NeonUsta',
@@ -399,13 +414,18 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     nickError: 'Enter at least 2 characters.',
     nickRandomTitle: 'Generate random nickname',
     nickSave: 'Save',
-    nickEnter: 'Enter Arcade',
+    nickEnter: 'Enter Reflexa',
     ranks: {
-      rookie: 'Rookie',
-      quick: 'Quick Tap',
-      sharp: 'Sharp Eye',
-      master: 'Reflex Master',
-      legend: 'Arcade Legend',
+      sleepy: 'Sleepy',
+      warmup: 'Warmup',
+      impulse: 'Impulse',
+      hairTrigger: 'Hair-Trigger',
+      neuro: 'Neuro',
+      noBlink: 'No-Blink',
+      splitSecond: 'Split-Second',
+      sus: 'Sus',
+      glitch: 'Glitch',
+      singularity: 'Singularity',
     },
     randomNicks: [
       'ReflexAce',

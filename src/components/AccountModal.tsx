@@ -4,9 +4,10 @@ import { useAuth, type AuthErrorCode } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { GAMES } from '../games/gamesRegistry';
 import { getRatingFromScores } from '../utils/storage';
+import { getRankInfo } from '../utils/ranks';
 
 export function AccountModal() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const {
     user,
     username,
@@ -36,6 +37,7 @@ export function AccountModal() {
     userBestScores,
     GAMES.map((g) => g.id)
   );
+  const rankInfo = getRankInfo(rating.total, lang);
 
   const getErrorText = (code?: AuthErrorCode, fallback?: string): string => {
     switch (code) {
@@ -92,17 +94,50 @@ export function AccountModal() {
           {user.email}
         </p>
 
-        {/* Total Points Summary */}
-        <div className="mt-4 flex items-center justify-between rounded-xl border border-zinc-400/40 dark:border-zinc-800 bg-[#D5D9E0]/60 dark:bg-zinc-900/70 px-4 py-3">
-          <div>
-            <div className="text-[10px] font-medium uppercase tracking-wider text-[#52525B] dark:text-zinc-400">
-              {t.totalPoints} · {t.ranks[rating.rankKey]}
+        {/* Total Points & 10-Tier Reflex Rank Summary */}
+        <div className="mt-4 rounded-xl border border-zinc-400/40 dark:border-zinc-800 bg-[#D5D9E0]/60 dark:bg-zinc-900/70 px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="text-[10px] font-medium uppercase tracking-wider text-[#52525B] dark:text-zinc-400">
+                {t.totalPoints}
+              </div>
+              <div className="font-mono-num text-2xl font-bold text-[#18181B] dark:text-zinc-50">
+                {rating.total.toLocaleString()}
+              </div>
             </div>
-            <div className="font-mono-num text-2xl font-bold text-[#18181B] dark:text-zinc-50">
-              {rating.total.toLocaleString()}
+            <div className="flex flex-col items-end gap-1">
+              <Trophy className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+              <span
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${rankInfo.tier.pillClass}`}
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ backgroundColor: rankInfo.tier.dotColor }}
+                />
+                {rankInfo.rankTitle}
+              </span>
             </div>
           </div>
-          <Trophy className="h-6 w-6 text-amber-600 dark:text-amber-400" />
+
+          <div className="mt-3">
+            <div className="flex items-center justify-between text-[10px] font-medium text-[#52525B] dark:text-zinc-400 mb-1">
+              <span>Lv. {rankInfo.tier.level}/10</span>
+              <span className="font-mono-num">
+                {rankInfo.nextRankTitle && rankInfo.nextThreshold
+                  ? `${rankInfo.nextRankTitle} · ${rankInfo.nextThreshold.toLocaleString()}`
+                  : 'MAX'}
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-400/35 dark:bg-zinc-800">
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{
+                  width: `${rankInfo.progressPct}%`,
+                  backgroundColor: rankInfo.tier.barColor,
+                }}
+              />
+            </div>
+          </div>
         </div>
         <p className="mt-2 text-[11px] text-[#52525B] dark:text-zinc-500">
           {t.accountSyncedHint}

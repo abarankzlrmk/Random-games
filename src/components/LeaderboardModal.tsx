@@ -16,6 +16,7 @@ import {
 } from '../services/leaderboard';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { getRankInfo } from '../utils/ranks';
 
 export type LeaderboardTab = GameId | 'overall';
 
@@ -312,6 +313,7 @@ export function LeaderboardModal({
                   const rank = idx + 1;
                   const isPlayer = isEntryCurrentUser(entry);
                   const isRank1 = rank === 1;
+                  const entryRank = getRankInfo(entry.totalScore, lang);
 
                   return (
                     <div
@@ -349,7 +351,16 @@ export function LeaderboardModal({
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-zinc-500">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${entryRank.tier.pillClass}`}
+                          >
+                            <span
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{ backgroundColor: entryRank.tier.dotColor }}
+                            />
+                            {entryRank.rankTitle}
+                          </span>
                           <span className="inline-flex items-center rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
                             {t.gamesPlayedLabel(entry.gamesPlayed, entry.totalGames)}
                           </span>
@@ -370,7 +381,9 @@ export function LeaderboardModal({
                   );
                 })}
 
-                {isPlayerOutsideVisibleOverall && overallPlayerEntry && (
+                {isPlayerOutsideVisibleOverall && overallPlayerEntry && (() => {
+                  const playerRankBadge = getRankInfo(overallPlayerEntry.totalScore, lang);
+                  return (
                   <div className="pt-2">
                     <div className="mb-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
                       {t.outsideTopNotice}
@@ -388,19 +401,31 @@ export function LeaderboardModal({
                             {t.youBadge}
                           </span>
                         </div>
-                        <span className="inline-flex items-center rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-zinc-600 dark:text-zinc-300 mt-0.5">
-                          {t.gamesPlayedLabel(
-                            overallPlayerEntry.gamesPlayed,
-                            overallPlayerEntry.totalGames
-                          )}
-                        </span>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${playerRankBadge.tier.pillClass}`}
+                          >
+                            <span
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{ backgroundColor: playerRankBadge.tier.dotColor }}
+                            />
+                            {playerRankBadge.rankTitle}
+                          </span>
+                          <span className="inline-flex items-center rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
+                            {t.gamesPlayedLabel(
+                              overallPlayerEntry.gamesPlayed,
+                              overallPlayerEntry.totalGames
+                            )}
+                          </span>
+                        </div>
                       </div>
                       <div className="font-mono-num text-base font-bold text-zinc-900 dark:text-zinc-50">
                         {overallPlayerEntry.totalScore.toLocaleString()}
                       </div>
                     </div>
                   </div>
-                )}
+                  );
+                })()}
               </>
             )
           ) : loading && entries.length === 0 ? (

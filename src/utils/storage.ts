@@ -179,21 +179,21 @@ export function recordScore(
   };
 }
 
-import { getCurrentLang, TRANSLATIONS, type Lang, type RankKey } from '../i18n/translations';
+import { getCurrentLang, type Lang, type RankKey } from '../i18n/translations';
+import { getRankInfo } from './ranks';
 
 export function getTotalArcadeRating(
   gameIds: GameId[],
   nickname: string
 ): { total: number; rankKey: RankKey; rankTitle: string; nextThreshold: number | null } {
   const total = gameIds.reduce((sum, id) => sum + getPersonalBest(id, nickname), 0);
-  const lang = getCurrentLang();
-  const ranks = TRANSLATIONS[lang].ranks;
-
-  if (total >= 18000) return { total, rankKey: 'legend', rankTitle: ranks.legend, nextThreshold: null };
-  if (total >= 12000) return { total, rankKey: 'master', rankTitle: ranks.master, nextThreshold: 18000 };
-  if (total >= 6500) return { total, rankKey: 'sharp', rankTitle: ranks.sharp, nextThreshold: 12000 };
-  if (total >= 2500) return { total, rankKey: 'quick', rankTitle: ranks.quick, nextThreshold: 6500 };
-  return { total, rankKey: 'rookie', rankTitle: ranks.rookie, nextThreshold: 2500 };
+  const info = getRankInfo(total, getCurrentLang());
+  return {
+    total,
+    rankKey: info.rankKey,
+    rankTitle: info.rankTitle,
+    nextThreshold: info.nextThreshold,
+  };
 }
 
 export function formatRelativeTime(timestamp: number, lang: Lang = getCurrentLang()): string {
@@ -321,12 +321,11 @@ export function getRatingFromScores(
   gameIds: GameId[]
 ): { total: number; rankKey: RankKey; rankTitle: string; nextThreshold: number | null } {
   const total = gameIds.reduce((sum, id) => sum + Math.max(0, Math.floor(scoresByGame[id] ?? 0)), 0);
-  const lang = getCurrentLang();
-  const ranks = TRANSLATIONS[lang].ranks;
-
-  if (total >= 18000) return { total, rankKey: 'legend', rankTitle: ranks.legend, nextThreshold: null };
-  if (total >= 12000) return { total, rankKey: 'master', rankTitle: ranks.master, nextThreshold: 18000 };
-  if (total >= 6500) return { total, rankKey: 'sharp', rankTitle: ranks.sharp, nextThreshold: 12000 };
-  if (total >= 2500) return { total, rankKey: 'quick', rankTitle: ranks.quick, nextThreshold: 6500 };
-  return { total, rankKey: 'rookie', rankTitle: ranks.rookie, nextThreshold: 2500 };
+  const info = getRankInfo(total, getCurrentLang());
+  return {
+    total,
+    rankKey: info.rankKey,
+    rankTitle: info.rankTitle,
+    nextThreshold: info.nextThreshold,
+  };
 }

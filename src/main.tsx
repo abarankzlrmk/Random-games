@@ -19,7 +19,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryStat
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('ANLIK ARCADE ErrorBoundary:', error, info);
+    console.error('REFLEXA ErrorBoundary:', error, info);
   }
 
   private handleResetAndReload = (): void => {

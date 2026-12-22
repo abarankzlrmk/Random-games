@@ -21,6 +21,7 @@ import {
 import { fetchAllTopScores, type LeaderboardSource } from '../services/leaderboard';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
+import { getRankInfo } from '../utils/ranks';
 import { GameCardPreview } from './GameCardPreview';
 import { ThemeLangControls } from './ThemeLangControls';
 
@@ -39,7 +40,7 @@ export function HubScreen({
   onOpenLeaderboard,
   onToggleMute,
 }: HubScreenProps) {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const { user, username, userBestScores, openAuthModal, openAccountModal } = useAuth();
   const isSignedIn = Boolean(user && username);
 
@@ -77,6 +78,7 @@ export function HubScreen({
     }
   }
   const rating = getRatingFromScores(scoresByGame, gameIds);
+  const rankInfo = getRankInfo(rating.total, lang);
 
   return (
     <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#D8DCE2] dark:bg-[#09090b] text-[#18181B] dark:text-zinc-50 transition-colors duration-200">
@@ -88,8 +90,8 @@ export function HubScreen({
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">
               <Zap className="w-4 h-4 fill-current" />
             </div>
-            <span className="font-display text-base sm:text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50 truncate">
-              ANLIK <span className="font-medium text-zinc-500 dark:text-zinc-400">ARCADE</span>
+            <span className="font-display text-base sm:text-lg font-bold tracking-[0.06em] text-zinc-900 dark:text-zinc-50 truncate">
+              REFLEXA
             </span>
           </div>
 
@@ -144,11 +146,19 @@ export function HubScreen({
               type="button"
               onClick={() => onOpenLeaderboard('overall')}
               className="group flex min-h-[40px] items-center gap-2.5 rounded-lg bg-[#EAEDF1] dark:bg-[#111113] hover:bg-[#D5D9E0] dark:hover:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 hover:border-amber-500/50 dark:hover:border-amber-400/40 px-3 py-1.5 text-left transition-colors"
-              title={t.overallTitle}
+              title={
+                rankInfo.nextRankTitle && rankInfo.nextThreshold
+                  ? `${rankInfo.rankTitle} → ${rankInfo.nextRankTitle} (${rating.total.toLocaleString()} / ${rankInfo.nextThreshold.toLocaleString()})`
+                  : `${rankInfo.rankTitle} (MAX)`
+              }
             >
               <div className="leading-tight">
-                <div className="text-[10px] font-medium uppercase tracking-wider text-[#52525B] dark:text-zinc-400">
-                  {t.totalPoints} · {t.ranks[rating.rankKey]}
+                <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-[#52525B] dark:text-zinc-400">
+                  <span>{t.totalPoints}</span>
+                  <span>·</span>
+                  <span className={`font-semibold ${rankInfo.tier.textClass}`}>
+                    {rankInfo.rankTitle}
+                  </span>
                 </div>
                 <div className="font-mono-num text-sm font-bold text-[#18181B] dark:text-zinc-50">
                   {rating.total.toLocaleString()}
