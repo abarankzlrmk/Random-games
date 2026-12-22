@@ -7,6 +7,7 @@ import {
   Crown,
   Flame,
   LogIn,
+  Shield,
   Swords,
   Trophy,
   User,
@@ -52,6 +53,7 @@ interface HubScreenProps {
   onOpenProfile: () => void;
   onOpenGauntlet: () => void;
   onOpenParty: () => void;
+  onOpenRanked: () => void;
   onToggleMute: () => void;
 }
 
@@ -65,6 +67,7 @@ export function HubScreen({
   onOpenProfile,
   onOpenGauntlet,
   onOpenParty,
+  onOpenRanked,
   onToggleMute,
 }: HubScreenProps) {
   const { t, lang } = useLanguage();
@@ -231,6 +234,15 @@ export function HubScreen({
 
             <button
               type="button"
+              onClick={onOpenRanked}
+              className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 border border-emerald-500/40 dark:border-emerald-400/35 px-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300 transition-colors shrink-0"
+            >
+              <Shield className="h-3.5 w-3.5 shrink-0" />
+              <span className="whitespace-nowrap">1v1 ELO</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => onOpenLeaderboard('overall')}
               className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 border border-amber-500/35 dark:border-amber-400/30 px-3 text-xs font-semibold text-amber-800 dark:text-amber-300 transition-colors shrink-0"
             >
@@ -360,17 +372,21 @@ export function HubScreen({
             </button>
           </div>
 
-          {/* 1v1 / Party Room Card (3 cols) */}
-          <button
-            type="button"
-            onClick={onOpenParty}
-            className="lg:col-span-3 h-full min-h-[152px] group flex flex-col justify-between rounded-2xl border border-indigo-500/35 bg-gradient-to-br from-indigo-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-indigo-500/12 dark:via-[#111113] dark:to-[#111113] p-4 text-left transition-all hover:-translate-y-0.5 hover:border-indigo-500/60"
-          >
+          {/* 1v1 Ranked ELO & Party Room Card (3 cols, identical height to Daily Marathon) */}
+          <div className="lg:col-span-3 h-full min-h-[152px] flex flex-col justify-between rounded-2xl border border-indigo-500/35 bg-gradient-to-br from-indigo-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-indigo-500/12 dark:via-[#111113] dark:to-[#111113] p-4 text-left">
             <div className="min-w-0 w-full">
-              <div className="flex items-center justify-between h-8">
+              <div className="flex items-center justify-between gap-2 h-8">
                 <div className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
                   <Users className="h-4 w-4" />
                 </div>
+                <button
+                  type="button"
+                  onClick={onOpenRanked}
+                  className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/25 transition-colors"
+                >
+                  <Shield className="h-3 w-3 shrink-0" />
+                  <span>{lang === 'en' ? 'Ranked ELO' : 'Dereceli ELO'}</span>
+                </button>
               </div>
               <h3 className="mt-2 font-display text-base font-bold text-[#18181B] dark:text-zinc-50 truncate">
                 {t.partyTitle}
@@ -378,13 +394,33 @@ export function HubScreen({
               <p className="mt-0.5 text-xs text-[#52525B] dark:text-zinc-400 truncate">
                 {t.partySub}
               </p>
-              <div className="mt-2 h-4" />
+              <div className="mt-2 h-4 flex items-center gap-1.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 truncate">
+                <span className="truncate">
+                  {lang === 'en'
+                    ? 'Online 1v1 ELO · 3 Ladders'
+                    : 'Online 1v1 ELO · 3 Lig'}
+                </span>
+              </div>
             </div>
-            <div className="mt-3 w-full flex items-center justify-between whitespace-nowrap text-xs font-bold text-indigo-700 dark:text-indigo-400">
-              <span>{t.partyPlay}</span>
-              <ArrowUpRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+            <div className="mt-3 w-full flex items-center justify-between gap-2 whitespace-nowrap text-xs font-bold">
+              <button
+                type="button"
+                onClick={onOpenParty}
+                className="group inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-400 hover:underline"
+              >
+                <span>{t.partyPlay}</span>
+                <ArrowUpRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onOpenRanked}
+                className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline"
+              >
+                <span>{lang === 'en' ? 'ELO Match' : 'ELO Maç'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+              </button>
             </div>
-          </button>
+          </div>
         </section>
 
         {/* Category Filter Strip */}

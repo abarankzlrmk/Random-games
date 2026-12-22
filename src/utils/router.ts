@@ -15,7 +15,8 @@ export type AppRoute =
       challenge?: ChallengeTarget | null;
     }
   | { view: 'gauntlet' }
-  | { view: 'party'; roomCode?: string };
+  | { view: 'party'; roomCode?: string }
+  | { view: 'ranked' };
 
 const ALL_GAME_IDS = new Set<string>([
   'bottle-streak',
@@ -56,6 +57,10 @@ export function parseCurrentRoute(): AppRoute {
 
   if (segments[0] === 'gauntlet') {
     return { view: 'gauntlet' };
+  }
+
+  if (segments[0] === 'ranked') {
+    return { view: 'ranked' };
   }
 
   if (segments[0] === 'party') {
@@ -106,6 +111,7 @@ export function parseCurrentRoute(): AppRoute {
 export function buildRouteUrl(route: AppRoute): string {
   if (route.view === 'hub') return '/';
   if (route.view === 'gauntlet') return '/gauntlet';
+  if (route.view === 'ranked') return '/ranked';
   if (route.view === 'party') {
     return route.roomCode ? `/party/${encodeURIComponent(route.roomCode)}` : '/party';
   }

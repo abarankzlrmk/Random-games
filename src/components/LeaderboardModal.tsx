@@ -7,8 +7,12 @@ import {
   Loader2,
   Medal,
   RefreshCw,
+  Shield,
+  Swords,
+  Timer,
   Trophy,
   X,
+  Zap,
 } from 'lucide-react';
 import type { GameDefinition, GameId, LeaderboardPeriod, ScoreEntry } from '../types/arcade';
 import {
@@ -35,8 +39,28 @@ import {
   type WeeklyChampionBadge,
 } from '../services/playerStats';
 import { PlayerProfileModal, type PlayerProfileTarget } from './PlayerProfileModal';
+import {
+  fetchEloLeaderboard,
+  fetchMyEloProfile,
+  getModeElo,
+  type EloLeaderboardEntry,
+  type PlayerEloProfile,
+  type RankedMode,
+} from '../services/rankedMatchmaking';
 
-export type LeaderboardTab = GameId | 'overall';
+export type LeaderboardTab =
+  | GameId
+  | 'overall'
+  | 'elo-marathon'
+  | 'elo-single'
+  | 'elo-sprint';
+
+function getEloModeFromTab(tab: LeaderboardTab): RankedMode | null {
+  if (tab === 'elo-marathon') return 'marathon';
+  if (tab === 'elo-single') return 'single';
+  if (tab === 'elo-sprint') return 'sprint';
+  return null;
+}
 
 interface LeaderboardModalProps {
   games: GameDefinition[];
@@ -44,6 +68,7 @@ interface LeaderboardModalProps {
   initialPeriod?: LeaderboardPeriod;
   onClose: () => void;
   onPlayGame?: (gameId: GameId) => void;
+  onOpenRanked?: () => void;
 }
 
 export function LeaderboardModal({
@@ -52,6 +77,7 @@ export function LeaderboardModal({
   initialPeriod = 'all',
   onClose,
   onPlayGame,
+  onOpenRanked,
 }: LeaderboardModalProps) {
   const { t, lang } = useLanguage();
   const { user, username, userBestScores } = useAuth();
@@ -61,15 +87,19 @@ export function LeaderboardModal({
   const tabStripRef = useRef<HTMLDivElement | null>(null);
   const [selectedTab, setSelectedTab] = useState<LeaderboardTab>(initialGameId);
   const [period, setPeriod] = useState<LeaderboardPeriod>(initialPeriod);
-  const [entries, setEntries] = useState<ScoreEntry[]>(() =>
-    isSupabaseConfigured || initialGameId === 'overall' ? [] : getLeaderboard(initialGameId)
-  );
+  const [entries, setEntries] = useState<ScoreEntry[]>(() => {
+    const isSpecial = initialGameId === 'overall' || getEloModeFromTab(initialGameId) !== null;
+    return isSupabaseConfigured || isSpecial ? [] : getLeaderboard(initialGameId as GameId);
+  });
   const [globalEntries, setGlobalEntries] = useState<GlobalScoreEntry[]>(() =>
     isSupabaseConfigured ? [] : getLocalGlobalLeaderboard(games.map((g) => g.id)).slice(0, 10)
   );
   const [globalAllEntries, setGlobalAllEntries] = useState<GlobalScoreEntry[]>(() =>
     isSupabaseConfigured ? [] : getLocalGlobalLeaderboard(games.map((g) => g.id))
   );
+  const [eloEntries, setEloEntries] = useState<EloLeaderboardEntry[]>([]);
+  const [eloNeedsSql, setEloNeedsSql] = useState(false);
+  const [myEloProfile, setMyEloProfile] = useState<PlayerEloProfile | null>(null);
   const [source, setSource] = useState<LeaderboardSource>(
     isSupabaseConfigured ? 'online' : 'local'
   );
@@ -100,8 +130,24 @@ export function LeaderboardModal({
   }, [lang]);
 
   const isOverall = selectedTab === 'overall';
-  const selectedGame = isOverall ? null : games.find((g) => g.id === selectedTab) ?? games[0];
+  const activeEloMode = getEloModeFromTab(selectedTab);
+  const isEloTab = activeEloMode !== null;
+  const selectedGame =
+    isOverall || isEloTab ? null : games.find((g) => g.id === selectedTab) ?? games[0];
   const selectedText = selectedGame ? t.games[selectedGame.id] : null;
+
+  const getEloTabLabel = (mode: RankedMode) =>
+    mode === 'marathon'
+      ? lang === 'en'
+        ? 'Marathon ELO'
+        : 'Maraton ELO'
+      : mode === 'single'
+        ? lang === 'en'
+          ? 'Single ELO'
+          : 'Tek Oyun ELO'
+        : lang === 'en'
+          ? '30s Sprint ELO'
+          : '30sn Sprint ELO';
 
   const loadBoard = useCallback(
     async (
@@ -110,6 +156,20 @@ export function LeaderboardModal({
       cancelledRef?: { cancelled: boolean }
     ) => {
       setLoading(true);
+      const eloMode = getEloModeFromTab(tab);
+      if (eloMode) {
+        const [boardRes, myProfile] = await Promise.all([
+          fetchEloLeaderboard(eloMode, 25),
+          user ? fetchMyEloProfile() : Promise.resolve(null),
+        ]);
+        if (cancelledRef?.cancelled) return;
+        setEloEntries(boardRes.entries);
+        setEloNeedsSql(Boolean(boardRes.needsSql));
+        setMyEloProfile(myProfile);
+        setSource(isSupabaseConfigured ? 'online' : 'local');
+        setLoading(false);
+        return;
+      }
       if (tab === 'overall') {
         const res = await fetchGlobalLeaderboard(gameIds, 20, activePeriod, user?.id ?? null);
         if (cancelledRef?.cancelled) return;
@@ -118,14 +178,14 @@ export function LeaderboardModal({
         setSource(res.source);
         setLoading(false);
       } else {
-        const result = await fetchLeaderboard(tab, 15, activePeriod);
+        const result = await fetchLeaderboard(tab as GameId, 15, activePeriod);
         if (cancelledRef?.cancelled) return;
         setEntries(result.entries);
         setSource(result.source);
         setLoading(false);
       }
     },
-    [gameIds, user?.id]
+    [gameIds, user]
   );
 
   useEffect(() => {
@@ -135,8 +195,8 @@ export function LeaderboardModal({
         const localAll = getLocalGlobalLeaderboard(gameIds, period);
         setGlobalEntries(localAll.slice(0, 10));
         setGlobalAllEntries(localAll);
-      } else {
-        setEntries(getLeaderboard(selectedTab));
+      } else if (!getEloModeFromTab(selectedTab)) {
+        setEntries(getLeaderboard(selectedTab as GameId));
       }
     }
     void loadBoard(selectedTab, period, ref);
@@ -156,15 +216,18 @@ export function LeaderboardModal({
   );
 
   const onlinePlayerBest = useMemo(() => {
-    if (!isSignedIn || isOverall) return 0;
+    if (!isSignedIn || isOverall || isEloTab) return 0;
     let best = 0;
     for (const e of entries) {
       if (isEntryCurrentUser(e) && e.score > best) best = e.score;
     }
     return best;
-  }, [entries, isEntryCurrentUser, isSignedIn, isOverall]);
+  }, [entries, isEntryCurrentUser, isSignedIn, isOverall, isEloTab]);
 
   const personalBest = useMemo(() => {
+    if (isEloTab && activeEloMode) {
+      return getModeElo(myEloProfile, activeEloMode);
+    }
     if (isOverall) {
       if (isSignedIn) {
         return gameIds.reduce((sum, id) => sum + (userBestScores[id] ?? 0), 0);
@@ -173,14 +236,17 @@ export function LeaderboardModal({
       return gameIds.reduce((sum, id) => sum + (guest[id]?.score ?? 0), 0);
     }
     return isSignedIn
-      ? Math.max(userBestScores[selectedTab] ?? 0, onlinePlayerBest)
-      : getGuestPersonalBest(selectedTab);
-  }, [gameIds, isOverall, isSignedIn, onlinePlayerBest, selectedTab, userBestScores]);
+      ? Math.max(userBestScores[selectedTab as GameId] ?? 0, onlinePlayerBest)
+      : getGuestPersonalBest(selectedTab as GameId);
+  }, [activeEloMode, gameIds, isEloTab, isOverall, isSignedIn, myEloProfile, onlinePlayerBest, selectedTab, userBestScores]);
 
   const playerRank = useMemo(() => {
     if (!isSignedIn || isOverall) return -1;
+    if (isEloTab) {
+      return eloEntries.findIndex((e) => e.userId === user?.id);
+    }
     return entries.findIndex((e) => isEntryCurrentUser(e));
-  }, [entries, isEntryCurrentUser, isSignedIn, isOverall]);
+  }, [eloEntries, entries, isEloTab, isEntryCurrentUser, isOverall, isSignedIn, user?.id]);
 
   const overallPlayerIndex = useMemo(() => {
     if (!isSignedIn) return -1;
@@ -228,18 +294,32 @@ export function LeaderboardModal({
         <div className="flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 px-4 sm:px-5 py-3.5">
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-amber-600 dark:text-amber-400">
-              {isOverall ? <Crown className="w-5 h-5" /> : <Trophy className="w-5 h-5" />}
+              {isEloTab ? (
+                <Shield className="w-5 h-5 text-emerald-500" />
+              ) : isOverall ? (
+                <Crown className="w-5 h-5" />
+              ) : (
+                <Trophy className="w-5 h-5" />
+              )}
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-display text-base sm:text-lg font-semibold leading-tight text-zinc-900 dark:text-zinc-50">
-                  {isOverall ? t.overallTitle : t.leaderboard}
+                  {isEloTab && activeEloMode
+                    ? getEloTabLabel(activeEloMode)
+                    : isOverall
+                      ? t.overallTitle
+                      : t.leaderboard}
                 </h2>
               </div>
               <p className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
-                {isOverall
-                  ? `${t.overallSubtitle} · ${isOnline ? t.overallTop20 : t.overallLocalTop10}`
-                  : `${selectedText?.title} · ${isOnline ? t.globalTop15 : t.localTop10}`}
+                {isEloTab
+                  ? lang === 'en'
+                    ? 'Independent 1v1 Ranked Ladder · Top 25'
+                    : 'Bağımsız 1v1 Dereceli Sıralama · İlk 25'
+                  : isOverall
+                    ? `${t.overallSubtitle} · ${isOnline ? t.overallTop20 : t.overallLocalTop10}`
+                    : `${selectedText?.title} · ${isOnline ? t.globalTop15 : t.localTop10}`}
               </p>
             </div>
           </div>
@@ -267,32 +347,43 @@ export function LeaderboardModal({
           </div>
         </div>
 
-        {/* Time Window Filter (All Time | Weekly | Today) */}
+        {/* Time Window Filter (All Time | Weekly | Today) or ELO Rule Pill */}
         <div className="flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#0d0d10] px-4 py-2">
-          <div className="inline-flex rounded-lg bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 p-0.5">
-            {(
-              [
-                { id: 'all', label: t.periodAll },
-                { id: 'weekly', label: t.periodWeekly },
-                { id: 'daily', label: t.periodDaily },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setPeriod(opt.id)}
-                className={`min-h-[32px] rounded-md px-3 text-[11px] font-semibold transition-colors ${
-                  period === opt.id
-                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          {isEloTab ? (
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+              <Shield className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {lang === 'en'
+                  ? 'Separate ELO Pool · Base 1,000'
+                  : 'Bağımsız ELO Havuzu · Başlangıç 1.000'}
+              </span>
+            </div>
+          ) : (
+            <div className="inline-flex rounded-lg bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 p-0.5">
+              {(
+                [
+                  { id: 'all', label: t.periodAll },
+                  { id: 'weekly', label: t.periodWeekly },
+                  { id: 'daily', label: t.periodDaily },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPeriod(opt.id)}
+                  className={`min-h-[32px] rounded-md px-3 text-[11px] font-semibold transition-colors ${
+                    period === opt.id
+                      ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="flex items-center gap-2">
-            {period === 'weekly' && (
+            {!isEloTab && period === 'weekly' && (
               <span className="hidden md:inline-flex items-center rounded-md bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 font-mono-num">
                 {weeklyResetText}
               </span>
@@ -339,6 +430,33 @@ export function LeaderboardModal({
 
             <div className="mx-1 w-px self-stretch bg-zinc-200 dark:bg-zinc-800 shrink-0" />
 
+            {(
+              [
+                { id: 'elo-marathon', mode: 'marathon', Icon: Swords },
+                { id: 'elo-single', mode: 'single', Icon: Zap },
+                { id: 'elo-sprint', mode: 'sprint', Icon: Timer },
+              ] as const
+            ).map(({ id, mode, Icon }) => {
+              const active = selectedTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSelectedTab(id)}
+                  className={`shrink-0 min-h-[38px] inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors border whitespace-nowrap ${
+                    active
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800 dark:bg-emerald-500/15 dark:border-emerald-400/40 dark:text-emerald-300 shadow-xs'
+                      : 'text-emerald-700 dark:text-emerald-400/85 border-transparent hover:bg-emerald-50/60 dark:hover:bg-emerald-500/10'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{getEloTabLabel(mode)}</span>
+                </button>
+              );
+            })}
+
+            <div className="mx-1 w-px self-stretch bg-zinc-200 dark:bg-zinc-800 shrink-0" />
+
             {games.map((game) => {
               const active = game.id === selectedTab;
               return (
@@ -365,7 +483,14 @@ export function LeaderboardModal({
           <div className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400">
             <Award className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
             <span>
-              {isOverall ? t.totalPoints : t.yourBest}:{' '}
+              {isEloTab
+                ? lang === 'en'
+                  ? 'Your ELO'
+                  : 'Senin ELO'
+                : isOverall
+                  ? t.totalPoints
+                  : t.yourBest}
+              :{' '}
               <strong className="font-mono-num text-zinc-900 dark:text-zinc-50">
                 {formatNumber(
                   isOverall && overallPlayerEntry
@@ -373,11 +498,22 @@ export function LeaderboardModal({
                     : personalBest,
                   lang
                 )}
+                {isEloTab ? ' ELO' : ''}
               </strong>
             </span>
           </div>
           <div className="text-zinc-500 dark:text-zinc-400">
-            {isOverall ? (
+            {isEloTab ? (
+              playerRank >= 0 ? (
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  {t.yourRank(playerRank + 1)}
+                </span>
+              ) : (
+                <span>
+                  {lang === 'en' ? 'Play Ranked 1v1 to climb' : 'Yükselmek için 1v1 Dereceli oyna'}
+                </span>
+              )
+            ) : isOverall ? (
               overallPlayerRankNumber > 0 ? (
                 <span className="font-semibold text-emerald-600 dark:text-emerald-400">
                   {t.yourOverallRank(overallPlayerRankNumber)}
@@ -397,7 +533,7 @@ export function LeaderboardModal({
 
         {/* Entries list */}
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1.5">
-          {period === 'weekly' && weeklyChampions.length > 0 && (
+          {!isEloTab && period === 'weekly' && weeklyChampions.length > 0 && (
             <div className="mb-2 flex items-center gap-2 overflow-x-auto no-scrollbar rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
               <Crown className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
               <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 shrink-0">
@@ -418,7 +554,103 @@ export function LeaderboardModal({
             </div>
           )}
 
-          {isOverall ? (
+          {isEloTab ? (
+            loading && eloEntries.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 text-zinc-500 gap-2">
+                <Loader2 className="w-5 h-5 animate-spin" />
+                <span className="text-xs font-medium">{t.loadingBoard}</span>
+              </div>
+            ) : eloNeedsSql ? (
+              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-center text-xs text-amber-800 dark:text-amber-300">
+                {lang === 'en'
+                  ? 'Run the Ranked ELO SQL migration in Supabase to activate live ELO ladders.'
+                  : 'Canlı ELO sıralamalarını aktifleştirmek için Supabase SQL dosyasını çalıştırın.'}
+              </div>
+            ) : eloEntries.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center gap-2">
+                <Shield className="w-8 h-8 text-zinc-300 dark:text-zinc-700" />
+                <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
+                  {lang === 'en' ? 'No ranked matches yet' : 'Henüz dereceli maç yok'}
+                </p>
+                <p className="text-xs text-zinc-500">
+                  {lang === 'en'
+                    ? 'Be the first to claim #1 on this ELO ladder!'
+                    : 'Bu ELO sıralamasında #1 sırayı ilk sen kap!'}
+                </p>
+              </div>
+            ) : (
+              <>
+                {loading && (
+                  <div className="flex items-center justify-center gap-1.5 pb-1 text-[11px] text-zinc-500">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>{t.updatingBoard}</span>
+                  </div>
+                )}
+                {eloEntries.map((entry, idx) => {
+                  const rank = idx + 1;
+                  const isPlayer = Boolean(user && entry.userId === user.id);
+                  const isRank1 = rank === 1;
+                  return (
+                    <div
+                      key={entry.userId}
+                      className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 border transition-colors ${
+                        isPlayer
+                          ? 'bg-emerald-50/70 border-emerald-300 dark:bg-emerald-500/10 dark:border-emerald-500/40'
+                          : isRank1
+                            ? 'bg-amber-50/60 border-amber-300/70 dark:bg-amber-500/8 dark:border-amber-400/35'
+                            : 'bg-white dark:bg-[#141417] border-zinc-100 dark:border-zinc-800/80'
+                      }`}
+                    >
+                      <div
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border font-mono-num text-xs font-bold ${getRankBadgeStyle(rank)}`}
+                      >
+                        {rank <= 3 ? <Medal className="w-3.5 h-3.5" /> : rank}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInspectedPlayer({ userId: entry.userId, nickname: entry.nickname })
+                            }
+                            className={`truncate text-sm font-semibold hover:underline text-left ${
+                              isPlayer
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : isRank1
+                                  ? 'text-amber-800 dark:text-amber-300'
+                                  : 'text-zinc-900 dark:text-zinc-100'
+                            }`}
+                          >
+                            {entry.nickname}
+                          </button>
+                          {isPlayer && (
+                            <span className="rounded bg-emerald-100 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                              {t.youBadge}
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-mono-num text-[11px] text-zinc-500">
+                          {lang === 'en'
+                            ? `${entry.wins}W · ${entry.losses}L${entry.draws > 0 ? ` · ${entry.draws}D` : ''}`
+                            : `${entry.wins}G · ${entry.losses}M${entry.draws > 0 ? ` · ${entry.draws}B` : ''}`}
+                        </div>
+                      </div>
+                      <div
+                        className={`font-mono-num text-base font-bold ${
+                          isRank1
+                            ? 'text-amber-700 dark:text-amber-300'
+                            : 'text-zinc-900 dark:text-zinc-50'
+                        }`}
+                      >
+                        {formatNumber(entry.elo, lang)}{' '}
+                        <span className="text-[10px] font-semibold text-zinc-500">ELO</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </>
+            )
+          ) : isOverall ? (
             loading && globalEntries.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-zinc-500 gap-2">
                 <Loader2 className="w-5 h-5 animate-spin" />
@@ -657,19 +889,37 @@ export function LeaderboardModal({
         </div>
 
         {/* Footer CTA */}
-        {onPlayGame && selectedGame && selectedText && (
+        {isEloTab && onOpenRanked ? (
           <div className="border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0c0c0e] px-4 sm:px-5 py-3 flex justify-end">
             <button
               type="button"
               onClick={() => {
                 onClose();
-                onPlayGame(selectedGame.id);
+                onOpenRanked();
               }}
-              className="min-h-[44px] w-full sm:w-auto rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 px-5 py-2.5 text-sm font-medium transition-colors active:scale-[0.99]"
+              className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 text-sm font-semibold transition-colors active:scale-[0.99]"
             >
-              {t.playGameBtn(selectedText.title)}
+              <Shield className="h-4 w-4" />
+              <span>{lang === 'en' ? 'Enter Ranked 1v1 Arena' : 'Dereceli 1v1 Arenaya Gir'}</span>
             </button>
           </div>
+        ) : (
+          onPlayGame &&
+          selectedGame &&
+          selectedText && (
+            <div className="border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0c0c0e] px-4 sm:px-5 py-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onPlayGame(selectedGame.id);
+                }}
+                className="min-h-[44px] w-full sm:w-auto rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 px-5 py-2.5 text-sm font-medium transition-colors active:scale-[0.99]"
+              >
+                {t.playGameBtn(selectedText.title)}
+              </button>
+            </div>
+          )
         )}
       </div>
     </div>

@@ -1,0 +1,1052 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Flame,
+  Loader2,
+  LogIn,
+  Medal,
+  RotateCcw,
+  Search,
+  Shield,
+  Swords,
+  Timer,
+  Trophy,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from 'lucide-react';
+import { getGameById } from '../games/gamesRegistry';
+import type { GameId, MiniGameInstance } from '../types/arcade';
+import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
+import { arcadeAudio } from '../utils/audio';
+import { formatNumber } from '../utils/format';
+import { installScopedSeed } from '../utils/prng';
+import {
+  fetchDuelMatch,
+  fetchEloLeaderboard,
+  fetchMyEloProfile,
+  getModeElo,
+  getModeRecord,
+  joinMatchmakingQueue,
+  leaveMatchmakingQueue,
+  submitDuelResult,
+  subscribeToDuelMatch,
+  subscribeToQueueMatched,
+  type DuelMatchRow,
+  type EloLeaderboardEntry,
+  type PlayerEloProfile,
+  type RankedMode,
+} from '../services/rankedMatchmaking';
+import { PlayerProfileModal, type PlayerProfileTarget } from './PlayerProfileModal';
+
+interface RankedArenaShellProps {
+  muted: boolean;
+  onToggleMute: () => void;
+  onBackToHub: () => void;
+}
+
+const SPRINT_SECONDS = 30;
+const EXPAND_STEPS = [100, 200, 300, 500, 1000, 9999];
+
+export function RankedArenaShell({
+  muted,
+  onToggleMute,
+  onBackToHub,
+}: RankedArenaShellProps) {
+  const { t, lang } = useLanguage();
+  const { user, username, openAuthModal } = useAuth();
+  const isSignedIn = Boolean(user && username);
+
+  const [eloProfile, setEloProfile] = useState<PlayerEloProfile | null>(null);
+  const [selectedMode, setSelectedMode] = useState<RankedMode>('single');
+  const [view, setView] = useState<'lobby' | 'searching' | 'playing' | 'intermission' | 'result'>(
+    'lobby'
+  );
+  const [arenaTab, setArenaTab] = useState<'modes' | 'ladder'>('modes');
+  const [ladderMode, setLadderMode] = useState<RankedMode>('marathon');
+  const [ladderEntries, setLadderEntries] = useState<EloLeaderboardEntry[]>([]);
+  const [ladderLoading, setLadderLoading] = useState(false);
+  const [ladderNeedsSql, setLadderNeedsSql] = useState(false);
+  const [inspectedPlayer, setInspectedPlayer] = useState<PlayerProfileTarget | null>(null);
+
+  // Queue state
+  const [searchSec, setSearchSec] = useState(0);
+  const [searchWindow, setSearchWindow] = useState(100);
+  const [queueError, setQueueError] = useState<string | null>(null);
+
+  // Active match state
+  const [match, setMatch] = useState<DuelMatchRow | null>(null);
+  const [stageIdx, setStageIdx] = useState(0);
+  const [stageScore, setStageScore] = useState(0);
+  const [accumulatedScore, setAccumulatedScore] = useState(0);
+  const [sprintBestScore, setSprintBestScore] = useState(0);
+  const [sprintAttempts, setSprintAttempts] = useState(1);
+  const [sprintTimeLeft, setSprintTimeLeft] = useState(SPRINT_SECONDS);
+  const [sprintStarted, setSprintStarted] = useState(false);
+  const [sprintResetFlash, setSprintResetFlash] = useState(false);
+  const [rivalLiveScore, setRivalLiveScore] = useState(0);
+  const [stageStats, setStageStats] = useState<Array<{ gameId: GameId; score: number }>>([]);
+  const [submittingResult, setSubmittingResult] = useState(false);
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const instanceRef = useRef<MiniGameInstance | null>(null);
+  const restoreSeedRef = useRef<(() => void) | null>(null);
+  const duelSubRef = useRef<{ sendLiveScore: (sc: number) => void; unsubscribe: () => void } | null>(
+    null
+  );
+  const queueUnsubRef = useRef<(() => void) | null>(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const stageScoreRef = useRef(0);
+  stageScoreRef.current = stageScore;
+  const accumulatedRef = useRef(0);
+  accumulatedRef.current = accumulatedScore;
+  const sprintBestRef = useRef(0);
+  sprintBestRef.current = sprintBestScore;
+  const sprintAttemptsRef = useRef(1);
+  sprintAttemptsRef.current = sprintAttempts;
+  const stageStatsRef = useRef(stageStats);
+  stageStatsRef.current = stageStats;
+  const matchRef = useRef(match);
+  matchRef.current = match;
+
+  // Load caller's 3 independent ELO ratings
+  const refreshMyElo = useCallback(async () => {
+    if (!isSignedIn) return;
+    const p = await fetchMyEloProfile(username);
+    if (p) setEloProfile(p);
+  }, [isSignedIn, username]);
+
+  useEffect(() => {
+    void refreshMyElo();
+  }, [refreshMyElo]);
+
+  // Load selected ELO leaderboard tab
+  const loadLadder = useCallback(async (mode: RankedMode) => {
+    setLadderLoading(true);
+    const res = await fetchEloLeaderboard(mode, 25);
+    setLadderEntries(res.entries);
+    setLadderNeedsSql(Boolean(res.needsSql));
+    setLadderLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (arenaTab === 'ladder') {
+      void loadLadder(ladderMode);
+    }
+  }, [arenaTab, ladderMode, loadLadder]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      void leaveMatchmakingQueue();
+      queueUnsubRef.current?.();
+      duelSubRef.current?.unsubscribe();
+      instanceRef.current?.destroy();
+      restoreSeedRef.current?.();
+    };
+  }, []);
+
+  const enterMatchedDuel = useCallback(
+    async (matchId: string) => {
+      queueUnsubRef.current?.();
+      queueUnsubRef.current = null;
+      const row = await fetchDuelMatch(matchId);
+      if (!row || !user) {
+        setQueueError(lang === 'en' ? 'Could not load match.' : 'Maç yüklenemedi.');
+        setView('lobby');
+        return;
+      }
+
+      duelSubRef.current?.unsubscribe();
+      duelSubRef.current = subscribeToDuelMatch(row.id, user.id, {
+        onRowUpdate: (updated) => {
+          setMatch(updated);
+          const oppScore =
+            updated.player1_id === user.id ? updated.player2_score : updated.player1_score;
+          if (typeof oppScore === 'number') {
+            setRivalLiveScore((prev) => Math.max(prev, oppScore));
+          }
+          if (updated.status === 'completed') {
+            void refreshMyElo();
+          }
+        },
+        onLiveRivalScore: (sc) => {
+          setRivalLiveScore(sc);
+        },
+      });
+
+      setMatch(row);
+      setStageIdx(0);
+      setStageScore(0);
+      setAccumulatedScore(0);
+      setSprintBestScore(0);
+      setSprintAttempts(1);
+      setSprintTimeLeft(SPRINT_SECONDS);
+      setSprintStarted(false);
+      setRivalLiveScore(0);
+      setStageStats([]);
+      arcadeAudio.playStageClear();
+      setView('playing');
+    },
+    [lang, refreshMyElo, user]
+  );
+
+  // Start skill-based matchmaking with expanding ELO window (±100 every 5s)
+  const startSearch = useCallback(
+    async (mode: RankedMode) => {
+      if (!isSignedIn || !user || !username) {
+        openAuthModal('signup');
+        return;
+      }
+      arcadeAudio.unlock();
+      setSelectedMode(mode);
+      setQueueError(null);
+      setSearchSec(0);
+      setSearchWindow(EXPAND_STEPS[0]);
+      setView('searching');
+
+      queueUnsubRef.current?.();
+      queueUnsubRef.current = subscribeToQueueMatched(user.id, (matchId) => {
+        if (viewRef.current === 'searching') {
+          void enterMatchedDuel(matchId);
+        }
+      });
+
+      const first = await joinMatchmakingQueue(mode, username, EXPAND_STEPS[0]);
+      if (first.status === 'matched' && first.matchId) {
+        void enterMatchedDuel(first.matchId);
+      } else if (first.status === 'error') {
+        setQueueError(
+          first.error?.toLowerCase().includes('could not find')
+            ? lang === 'en'
+              ? 'Run the Ranked ELO SQL migration in Supabase SQL Editor first.'
+              : 'Önce Supabase SQL Editor üzerinden Dereceli ELO SQL dosyasını çalıştırın.'
+            : first.error || 'Matchmaking error'
+        );
+        setView('lobby');
+        queueUnsubRef.current?.();
+      }
+    },
+    [enterMatchedDuel, isSignedIn, lang, openAuthModal, user, username]
+  );
+
+  const cancelSearch = useCallback(async () => {
+    queueUnsubRef.current?.();
+    queueUnsubRef.current = null;
+    await leaveMatchmakingQueue();
+    setView('lobby');
+  }, []);
+
+  // Expanding ELO window timer while searching
+  useEffect(() => {
+    if (view !== 'searching' || !username) return;
+    let sec = 0;
+    const tick = window.setInterval(() => {
+      sec += 1;
+      setSearchSec(sec);
+      if (sec % 5 === 0) {
+        const stepIdx = Math.min(EXPAND_STEPS.length - 1, Math.floor(sec / 5));
+        const nextWindow = EXPAND_STEPS[stepIdx];
+        setSearchWindow(nextWindow);
+        void joinMatchmakingQueue(selectedMode, username, nextWindow).then((res) => {
+          if (viewRef.current !== 'searching') return;
+          if (res.status === 'matched' && res.matchId) {
+            void enterMatchedDuel(res.matchId);
+          }
+        });
+      }
+    }, 1000);
+    return () => window.clearInterval(tick);
+  }, [enterMatchedDuel, selectedMode, username, view]);
+
+  const finishMatchAndSubmit = useCallback(
+    async (finalScore: number, statsObj: Record<string, unknown>) => {
+      const active = matchRef.current;
+      if (!active || viewRef.current === 'result') return;
+
+      instanceRef.current?.destroy();
+      instanceRef.current = null;
+      restoreSeedRef.current?.();
+      restoreSeedRef.current = null;
+
+      duelSubRef.current?.sendLiveScore(finalScore);
+      setView('result');
+      setSubmittingResult(true);
+
+      const updated = await submitDuelResult(active.id, finalScore, statsObj);
+      setSubmittingResult(false);
+      if (updated) {
+        setMatch(updated);
+        if (updated.status === 'completed') {
+          void refreshMyElo();
+        }
+      }
+    },
+    [refreshMyElo]
+  );
+
+  const finishMatchRef = useRef(finishMatchAndSubmit);
+  finishMatchRef.current = finishMatchAndSubmit;
+
+  // Strict 30-second countdown for Sprint mode (only counts once player starts!)
+  useEffect(() => {
+    if (view !== 'playing' || !match || match.mode !== 'sprint' || !sprintStarted) return;
+    const interval = window.setInterval(() => {
+      setSprintTimeLeft((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(interval);
+          const best = Math.max(sprintBestRef.current, stageScoreRef.current);
+          arcadeAudio.playStageClear();
+          void finishMatchRef.current(best, {
+            rule: 'best_single_run_30s',
+            attempts: sprintAttemptsRef.current,
+            bestScore: best,
+          });
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [match, sprintStarted, view]);
+
+  // Marathon intermission auto-advance
+  useEffect(() => {
+    if (view !== 'intermission') return;
+    const id = window.setTimeout(() => {
+      setView('playing');
+    }, 1600);
+    return () => window.clearTimeout(id);
+  }, [view]);
+
+  // Mount isolated game canvas for active stage
+  const gamesList: GameId[] = match?.games_json?.length ? match.games_json : ['razor-gap'];
+  const currentGameId: GameId = gamesList[stageIdx] ?? gamesList[0];
+  const currentGame = getGameById(currentGameId);
+
+  useEffect(() => {
+    if (view !== 'playing' || !match) return;
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    let cancelled = false;
+    let activeInstance: MiniGameInstance | null = null;
+    let ro: ResizeObserver | null = null;
+    let lastSend = 0;
+
+    const clearCtx = canvas.getContext('2d');
+    clearCtx?.clearRect(0, 0, canvas.width, canvas.height);
+    instanceRef.current?.destroy();
+    instanceRef.current = null;
+
+    restoreSeedRef.current?.();
+    restoreSeedRef.current = installScopedSeed(`${match.seed}-s${stageIdx}`);
+
+    currentGame.loadFactory().then((factory) => {
+      if (cancelled || viewRef.current !== 'playing') return;
+
+      const inst = factory(canvas, {
+        onStarted: () => {
+          if (cancelled) return;
+          if (match.mode === 'sprint') {
+            setSprintStarted(true);
+          }
+        },
+        onScoreChange: (sc) => {
+          if (cancelled) return;
+          setStageScore(sc);
+          let broadcastVal = sc;
+          if (match.mode === 'marathon') {
+            broadcastVal = accumulatedRef.current + sc;
+          } else if (match.mode === 'sprint') {
+            const bestNow = Math.max(sprintBestRef.current, sc);
+            if (bestNow > sprintBestRef.current) {
+              setSprintBestScore(bestNow);
+            }
+            broadcastVal = bestNow;
+          }
+          const now = performance.now();
+          if (now - lastSend > 450) {
+            lastSend = now;
+            duelSubRef.current?.sendLiveScore(broadcastVal);
+          }
+        },
+        onGameOver: (summary) => {
+          if (cancelled) return;
+          const runScore = Math.max(0, Math.floor(summary.score));
+
+          if (match.mode === 'sprint') {
+            // Sprint mode: update Best Single Run and INSTANTLY restart from 0 inside the 30s window!
+            const nextBest = Math.max(sprintBestRef.current, runScore);
+            setSprintBestScore(nextBest);
+            duelSubRef.current?.sendLiveScore(nextBest);
+            setSprintAttempts((a) => a + 1);
+            setStageScore(0);
+            setSprintResetFlash(true);
+            window.setTimeout(() => setSprintResetFlash(false), 260);
+            inst.restart();
+            inst.triggerAction();
+            return;
+          }
+
+          if (match.mode === 'single') {
+            void finishMatchRef.current(runScore, {
+              gameId: currentGameId,
+              maxCombo: summary.maxCombo,
+            });
+            return;
+          }
+
+          // Marathon mode: accumulate across 3 seeded games back-to-back
+          const nextAcc = accumulatedRef.current + runScore;
+          const nextStats = [...stageStatsRef.current, { gameId: currentGameId, score: runScore }];
+          setAccumulatedScore(nextAcc);
+          setStageStats(nextStats);
+          setStageScore(0);
+          duelSubRef.current?.sendLiveScore(nextAcc);
+
+          if (stageIdx + 1 >= gamesList.length) {
+            void finishMatchRef.current(nextAcc, { stages: nextStats });
+          } else {
+            arcadeAudio.playStageClear();
+            setStageIdx((i) => i + 1);
+            setView('intermission');
+          }
+        },
+      });
+
+      activeInstance = inst;
+      instanceRef.current = inst;
+      const rect = container.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) inst.resize(rect.width, rect.height);
+
+      // Auto-start Marathon Stages 2 & 3 smoothly
+      if (match.mode === 'marathon' && stageIdx > 0) {
+        inst.triggerAction();
+      }
+
+      ro = new ResizeObserver(() => {
+        if (cancelled) return;
+        const r = container.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) inst.resize(r.width, r.height);
+      });
+      ro.observe(container);
+    });
+
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+      if (activeInstance) {
+        activeInstance.destroy();
+        activeInstance = null;
+      }
+      if (instanceRef.current) {
+        instanceRef.current.destroy();
+        instanceRef.current = null;
+      }
+      const ctx = canvas.getContext('2d');
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      restoreSeedRef.current?.();
+      restoreSeedRef.current = null;
+    };
+  }, [currentGame, currentGameId, gamesList.length, match, stageIdx, view]);
+
+  // Keyboard bindings
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        if (viewRef.current === 'searching') {
+          void cancelSearch();
+        } else {
+          onBackToHub();
+        }
+        return;
+      }
+      if ((e.code === 'Space' || e.code === 'ArrowUp') && viewRef.current === 'playing') {
+        if (e.repeat) return;
+        e.preventDefault();
+        instanceRef.current?.triggerAction();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cancelSearch, onBackToHub]);
+
+  const isP1 = Boolean(match && user && match.player1_id === user.id);
+  const myName = match ? (isP1 ? match.player1_name : match.player2_name) : username || '';
+  const oppName = match ? (isP1 ? match.player2_name : match.player1_name) : '';
+  const myEloBefore = match
+    ? isP1
+      ? match.player1_elo_before
+      : match.player2_elo_before
+    : getModeElo(eloProfile, selectedMode);
+  const oppEloBefore = match
+    ? isP1
+      ? match.player2_elo_before
+      : match.player1_elo_before
+    : 1000;
+  const myFinalScore = match
+    ? (isP1 ? match.player1_score : match.player2_score) ?? 0
+    : 0;
+  const oppFinalScore = match
+    ? (isP1 ? match.player2_score : match.player1_score)
+    : null;
+  const myEloDelta = match ? (isP1 ? match.player1_elo_delta : match.player2_elo_delta) : null;
+  const oppFinished = match ? (isP1 ? match.player2_finished : match.player1_finished) : false;
+
+  const liveMyScore =
+    match?.mode === 'marathon'
+      ? accumulatedScore + stageScore
+      : match?.mode === 'sprint'
+        ? Math.max(sprintBestScore, stageScore)
+        : stageScore;
+
+  const modeCards: Array<{
+    id: RankedMode;
+    title: string;
+    eloBadge: string;
+    desc: string;
+    rule: string;
+    accentClass: string;
+    icon: typeof Swords;
+  }> = [
+    {
+      id: 'marathon',
+      title: lang === 'en' ? 'Marathon Duel' : 'Maraton Düellosu',
+      eloBadge: 'elo_marathon',
+      desc:
+        lang === 'en'
+          ? '3 seeded games back-to-back. Highest combined score wins.'
+          : '3 ortak oyun arka arkaya. En yüksek toplam skor kazanır.',
+      rule: lang === 'en' ? '3 Games · Until Fail' : '3 Oyun · Yanana Kadar',
+      accentClass: 'border-rose-500/40 from-rose-500/12',
+      icon: Swords,
+    },
+    {
+      id: 'single',
+      title: lang === 'en' ? 'Sudden Death' : 'Tek Oyun / Ani Ölüm',
+      eloBadge: 'elo_single',
+      desc:
+        lang === 'en'
+          ? '1 random shared game, 1 life. Highest score wins immediately.'
+          : 'Tek ortak oyun, tek can. En yüksek skor anında kazanır.',
+      rule: lang === 'en' ? '1 Game · 1 Life' : '1 Oyun · Tek Can',
+      accentClass: 'border-amber-500/40 from-amber-500/12',
+      icon: Zap,
+    },
+    {
+      id: 'sprint',
+      title: lang === 'en' ? '30s Score Sprint' : '30sn Skor Sprinti',
+      eloBadge: 'elo_sprint',
+      desc:
+        lang === 'en'
+          ? 'Strict 30s timer. Fail = instant restart from 0. Best single run in 30s wins!'
+          : '30 sn süre. Yandığında 0’dan anında devam. 30 sn’deki en iyi tek tur skoru kazanır!',
+      rule: lang === 'en' ? '30s · Best Single Run' : '30sn · En İyi Tek Tur',
+      accentClass: 'border-cyan-500/40 from-cyan-500/12',
+      icon: Timer,
+    },
+  ];
+
+  const getModeLabel = (m: RankedMode) =>
+    m === 'marathon'
+      ? lang === 'en'
+        ? 'Marathon ELO'
+        : 'Maraton ELO'
+      : m === 'single'
+        ? lang === 'en'
+          ? 'Single Game ELO'
+          : 'Tek Oyun ELO'
+        : lang === 'en'
+          ? '30s Sprint ELO'
+          : '30sn Sprint ELO';
+
+  return (
+    <div className="flex h-[100dvh] w-full flex-col bg-[#D8DCE2] dark:bg-[#0D0F14] text-zinc-900 dark:text-zinc-50 overflow-hidden select-none">
+      {/* Header */}
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-300/80 dark:border-white/[0.07] bg-[#E2E5EA]/90 dark:bg-[#0D0F14]/90 backdrop-blur-md px-3 sm:px-4 min-h-[58px] z-20">
+        <button
+          type="button"
+          onClick={() => {
+            if (view === 'searching') void cancelSearch();
+            else onBackToHub();
+          }}
+          aria-label={t.backToHub}
+          title={t.backToHub}
+          className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 px-2.5 text-xs font-medium"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span className="hidden sm:inline">{t.backToHub}</span>
+        </button>
+
+        {view === 'playing' && match ? (
+          <div className="flex items-center gap-3 sm:gap-5">
+            <div className="text-right leading-tight">
+              <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                {myName} ({myEloBefore})
+              </div>
+              <div className="font-mono-num text-lg sm:text-xl font-bold">
+                {formatNumber(liveMyScore, lang)}
+              </div>
+            </div>
+
+            {match.mode === 'sprint' ? (
+              <div
+                className={`flex flex-col items-center rounded-xl border px-3 py-1 font-mono-num ${
+                  sprintTimeLeft <= 5
+                    ? 'border-rose-500/60 bg-rose-500/15 text-rose-500 animate-pulse'
+                    : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300'
+                }`}
+              >
+                <span className="text-sm font-extrabold">{sprintTimeLeft}s</span>
+                <span className="text-[9px] uppercase">
+                  {lang === 'en' ? `Run #${sprintAttempts}` : `Deneme #${sprintAttempts}`}
+                </span>
+              </div>
+            ) : match.mode === 'marathon' ? (
+              <span className="rounded-full border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 font-mono-num text-xs font-bold text-rose-600 dark:text-rose-300">
+                {stageIdx + 1}/{gamesList.length}
+              </span>
+            ) : (
+              <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                VS
+              </span>
+            )}
+
+            <div className="text-left leading-tight">
+              <div className="text-[10px] font-semibold text-zinc-500">
+                {oppName} ({oppEloBefore})
+              </div>
+              <div className="font-mono-num text-lg sm:text-xl font-bold text-zinc-600 dark:text-zinc-300">
+                {formatNumber(rivalLiveScore, lang)}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 font-display text-sm sm:text-base font-bold">
+            <Shield className="h-4 w-4 text-emerald-500" />
+            <span>{lang === 'en' ? 'Ranked 1v1 ELO Arena' : 'Dereceli 1v1 ELO Arena'}</span>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={onToggleMute}
+          aria-label={muted ? t.unmute : t.mute}
+          className="flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800"
+        >
+          {muted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4" />}
+        </button>
+      </header>
+
+      {/* Sprint explicit rule + current run sub-bar */}
+      {view === 'playing' && match?.mode === 'sprint' && (
+        <div
+          className={`flex items-center justify-center gap-3 border-b px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+            sprintResetFlash
+              ? 'bg-rose-500/20 border-rose-500/40 text-rose-700 dark:text-rose-300'
+              : 'bg-cyan-500/10 border-cyan-500/25 text-cyan-800 dark:text-cyan-300'
+          }`}
+        >
+          <span>
+            {lang === 'en'
+              ? `Best in 30s: ${formatNumber(Math.max(sprintBestScore, stageScore), lang)}`
+              : `30sn En İyi: ${formatNumber(Math.max(sprintBestScore, stageScore), lang)}`}
+          </span>
+          <span>·</span>
+          <span className="opacity-80">
+            {lang === 'en'
+              ? `Current run: ${formatNumber(stageScore, lang)}`
+              : `Mevcut tur: ${formatNumber(stageScore, lang)}`}
+          </span>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <div className="relative flex-1 w-full overflow-y-auto">
+        {/* LOBBY: 3 Separate ELO Modes & ELO Ladders */}
+        {view === 'lobby' && (
+          <div className="mx-auto max-w-4xl p-4 sm:p-6 space-y-5">
+            {/* Sub-tabs: Find Match vs ELO Ladders */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-xl bg-[#EAEDF1] dark:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 p-1">
+                <button
+                  type="button"
+                  onClick={() => setArenaTab('modes')}
+                  className={`min-h-[38px] rounded-lg px-4 text-xs font-bold transition-colors ${
+                    arenaTab === 'modes'
+                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                      : 'text-zinc-600 dark:text-zinc-400'
+                  }`}
+                >
+                  {lang === 'en' ? '1v1 Ranked Modes' : '1v1 Dereceli Modlar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setArenaTab('ladder')}
+                  className={`min-h-[38px] rounded-lg px-4 text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                    arenaTab === 'ladder'
+                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                      : 'text-zinc-600 dark:text-zinc-400'
+                  }`}
+                >
+                  <Trophy className="h-3.5 w-3.5" />
+                  <span>{lang === 'en' ? 'ELO Leaderboards' : 'ELO Sıralamaları'}</span>
+                </button>
+              </div>
+
+              {!isSignedIn && (
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('signup')}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-500 text-zinc-950 px-3.5 text-xs font-bold"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>
+                    {lang === 'en' ? 'Sign in to play Ranked' : 'Dereceli için Giriş Yap'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {queueError && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                {queueError}
+              </div>
+            )}
+
+            {arenaTab === 'modes' ? (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {modeCards.map((c) => {
+                  const Icon = c.icon;
+                  const elo = getModeElo(eloProfile, c.id);
+                  const rec = getModeRecord(eloProfile, c.id);
+                  return (
+                    <div
+                      key={c.id}
+                      className={`flex flex-col justify-between rounded-2xl border bg-gradient-to-br via-[#EAEDF1] to-[#EAEDF1] dark:via-[#111113] dark:to-[#111113] p-5 shadow-xs ${c.accentClass}`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-900/10 dark:bg-white/10">
+                            <Icon className="h-5 w-5" />
+                          </div>
+                          <div className="text-right">
+                            <div className="font-mono-num text-xl font-extrabold text-[#18181B] dark:text-zinc-50">
+                              {formatNumber(elo, lang)} <span className="text-xs font-semibold opacity-60">ELO</span>
+                            </div>
+                            <div className="font-mono-num text-[10px] text-zinc-500">
+                              {lang === 'en'
+                                ? `${rec.wins}W · ${rec.losses}L${rec.draws > 0 ? ` · ${rec.draws}D` : ''}`
+                                : `${rec.wins}G · ${rec.losses}M${rec.draws > 0 ? ` · ${rec.draws}B` : ''}`}
+                            </div>
+                          </div>
+                        </div>
+
+                        <h2 className="mt-4 font-display text-lg font-bold">{c.title}</h2>
+                        <div className="mt-1 inline-block rounded-md bg-zinc-900/5 dark:bg-white/5 px-2 py-0.5 font-mono-num text-[10px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
+                          {c.rule}
+                        </div>
+                        <p className="mt-2.5 text-xs leading-relaxed text-[#52525B] dark:text-zinc-400">
+                          {c.desc}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void startSearch(c.id)}
+                        className="mt-5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-xs font-bold transition-colors"
+                      >
+                        <Search className="h-4 w-4" />
+                        <span>{lang === 'en' ? 'Find Match' : 'Rakip Bul'}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-zinc-400/45 dark:border-zinc-800 bg-white dark:bg-[#111113] overflow-hidden">
+                {/* 3 Independent ELO Ladder Tabs */}
+                <div className="grid grid-cols-3 gap-1 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0c0c0e] p-2">
+                  {(['marathon', 'single', 'sprint'] as RankedMode[]).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setLadderMode(m)}
+                      className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors ${
+                        ladderMode === m
+                          ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs border border-zinc-300 dark:border-zinc-700'
+                          : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      {getModeLabel(m)}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="p-4 space-y-1.5">
+                  {ladderNeedsSql && (
+                    <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                      {lang === 'en'
+                        ? 'Run the Ranked ELO SQL migration in Supabase to activate live ELO ladders.'
+                        : 'Canlı ELO sıralamalarını aktifleştirmek için Supabase SQL dosyasını çalıştırın.'}
+                    </div>
+                  )}
+                  {ladderLoading ? (
+                    <div className="flex items-center justify-center py-10 text-zinc-500 gap-2">
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                      <span className="text-xs">{t.loadingBoard}</span>
+                    </div>
+                  ) : ladderEntries.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-zinc-500">
+                      {lang === 'en'
+                        ? 'No ranked matches completed in this mode yet. Be the first!'
+                        : 'Bu modda henüz dereceli maç tamamlanmadı. İlk şampiyon sen ol!'}
+                    </div>
+                  ) : (
+                    ladderEntries.map((entry, idx) => {
+                      const rank = idx + 1;
+                      const isMe = user && entry.userId === user.id;
+                      return (
+                        <div
+                          key={entry.userId}
+                          className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 ${
+                            isMe
+                              ? 'border-emerald-400/50 bg-emerald-500/10'
+                              : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50'
+                          }`}
+                        >
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 font-mono-num text-xs font-bold">
+                            {rank <= 3 ? <Medal className="h-3.5 w-3.5 text-amber-500" /> : rank}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInspectedPlayer({
+                                  userId: entry.userId,
+                                  nickname: entry.nickname,
+                                })
+                              }
+                              className="truncate text-sm font-semibold hover:underline text-left"
+                            >
+                              {entry.nickname}
+                            </button>
+                            <div className="font-mono-num text-[11px] text-zinc-500">
+                              {lang === 'en'
+                                ? `${entry.wins}W · ${entry.losses}L${entry.draws > 0 ? ` · ${entry.draws}D` : ''}`
+                                : `${entry.wins}G · ${entry.losses}M${entry.draws > 0 ? ` · ${entry.draws}B` : ''}`}
+                            </div>
+                          </div>
+                          <div className="font-mono-num text-base font-extrabold">
+                            {formatNumber(entry.elo, lang)}{' '}
+                            <span className="text-[10px] font-semibold text-zinc-500">ELO</span>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* SEARCHING QUEUE OVERLAY */}
+        {view === 'searching' && (
+          <div className="flex min-h-full items-center justify-center p-4">
+            <div className="w-full max-w-sm rounded-2xl border border-zinc-400/50 dark:border-zinc-800 bg-white dark:bg-[#111113] p-6 text-center shadow-2xl animate-modal-in">
+              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-500">
+                <Loader2 className="h-7 w-7 animate-spin" />
+              </div>
+              <h2 className="font-display text-xl font-bold">
+                {lang === 'en' ? 'Searching for Opponent…' : 'Rakip Aranıyor…'}
+              </h2>
+              <p className="mt-1 text-xs font-semibold text-zinc-500">
+                {getModeLabel(selectedMode)} · {formatNumber(getModeElo(eloProfile, selectedMode), lang)} ELO
+              </p>
+
+              <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3 font-mono-num text-xs">
+                <div>
+                  <div className="text-[10px] uppercase text-zinc-500">
+                    {lang === 'en' ? 'Elapsed' : 'Süre'}
+                  </div>
+                  <div className="font-bold text-sm mt-0.5">{searchSec}s</div>
+                </div>
+                <div className="border-l border-zinc-200 dark:border-zinc-800">
+                  <div className="text-[10px] uppercase text-zinc-500">
+                    {lang === 'en' ? 'ELO Range' : 'ELO Aralığı'}
+                  </div>
+                  <div className="font-bold text-sm mt-0.5 text-emerald-600 dark:text-emerald-400">
+                    {searchWindow >= 9999 ? (lang === 'en' ? 'ALL' : 'TÜMÜ') : `±${searchWindow}`}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void cancelSearch()}
+                className="mt-5 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <X className="h-4 w-4" />
+                <span>{lang === 'en' ? 'Cancel Search' : 'Aramayı İptal Et'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* PLAYING CANVAS */}
+        {view === 'playing' && match && (
+          <div ref={containerRef} className="relative h-full w-full bg-[#0D0F14]">
+            <canvas
+              key={`ranked-${match.id}-${stageIdx}-${currentGameId}`}
+              ref={canvasRef}
+              onPointerDown={(e) => {
+                if (!e.isPrimary) return;
+                if (e.pointerType === 'mouse' && e.button !== 0) return;
+                e.preventDefault();
+                if (viewRef.current === 'playing') {
+                  instanceRef.current?.triggerAction();
+                }
+              }}
+              className="block h-full w-full touch-canvas cursor-pointer"
+            />
+          </div>
+        )}
+
+        {/* INTERMISSION BETWEEN MARATHON STAGES */}
+        {view === 'intermission' && match && (
+          <div className="flex min-h-full items-center justify-center p-4 bg-[#0D0F14]">
+            <div className="rounded-2xl border border-zinc-700 bg-[#111113] px-8 py-6 text-center text-white shadow-2xl animate-modal-in">
+              <div className="font-mono-num text-xs font-bold uppercase text-rose-400">
+                {lang === 'en'
+                  ? `NEXT STAGE ${stageIdx + 1}/${gamesList.length}`
+                  : `SIRADAKİ AŞAMA ${stageIdx + 1}/${gamesList.length}`}
+              </div>
+              <div className="mt-2 font-display text-3xl font-bold">
+                {t.games[currentGameId].title}
+              </div>
+              <p className="mt-1 text-xs text-zinc-400">{t.games[currentGameId].tagline}</p>
+            </div>
+          </div>
+        )}
+
+        {/* MATCH RESULT MODAL WITH ANIMATED ELO DELTA */}
+        {view === 'result' && match && (
+          <div className="flex min-h-full items-center justify-center p-4">
+            <div className="w-full max-w-md rounded-2xl border border-zinc-300 dark:border-zinc-800 bg-white dark:bg-[#111113] p-6 text-center shadow-2xl animate-modal-in">
+              {match.status === 'completed' ? (
+                <>
+                  <div
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider mb-3 border ${
+                      match.winner_id === user?.id
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-300'
+                        : match.winner_id === null
+                          ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
+                          : 'bg-rose-500/15 border-rose-500/40 text-rose-600 dark:text-rose-300'
+                    }`}
+                  >
+                    <Flame className="h-3.5 w-3.5" />
+                    <span>
+                      {match.winner_id === user?.id
+                        ? lang === 'en'
+                          ? 'VICTORY'
+                          : 'GALİBİYET'
+                        : match.winner_id === null
+                          ? lang === 'en'
+                            ? 'DRAW'
+                            : 'BERABERE'
+                          : lang === 'en'
+                            ? 'DEFEAT'
+                            : 'MAĞLUBİYET'}
+                    </span>
+                  </div>
+
+                  {/* Animated ELO Delta Pill */}
+                  {myEloDelta !== null && (
+                    <div className="my-2 flex flex-col items-center">
+                      <div
+                        className={`font-mono-num text-4xl font-black tracking-tight animate-modal-in ${
+                          myEloDelta >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {myEloDelta >= 0 ? `+${myEloDelta}` : myEloDelta} ELO
+                      </div>
+                      <div className="mt-1 font-mono-num text-xs text-zinc-500">
+                        {formatNumber(myEloBefore, lang)} →{' '}
+                        <strong className="text-zinc-900 dark:text-zinc-100">
+                          {formatNumber(Math.max(100, myEloBefore + myEloDelta), lang)} ELO
+                        </strong>
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="mb-3">
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-700 dark:text-sky-300">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>
+                      {submittingResult
+                        ? t.syncing
+                        : lang === 'en'
+                          ? 'Waiting for opponent to finish…'
+                          : 'Rakibin bitirmesi bekleniyor…'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Scores Comparison */}
+              <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/70 p-3.5">
+                <div>
+                  <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 truncate">
+                    {myName}
+                  </div>
+                  <div className="font-mono-num text-2xl font-bold mt-1">
+                    {formatNumber(myFinalScore, lang)}
+                  </div>
+                </div>
+                <div className="border-l border-zinc-200 dark:border-zinc-800 pl-2">
+                  <div className="text-[11px] font-semibold text-zinc-500 truncate">{oppName}</div>
+                  <div className="font-mono-num text-2xl font-bold mt-1">
+                    {oppFinished && oppFinalScore !== null
+                      ? formatNumber(oppFinalScore, lang)
+                      : formatNumber(rivalLiveScore, lang)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-5 flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => void startSearch(match.mode)}
+                  className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-sm font-bold"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  <span>{lang === 'en' ? 'Find New Match' : 'Yeni Rakip Bul'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView('lobby')}
+                  className="min-h-[42px] w-full rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-semibold"
+                >
+                  {lang === 'en' ? 'Change Mode / ELO Board' : 'Mod Değiştir / ELO Tablosu'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <PlayerProfileModal target={inspectedPlayer} onClose={() => setInspectedPlayer(null)} />
+    </div>
+  );
+}

@@ -12,6 +12,7 @@ import { HubScreen } from './components/HubScreen';
 import { GameShell } from './components/GameShell';
 import { GauntletShell } from './components/GauntletShell';
 import { PartyShell } from './components/PartyShell';
+import { RankedArenaShell } from './components/RankedArenaShell';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { DailyBoardModal, type DailyBoardTab } from './components/DailyBoardModal';
 import { AuthModal } from './components/AuthModal';
@@ -128,6 +129,12 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onBackToHub={() => goTo({ view: 'hub' })}
         />
+      ) : route.view === 'ranked' ? (
+        <RankedArenaShell
+          muted={profile.muted}
+          onToggleMute={handleToggleMute}
+          onBackToHub={() => goTo({ view: 'hub' })}
+        />
       ) : (
         <HubScreen
           games={GAMES}
@@ -145,6 +152,10 @@ export default function App() {
             arcadeAudio.unlock();
             goTo({ view: 'party' });
           }}
+          onOpenRanked={() => {
+            arcadeAudio.unlock();
+            goTo({ view: 'ranked' });
+          }}
           onToggleMute={handleToggleMute}
         />
       )}
@@ -155,6 +166,10 @@ export default function App() {
           initialGameId={leaderboardTarget}
           onClose={() => setLeaderboardTarget(null)}
           onPlayGame={(id) => handlePlayGame(id, 'normal')}
+          onOpenRanked={() => {
+            arcadeAudio.unlock();
+            goTo({ view: 'ranked' });
+          }}
         />
       )}
 
