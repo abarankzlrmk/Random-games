@@ -100,7 +100,7 @@ export default function App() {
       <ChooseUsernameModal />
       <AccountModal />
       <GuestSignupNudge
-        open={showNudge && !user}
+        open={showNudge && !user && !activeGameId}
         onSignUp={() => {
           setShowNudge(false);
           openAuthModal('signup');

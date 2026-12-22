@@ -17,6 +17,7 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { getRankInfo } from '../utils/ranks';
+import { isSupabaseConfigured } from '../lib/supabase';
 
 export type LeaderboardTab = GameId | 'overall';
 
@@ -40,15 +41,17 @@ export function LeaderboardModal({
 
   const [selectedTab, setSelectedTab] = useState<LeaderboardTab>(initialGameId);
   const [entries, setEntries] = useState<ScoreEntry[]>(() =>
-    initialGameId === 'overall' ? [] : getLeaderboard(initialGameId)
+    isSupabaseConfigured || initialGameId === 'overall' ? [] : getLeaderboard(initialGameId)
   );
   const [globalEntries, setGlobalEntries] = useState<GlobalScoreEntry[]>(() =>
-    getLocalGlobalLeaderboard(games.map((g) => g.id)).slice(0, 10)
+    isSupabaseConfigured ? [] : getLocalGlobalLeaderboard(games.map((g) => g.id)).slice(0, 10)
   );
   const [globalAllEntries, setGlobalAllEntries] = useState<GlobalScoreEntry[]>(() =>
-    getLocalGlobalLeaderboard(games.map((g) => g.id))
+    isSupabaseConfigured ? [] : getLocalGlobalLeaderboard(games.map((g) => g.id))
   );
-  const [source, setSource] = useState<LeaderboardSource>('local');
+  const [source, setSource] = useState<LeaderboardSource>(
+    isSupabaseConfigured ? 'online' : 'local'
+  );
   const [loading, setLoading] = useState(true);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -79,12 +82,14 @@ export function LeaderboardModal({
 
   useEffect(() => {
     const ref = { cancelled: false };
-    if (selectedTab === 'overall') {
-      const localAll = getLocalGlobalLeaderboard(gameIds);
-      setGlobalEntries(localAll.slice(0, 10));
-      setGlobalAllEntries(localAll);
-    } else {
-      setEntries(getLeaderboard(selectedTab));
+    if (!isSupabaseConfigured) {
+      if (selectedTab === 'overall') {
+        const localAll = getLocalGlobalLeaderboard(gameIds);
+        setGlobalEntries(localAll.slice(0, 10));
+        setGlobalAllEntries(localAll);
+      } else {
+        setEntries(getLeaderboard(selectedTab));
+      }
     }
     void loadBoard(selectedTab, ref);
     return () => {
@@ -160,7 +165,7 @@ export function LeaderboardModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="relative flex max-h-[88dvh] w-full max-w-2xl flex-col rounded-2xl bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden animate-modal-in"
+        className="relative flex max-h-[88dvh] w-full max-w-2xl lg:max-w-[840px] flex-col rounded-2xl bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden animate-modal-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -171,7 +176,7 @@ export function LeaderboardModal({
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-50">
+                <h2 className="font-display text-base sm:text-lg font-semibold leading-tight text-zinc-900 dark:text-zinc-50">
                   {isOverall ? t.overallTitle : t.leaderboard}
                 </h2>
                 <span
@@ -185,7 +190,7 @@ export function LeaderboardModal({
                   <span>{isOnline ? t.liveBoard : t.offlineLocal}</span>
                 </span>
               </div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+              <p className="text-[11px] sm:text-xs text-zinc-500 dark:text-zinc-400">
                 {isOverall
                   ? `${t.overallSubtitle} · ${isOnline ? t.overallTop20 : t.overallLocalTop10}`
                   : `${selectedText?.title} · ${isOnline ? t.globalTop15 : t.localTop10}`}
@@ -364,7 +369,9 @@ export function LeaderboardModal({
                           <span className="inline-flex items-center rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
                             {t.gamesPlayedLabel(entry.gamesPlayed, entry.totalGames)}
                           </span>
-                          <span>· {formatRelativeTime(entry.timestamp, lang)}</span>
+                          <span className="whitespace-nowrap text-[10px] sm:text-[11px] text-zinc-500">
+                            {formatRelativeTime(entry.timestamp, lang)}
+                          </span>
                         </div>
                       </div>
 

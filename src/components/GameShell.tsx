@@ -414,18 +414,34 @@ export function GameShell({
           <canvas
             ref={canvasRef}
             onPointerDown={handleCanvasPointerDown}
+            onClick={() => {
+              // Fallback guard in case a synthetic/fast tap missed pointerdown on frame 1
+              if (!gameOverRef.current && !startedRef.current) {
+                handleStartGame();
+              }
+            }}
             className="block w-full h-full touch-canvas cursor-pointer"
           />
 
-          {/* Large Translucent Centered Floating Start Text (zero card/blur/dimming; control pill lives on canvas bottom) */}
-          {!gameOver && (
+          {/* Large Translucent Floating Start Text (positioned cleanly above focal area per game; zero card/blur/dimming) */}
+          {!gameOver && !started && (
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute inset-0 z-20 flex items-center justify-center px-6 text-center transition-opacity duration-200 ${
-                started ? 'opacity-0' : 'opacity-100'
+              className={`pointer-events-none absolute inset-x-0 z-20 flex items-center justify-center px-4 text-center ${
+                game.id === 'bottle-streak'
+                  ? 'top-[20%] sm:top-[22%]'
+                  : game.id === 'razor-gap'
+                    ? 'top-[20%] sm:top-[22%]'
+                    : game.id === 'perfect-stack'
+                      ? 'inset-y-0'
+                      : game.id === 'pulse-lock'
+                        ? 'top-[9%] sm:top-[10%]'
+                        : game.id === 'blade-orbit'
+                          ? 'top-[10%] sm:top-[8%]'
+                          : 'top-[10%] sm:top-[9%]'
               }`}
             >
-              <span className="animate-start-hint font-display text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight text-zinc-900/25 dark:text-white/25 select-none">
+              <span className="animate-start-hint font-display text-2xl sm:text-4xl md:text-5xl font-bold tracking-tight text-zinc-900/28 dark:text-white/28 select-none">
                 <span className="hidden sm:inline">{t.startClickPrompt}</span>
                 <span className="sm:hidden">{t.startTapPrompt}</span>
               </span>
@@ -511,14 +527,14 @@ export function GameShell({
                   </div>
                 </div>
 
-                {/* Current 10-Tier Reflex Rank Pill */}
+                {/* Current 10-Tier Reflex Rank Pill (strictly reflects confirmed scores) */}
                 {(() => {
                   const allIds = GAMES.map((g) => g.id);
                   const totalNow = isSignedIn
                     ? allIds.reduce(
                         (sum, id) =>
                           sum +
-                          (id === game.id
+                          (id === game.id && gameOver.syncState === 'online'
                             ? Math.max(userBestScores[id] ?? 0, gameOver.summary.score)
                             : userBestScores[id] ?? 0),
                         0
@@ -546,15 +562,9 @@ export function GameShell({
                   );
                 })()}
 
-                {/* Online Sync Status */}
-                {gameOver.summary.score > 0 && (
+                {/* Online Sync Status (hidden while syncing so we don't duplicate the top syncing badge) */}
+                {gameOver.summary.score > 0 && gameOver.syncState !== 'syncing' && (
                   <div className="mt-3 flex items-center justify-center">
-                    {gameOver.syncState === 'syncing' && (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-500">
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                        {t.syncing}
-                      </span>
-                    )}
                     {gameOver.syncState === 'online' && (
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                         <Wifi className="w-3.5 h-3.5" />

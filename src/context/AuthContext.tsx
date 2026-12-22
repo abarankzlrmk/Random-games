@@ -477,7 +477,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const cleanScore = Math.max(0, Math.floor(score));
       const res = await submitScoreOnline(gameId, user.id, username, cleanScore, maxCombo);
 
-      if (cleanScore > 0) {
+      // Only update cached bests when the online submission actually succeeded
+      if (res.synced && cleanScore > 0) {
         setUserBestScores((prev) => {
           const prevBest = prev[gameId] ?? 0;
           if (cleanScore <= prevBest) return prev;

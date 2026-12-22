@@ -35,8 +35,8 @@ const VALID_GAME_IDS = new Set<GameId>([
 
 const MAX_SCORE_LIMIT = 500000;
 const MAX_COMBO_LIMIT = 500;
-const DUPLICATE_WINDOW_MS = 3000;
-const GAME_COOLDOWN_MS = 1200;
+const DUPLICATE_WINDOW_MS = 2500;
+const GAME_COOLDOWN_MS = 500;
 
 interface ScoreRow {
   id: string | number;
@@ -488,22 +488,38 @@ export async function fetchGlobalLeaderboard(
   }
 
   try {
-    const { data, error } = await supabase
-      .from('scores')
-      .select('id, game_id, user_id, nickname, score, created_at')
-      .order('score', { ascending: false })
-      .limit(2000);
+    // Paginate cleanly past Supabase PostgREST's default 1,000-row cap
+    const PAGE_SIZE = 1000;
+    const MAX_PAGES = 10;
+    const allRows: ScoreRow[] = [];
 
-    if (error) {
-      return {
-        entries: localAll.slice(0, 10),
-        allEntries: localAll,
-        source: 'local',
-        error: error.message,
-      };
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const from = page * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
+      const { data, error } = await supabase
+        .from('scores')
+        .select('id, game_id, user_id, nickname, score, created_at')
+        .order('score', { ascending: false })
+        .range(from, to);
+
+      if (error) {
+        if (page === 0) {
+          return {
+            entries: localAll.slice(0, 10),
+            allEntries: localAll,
+            source: 'local',
+            error: error.message,
+          };
+        }
+        break;
+      }
+
+      const chunk = (data ?? []) as ScoreRow[];
+      allRows.push(...chunk);
+      if (chunk.length < PAGE_SIZE) break;
     }
 
-    const mapped = ((data ?? []) as ScoreRow[]).map((row) => {
+    const mapped = allRows.map((row) => {
       const ts = Date.parse(row.created_at);
       return {
         id: `sb-${row.id}`,

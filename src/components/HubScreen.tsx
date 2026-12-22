@@ -84,24 +84,24 @@ export function HubScreen({
     <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#D8DCE2] dark:bg-[#09090b] text-[#18181B] dark:text-zinc-50 transition-colors duration-200">
       {/* Frosted Minimal Top Bar */}
       <header className="sticky top-0 z-20 border-b border-zinc-400/50 dark:border-zinc-800/80 bg-[#E2E5EA]/90 dark:bg-[#09090b]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 sm:gap-2 px-3 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
           {/* Brand */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">
-              <Zap className="w-4 h-4 fill-current" />
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <div className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">
+              <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4 fill-current" />
             </div>
-            <span className="font-display text-base sm:text-lg font-bold tracking-[0.06em] text-zinc-900 dark:text-zinc-50 truncate">
+            <span className="font-display text-sm sm:text-lg font-bold tracking-[0.04em] sm:tracking-[0.06em] text-zinc-900 dark:text-zinc-50 whitespace-nowrap">
               REFLEXA
             </span>
           </div>
 
           {/* Right Utility Controls: Lang | Theme | Mute | Auth */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <ThemeLangControls compact />
             <button
               type="button"
               onClick={onToggleMute}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/40 dark:border-zinc-800 text-[#52525B] dark:text-zinc-300 hover:text-[#18181B] dark:hover:text-zinc-50 transition-colors"
+              className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/40 dark:border-zinc-800 text-[#52525B] dark:text-zinc-300 hover:text-[#18181B] dark:hover:text-zinc-50 transition-colors"
               title={muted ? t.unmute : t.mute}
               aria-label={muted ? t.unmute : t.mute}
             >
@@ -115,7 +115,7 @@ export function HubScreen({
               <button
                 type="button"
                 onClick={openAccountModal}
-                className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/50 dark:border-zinc-700 px-2.5 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors max-w-[140px]"
+                className="flex h-9 sm:h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/50 dark:border-zinc-700 px-2 sm:px-2.5 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors max-w-[120px] sm:max-w-[140px]"
                 title={t.accountTitle}
               >
                 <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-500" />
@@ -127,7 +127,7 @@ export function HubScreen({
                 onClick={() => openAuthModal('signup')}
                 aria-label={t.authSignInSignUp}
                 title={t.authSignInSignUp}
-                className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 px-2.5 sm:px-3 text-xs font-semibold transition-colors"
+                className="flex h-9 w-9 sm:w-auto sm:h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 px-0 sm:px-3 text-xs font-semibold transition-colors"
               >
                 <LogIn className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">{t.authSignInSignUp}</span>
