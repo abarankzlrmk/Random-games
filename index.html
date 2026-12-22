@@ -6,6 +6,15 @@
     <meta name="theme-color" content="#09090b" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="description" content="REFLEXA — 10 hızlı tek dokunuşlu refleks mini oyunu, günlük mücadeleler, canlı 1v1 parti odaları ve küresel liderlik tablosu." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="REFLEXA — 10 Viral Reflex Mini-Games" />
+    <meta property="og:description" content="Test your reflexes across 10 arcade mini-games, daily seeded runs, Reflex Gauntlet, and live 1v1 party rooms." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="REFLEXA — Reflex Mini-Games" />
+    <meta name="twitter:description" content="10 fast-paced one-tap reflex games with live leaderboards and daily challenges." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>REFLEXA — Reflex Mini-Games</title>
     <script>
       (function () {
@@ -27,6 +36,11 @@
             document.documentElement.lang = lang;
           }
         } catch (e) {}
+        if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+          window.addEventListener('load', function () {
+            navigator.serviceWorker.register('/sw.js').catch(function () {});
+          });
+        }
       })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />

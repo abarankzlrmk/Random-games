@@ -129,72 +129,8 @@ export function getTopScore(gameId: GameId): ScoreEntry | null {
   return entries.length > 0 ? entries[0] : null;
 }
 
-export function recordScore(
-  gameId: GameId,
-  nickname: string,
-  score: number,
-  maxCombo: number
-): RecordScoreResult {
-  const cleanNick = (nickname.trim() || 'Oyuncu').slice(0, 14);
-  const store = readScoreStore();
-  const existing = store[gameId] ? [...store[gameId]!] : [];
-
-  const previousTop = existing.reduce((max, e) => Math.max(max, e.score), 0);
-  const previousPB = existing
-    .filter((e) => !e.isSeeded && e.nickname.trim().toLowerCase() === cleanNick.toLowerCase())
-    .reduce((max, e) => Math.max(max, e.score), 0);
-
-  let rank: number | null = null;
-  let sorted = [...existing].sort((a, b) => b.score - a.score || b.timestamp - a.timestamp);
-
-  if (score > 0) {
-    const newEntry: ScoreEntry = {
-      id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      nickname: cleanNick,
-      score,
-      maxCombo,
-      timestamp: Date.now(),
-      isSeeded: false,
-    };
-    sorted = [...existing, newEntry].sort((a, b) => b.score - a.score || b.timestamp - a.timestamp);
-    const idx = sorted.findIndex((e) => e.id === newEntry.id);
-    if (idx >= 0 && idx < 10) {
-      rank = idx + 1;
-    }
-    store[gameId] = sorted.slice(0, 50);
-    writeScoreStore(store);
-  }
-
-  const isNewPB = score > previousPB;
-  const beatRank1 = score > previousTop && score > 0;
-  const topScore = sorted.length > 0 ? sorted[0].score : score;
-
-  return {
-    rank,
-    isNewPB,
-    beatRank1,
-    previousPB,
-    topScore,
-    entries: sorted.slice(0, 10),
-  };
-}
-
 import { getCurrentLang, type Lang, type RankKey } from '../i18n/translations';
 import { getRankInfo } from './ranks';
-
-export function getTotalArcadeRating(
-  gameIds: GameId[],
-  nickname: string
-): { total: number; rankKey: RankKey; rankTitle: string; nextThreshold: number | null } {
-  const total = gameIds.reduce((sum, id) => sum + getPersonalBest(id, nickname), 0);
-  const info = getRankInfo(total, getCurrentLang());
-  return {
-    total,
-    rankKey: info.rankKey,
-    rankTitle: info.rankTitle,
-    nextThreshold: info.nextThreshold,
-  };
-}
 
 export function formatRelativeTime(timestamp: number, lang: Lang = getCurrentLang()): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));

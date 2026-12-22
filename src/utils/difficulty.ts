@@ -1,13 +1,5 @@
 import { getCurrentLang, TRANSLATIONS } from '../i18n/translations';
 
-export const PHASE_LABELS = [
-  '',
-  'HIZLANIYOR!',
-  'TEMPO ARTTI!',
-  'ATEŞ HATTINDA!',
-  'DELİ MODU!',
-] as const;
-
 export const PHASE_THRESHOLDS = [
   { progress: 6, score: 600, elapsed: 10 },
   { progress: 13, score: 1800, elapsed: 22 },

@@ -17,7 +17,7 @@ export function ThemeLangControls({ compact = false }: ThemeLangControlsProps) {
         role="group"
         aria-label="Language"
         className={`inline-flex items-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-0.5 ${
-          compact ? 'h-9 sm:h-10' : 'h-11'
+          compact ? 'h-10' : 'h-11'
         }`}
       >
         <button
@@ -25,7 +25,7 @@ export function ThemeLangControls({ compact = false }: ThemeLangControlsProps) {
           onClick={() => setLang('tr')}
           aria-pressed={lang === 'tr'}
           className={`h-full rounded-md font-mono-num text-[11px] font-semibold transition-colors ${
-            compact ? 'min-w-[28px] px-1.5 sm:px-2' : 'min-w-[36px] px-2.5'
+            compact ? 'min-w-[34px] px-2' : 'min-w-[36px] px-2.5'
           } ${
             lang === 'tr'
               ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
@@ -39,7 +39,7 @@ export function ThemeLangControls({ compact = false }: ThemeLangControlsProps) {
           onClick={() => setLang('en')}
           aria-pressed={lang === 'en'}
           className={`h-full rounded-md font-mono-num text-[11px] font-semibold transition-colors ${
-            compact ? 'min-w-[28px] px-1.5 sm:px-2' : 'min-w-[36px] px-2.5'
+            compact ? 'min-w-[34px] px-2' : 'min-w-[36px] px-2.5'
           } ${
             lang === 'en'
               ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
@@ -57,7 +57,7 @@ export function ThemeLangControls({ compact = false }: ThemeLangControlsProps) {
         title={theme === 'dark' ? t.toggleThemeLight : t.toggleThemeDark}
         aria-label={theme === 'dark' ? t.toggleThemeLight : t.toggleThemeDark}
         className={`flex items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-50 transition-colors ${
-          compact ? 'h-9 w-9 sm:h-10 sm:w-10' : 'h-11 w-11'
+          compact ? 'h-10 w-10' : 'h-11 w-11'
         }`}
       >
         {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}

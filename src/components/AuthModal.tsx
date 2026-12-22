@@ -1,5 +1,16 @@
 import { useState, type FormEvent } from 'react';
-import { Loader2, Mail, Lock, User, X, AlertCircle } from 'lucide-react';
+import {
+  Loader2,
+  Mail,
+  Lock,
+  User,
+  X,
+  AlertCircle,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+  ArrowLeft,
+} from 'lucide-react';
 import { useAuth, type AuthErrorCode } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -36,11 +47,15 @@ export function AuthModal() {
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
+    sendPasswordReset,
   } = useAuth();
 
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [resetMode, setResetMode] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +98,20 @@ export function AuthModal() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    setResetSent(false);
     setBusy(true);
+
+    if (resetMode) {
+      const res = await sendPasswordReset(email);
+      setBusy(false);
+      if (!res.ok) {
+        setError(getErrorText(res.errorCode, res.errorMessage));
+      } else {
+        setResetSent(true);
+      }
+      return;
+    }
+
     const res =
       authModalTab === 'signup'
         ? await signUpWithEmail(username, email, password)
@@ -98,13 +126,22 @@ export function AuthModal() {
 
   const switchTab = (tab: 'login' | 'signup') => {
     setError(null);
+    setResetMode(false);
+    setResetSent(false);
     setAuthModalTab(tab);
+  };
+
+  const handleClose = () => {
+    setResetMode(false);
+    setResetSent(false);
+    setError(null);
+    closeAuthModal();
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
-      onClick={closeAuthModal}
+      onClick={handleClose}
     >
       <div
         role="dialog"
@@ -114,158 +151,253 @@ export function AuthModal() {
       >
         <button
           type="button"
-          onClick={closeAuthModal}
+          onClick={handleClose}
           aria-label={t.close}
           className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-lg text-[#52525B] dark:text-zinc-400 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 hover:text-[#18181B] dark:hover:text-zinc-100 transition-colors"
         >
           <X className="h-4 w-4" />
         </button>
 
-        <div className="pr-10">
-          <h2 className="font-display text-xl font-bold tracking-tight text-[#18181B] dark:text-zinc-50">
-            {authModalTab === 'signup' ? t.authTitleSignup : t.authTitleLogin}
-          </h2>
-          <p className="mt-1 text-xs leading-relaxed text-[#52525B] dark:text-zinc-400">
-            {t.authSubtitle}
-          </p>
-        </div>
-
-        {/* Google 1-Click OAuth */}
-        <button
-          type="button"
-          onClick={handleGoogle}
-          disabled={googleBusy || busy}
-          className="mt-5 flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-lg border border-zinc-400/60 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-4 text-sm font-medium text-[#18181B] dark:text-zinc-100 transition-colors disabled:opacity-60"
-        >
-          {googleBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <GoogleIcon />}
-          <span>{t.authContinueGoogle}</span>
-        </button>
-
-        {/* Divider */}
-        <div className="my-4 flex items-center gap-3">
-          <div className="h-px flex-1 bg-zinc-400/40 dark:bg-zinc-800" />
-          <span className="text-[11px] font-medium uppercase tracking-wider text-[#52525B] dark:text-zinc-500">
-            {t.authOrEmail}
-          </span>
-          <div className="h-px flex-1 bg-zinc-400/40 dark:bg-zinc-800" />
-        </div>
-
-        {/* Tabs */}
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#D5D9E0] dark:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 p-1">
-          <button
-            type="button"
-            onClick={() => switchTab('signup')}
-            className={`min-h-[38px] rounded-md text-xs font-semibold transition-colors ${
-              authModalTab === 'signup'
-                ? 'bg-[#EAEDF1] dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
-                : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-zinc-200'
-            }`}
-          >
-            {t.authTabSignup}
-          </button>
-          <button
-            type="button"
-            onClick={() => switchTab('login')}
-            className={`min-h-[38px] rounded-md text-xs font-semibold transition-colors ${
-              authModalTab === 'login'
-                ? 'bg-[#EAEDF1] dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
-                : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-zinc-200'
-            }`}
-          >
-            {t.authTabLogin}
-          </button>
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3.5" noValidate>
-          {authModalTab === 'signup' && (
-            <div>
-              <label
-                htmlFor="auth-username"
-                className="mb-1 block text-xs font-medium text-[#18181B] dark:text-zinc-300"
-              >
-                {t.authUsernameLabel}
-              </label>
-              <div className="relative">
-                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B] dark:text-zinc-500" />
-                <input
-                  id="auth-username"
-                  type="text"
-                  maxLength={14}
-                  autoComplete="username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value.slice(0, 14))}
-                  placeholder={t.authUsernamePlaceholder}
-                  className="min-h-[44px] w-full rounded-lg border border-zinc-400/60 dark:border-zinc-700 bg-white/90 dark:bg-zinc-950 pl-9 pr-3 text-sm text-[#18181B] dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none"
-                />
-              </div>
-              <p className="mt-1 text-[11px] text-[#52525B] dark:text-zinc-500">
-                {t.authUsernameHint} ({username.length}/14)
-              </p>
-            </div>
-          )}
-
+        {resetMode ? (
           <div>
-            <label
-              htmlFor="auth-email"
-              className="mb-1 block text-xs font-medium text-[#18181B] dark:text-zinc-300"
+            <button
+              type="button"
+              onClick={() => {
+                setResetMode(false);
+                setError(null);
+                setResetSent(false);
+              }}
+              className="mb-3 inline-flex items-center gap-1 text-xs font-medium text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-zinc-100"
             >
-              {t.authEmailLabel}
-            </label>
-            <div className="relative">
-              <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B] dark:text-zinc-500" />
-              <input
-                id="auth-email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder={t.authEmailPlaceholder}
-                className="min-h-[44px] w-full rounded-lg border border-zinc-400/60 dark:border-zinc-700 bg-white/90 dark:bg-zinc-950 pl-9 pr-3 text-sm text-[#18181B] dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none"
-              />
-            </div>
-            <p className="mt-1 text-[11px] text-[#52525B] dark:text-zinc-500">
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>{t.backToLogin}</span>
+            </button>
+            <h2 className="font-display text-xl font-bold tracking-tight text-[#18181B] dark:text-zinc-50">
+              {t.forgotPassword}
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#52525B] dark:text-zinc-400">
               {t.authEmailNote}
             </p>
-          </div>
 
-          <div>
-            <label
-              htmlFor="auth-password"
-              className="mb-1 block text-xs font-medium text-[#18181B] dark:text-zinc-300"
+            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5" noValidate>
+              <div>
+                <label
+                  htmlFor="auth-reset-email"
+                  className="mb-1 block text-xs font-medium text-[#18181B] dark:text-zinc-300"
+                >
+                  {t.authEmailLabel}
+                </label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B] dark:text-zinc-500" />
+                  <input
+                    id="auth-reset-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={t.authEmailPlaceholder}
+                    className="min-h-[44px] w-full rounded-lg border border-zinc-400/60 dark:border-zinc-700 bg-white/90 dark:bg-zinc-950 pl-9 pr-3 text-sm text-[#18181B] dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <div className="flex items-start gap-2 rounded-lg border border-rose-300 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {resetSent && (
+                <div className="flex items-start gap-2 rounded-lg border border-emerald-300 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{t.resetEmailSent}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#18181B] hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-sm font-semibold transition-colors disabled:opacity-60"
+              >
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>{t.sendResetLink}</span>
+              </button>
+            </form>
+          </div>
+        ) : (
+          <>
+            <div className="pr-10">
+              <h2 className="font-display text-xl font-bold tracking-tight text-[#18181B] dark:text-zinc-50">
+                {authModalTab === 'signup' ? t.authTitleSignup : t.authTitleLogin}
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-[#52525B] dark:text-zinc-400">
+                {t.authSubtitle}
+              </p>
+            </div>
+
+            {/* Google 1-Click OAuth */}
+            <button
+              type="button"
+              onClick={handleGoogle}
+              disabled={googleBusy || busy}
+              className="mt-5 flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-lg border border-zinc-400/60 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-4 text-sm font-medium text-[#18181B] dark:text-zinc-100 transition-colors disabled:opacity-60"
             >
-              {t.authPasswordLabel}
-            </label>
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B] dark:text-zinc-500" />
-              <input
-                id="auth-password"
-                type="password"
-                autoComplete={authModalTab === 'signup' ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={t.authPasswordPlaceholder}
-                className="min-h-[44px] w-full rounded-lg border border-zinc-400/60 dark:border-zinc-700 bg-white/90 dark:bg-zinc-950 pl-9 pr-3 text-sm text-[#18181B] dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none"
-              />
-            </div>
-          </div>
+              {googleBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <GoogleIcon />}
+              <span>{t.authContinueGoogle}</span>
+            </button>
 
-          {error && (
-            <div className="flex items-start gap-2 rounded-lg border border-rose-300 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
-              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>{error}</span>
+            {/* Divider */}
+            <div className="my-4 flex items-center gap-3">
+              <div className="h-px flex-1 bg-zinc-400/40 dark:bg-zinc-800" />
+              <span className="text-[11px] font-medium uppercase tracking-wider text-[#52525B] dark:text-zinc-500">
+                {t.authOrEmail}
+              </span>
+              <div className="h-px flex-1 bg-zinc-400/40 dark:bg-zinc-800" />
             </div>
-          )}
 
-          <button
-            type="submit"
-            disabled={busy || googleBusy}
-            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#18181B] hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-sm font-semibold transition-colors disabled:opacity-60"
-          >
-            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-            <span>{authModalTab === 'signup' ? t.authSubmitSignup : t.authSubmitLogin}</span>
-          </button>
-        </form>
+            {/* Tabs */}
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#D5D9E0] dark:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 p-1">
+              <button
+                type="button"
+                onClick={() => switchTab('signup')}
+                className={`min-h-[38px] rounded-md text-xs font-semibold transition-colors ${
+                  authModalTab === 'signup'
+                    ? 'bg-[#EAEDF1] dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
+                    : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-zinc-200'
+                }`}
+              >
+                {t.authTabSignup}
+              </button>
+              <button
+                type="button"
+                onClick={() => switchTab('login')}
+                className={`min-h-[38px] rounded-md text-xs font-semibold transition-colors ${
+                  authModalTab === 'login'
+                    ? 'bg-[#EAEDF1] dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
+                    : 'text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-zinc-200'
+                }`}
+              >
+                {t.authTabLogin}
+              </button>
+            </div>
+
+            {/* Form */}
+            <form onSubmit={handleSubmit} className="mt-4 space-y-3.5" noValidate>
+              {authModalTab === 'signup' && (
+                <div>
+                  <label
+                    htmlFor="auth-username"
+                    className="mb-1 block text-xs font-medium text-[#18181B] dark:text-zinc-300"
+                  >
+                    {t.authUsernameLabel}
+                  </label>
+                  <div className="relative">
+                    <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B] dark:text-zinc-500" />
+                    <input
+                      id="auth-username"
+                      type="text"
+                      maxLength={14}
+                      autoComplete="username"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value.slice(0, 14))}
+                      placeholder={t.authUsernamePlaceholder}
+                      className="min-h-[44px] w-full rounded-lg border border-zinc-400/60 dark:border-zinc-700 bg-white/90 dark:bg-zinc-950 pl-9 pr-3 text-sm text-[#18181B] dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none"
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#52525B] dark:text-zinc-500">
+                    {t.authUsernameHint} ({username.length}/14)
+                  </p>
+                </div>
+              )}
+
+              <div>
+                <label
+                  htmlFor="auth-email"
+                  className="mb-1 block text-xs font-medium text-[#18181B] dark:text-zinc-300"
+                >
+                  {t.authEmailLabel}
+                </label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B] dark:text-zinc-500" />
+                  <input
+                    id="auth-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={t.authEmailPlaceholder}
+                    className="min-h-[44px] w-full rounded-lg border border-zinc-400/60 dark:border-zinc-700 bg-white/90 dark:bg-zinc-950 pl-9 pr-3 text-sm text-[#18181B] dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none"
+                  />
+                </div>
+                {authModalTab === 'signup' && (
+                  <p className="mt-1 text-[11px] text-[#52525B] dark:text-zinc-500">
+                    {t.authEmailNote}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-xs font-medium text-[#18181B] dark:text-zinc-300"
+                  >
+                    {t.authPasswordLabel}
+                  </label>
+                  {authModalTab === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setResetMode(true);
+                      }}
+                      className="text-[11px] font-medium text-amber-700 dark:text-amber-400 hover:underline"
+                    >
+                      {t.forgotPassword}
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B] dark:text-zinc-500" />
+                  <input
+                    id="auth-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={authModalTab === 'signup' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={t.authPasswordPlaceholder}
+                    className="min-h-[44px] w-full rounded-lg border border-zinc-400/60 dark:border-zinc-700 bg-white/90 dark:bg-zinc-950 pl-9 pr-10 text-sm text-[#18181B] dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-zinc-900 dark:focus:border-zinc-400 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? t.hidePassword : t.showPassword}
+                    className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-zinc-200"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {error && (
+                <div className="flex items-start gap-2 rounded-lg border border-rose-300 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy || googleBusy}
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#18181B] hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-sm font-semibold transition-colors disabled:opacity-60"
+              >
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>{authModalTab === 'signup' ? t.authSubmitSignup : t.authSubmitLogin}</span>
+              </button>
+            </form>
+          </>
+        )}
       </div>
     </div>
   );

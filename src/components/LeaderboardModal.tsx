@@ -1,6 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Award, Crown, Loader2, Medal, RefreshCw, Trophy, Wifi, WifiOff, X } from 'lucide-react';
-import type { GameDefinition, GameId, ScoreEntry } from '../types/arcade';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Award,
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  Loader2,
+  Medal,
+  RefreshCw,
+  Trophy,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import type { GameDefinition, GameId, LeaderboardPeriod, ScoreEntry } from '../types/arcade';
 import {
   formatRelativeTime,
   getGuestPersonalBest,
@@ -18,12 +30,14 @@ import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { getRankInfo } from '../utils/ranks';
 import { isSupabaseConfigured } from '../lib/supabase';
+import { formatNumber } from '../utils/format';
 
 export type LeaderboardTab = GameId | 'overall';
 
 interface LeaderboardModalProps {
   games: GameDefinition[];
   initialGameId: LeaderboardTab;
+  initialPeriod?: LeaderboardPeriod;
   onClose: () => void;
   onPlayGame?: (gameId: GameId) => void;
 }
@@ -31,6 +45,7 @@ interface LeaderboardModalProps {
 export function LeaderboardModal({
   games,
   initialGameId,
+  initialPeriod = 'all',
   onClose,
   onPlayGame,
 }: LeaderboardModalProps) {
@@ -39,7 +54,9 @@ export function LeaderboardModal({
   const isSignedIn = Boolean(user && username);
   const gameIds = useMemo(() => games.map((g) => g.id), [games]);
 
+  const tabStripRef = useRef<HTMLDivElement | null>(null);
   const [selectedTab, setSelectedTab] = useState<LeaderboardTab>(initialGameId);
+  const [period, setPeriod] = useState<LeaderboardPeriod>(initialPeriod);
   const [entries, setEntries] = useState<ScoreEntry[]>(() =>
     isSupabaseConfigured || initialGameId === 'overall' ? [] : getLeaderboard(initialGameId)
   );
@@ -60,42 +77,46 @@ export function LeaderboardModal({
   const selectedText = selectedGame ? t.games[selectedGame.id] : null;
 
   const loadBoard = useCallback(
-    async (tab: LeaderboardTab, cancelledRef?: { cancelled: boolean }) => {
+    async (
+      tab: LeaderboardTab,
+      activePeriod: LeaderboardPeriod,
+      cancelledRef?: { cancelled: boolean }
+    ) => {
       setLoading(true);
       if (tab === 'overall') {
-        const res = await fetchGlobalLeaderboard(gameIds, 20);
+        const res = await fetchGlobalLeaderboard(gameIds, 20, activePeriod, user?.id ?? null);
         if (cancelledRef?.cancelled) return;
         setGlobalEntries(res.entries);
         setGlobalAllEntries(res.allEntries);
         setSource(res.source);
         setLoading(false);
       } else {
-        const result = await fetchLeaderboard(tab, 15);
+        const result = await fetchLeaderboard(tab, 15, activePeriod);
         if (cancelledRef?.cancelled) return;
         setEntries(result.entries);
         setSource(result.source);
         setLoading(false);
       }
     },
-    [gameIds]
+    [gameIds, user?.id]
   );
 
   useEffect(() => {
     const ref = { cancelled: false };
     if (!isSupabaseConfigured) {
       if (selectedTab === 'overall') {
-        const localAll = getLocalGlobalLeaderboard(gameIds);
+        const localAll = getLocalGlobalLeaderboard(gameIds, period);
         setGlobalEntries(localAll.slice(0, 10));
         setGlobalAllEntries(localAll);
       } else {
         setEntries(getLeaderboard(selectedTab));
       }
     }
-    void loadBoard(selectedTab, ref);
+    void loadBoard(selectedTab, period, ref);
     return () => {
       ref.cancelled = true;
     };
-  }, [selectedTab, refreshTick, loadBoard, gameIds]);
+  }, [selectedTab, period, refreshTick, loadBoard, gameIds]);
 
   const isEntryCurrentUser = useCallback(
     (entry: { userId?: string | null; nickname: string; isSeeded?: boolean }): boolean => {
@@ -107,7 +128,6 @@ export function LeaderboardModal({
     [user, username]
   );
 
-  // Per-game player stats
   const onlinePlayerBest = useMemo(() => {
     if (!isSignedIn || isOverall) return 0;
     let best = 0;
@@ -135,7 +155,6 @@ export function LeaderboardModal({
     return entries.findIndex((e) => isEntryCurrentUser(e));
   }, [entries, isEntryCurrentUser, isSignedIn, isOverall]);
 
-  // Global overall player rank across full ranked list (even if outside Top 20)
   const overallPlayerIndex = useMemo(() => {
     if (!isSignedIn) return -1;
     return globalAllEntries.findIndex((e) => isEntryCurrentUser(e));
@@ -143,10 +162,19 @@ export function LeaderboardModal({
 
   const overallPlayerEntry =
     overallPlayerIndex >= 0 ? globalAllEntries[overallPlayerIndex] : null;
+  const overallPlayerRankNumber =
+    overallPlayerEntry?.rank ?? (overallPlayerIndex >= 0 ? overallPlayerIndex + 1 : -1);
   const isPlayerOutsideVisibleOverall =
-    isOverall && isSignedIn && overallPlayerIndex >= globalEntries.length && overallPlayerEntry !== null;
+    isOverall &&
+    isSignedIn &&
+    overallPlayerEntry !== null &&
+    !globalEntries.some((e) => isEntryCurrentUser(e));
 
   const isOnline = source === 'online';
+
+  const scrollTabs = (dir: -1 | 1) => {
+    tabStripRef.current?.scrollBy({ left: dir * 180, behavior: 'smooth' });
+  };
 
   const getRankBadgeStyle = (rank: number) =>
     rank === 1
@@ -165,11 +193,11 @@ export function LeaderboardModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="relative flex max-h-[88dvh] w-full max-w-2xl lg:max-w-[840px] flex-col rounded-2xl bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden animate-modal-in"
+        className="relative flex max-h-[88dvh] w-full max-w-2xl lg:max-w-[860px] flex-col rounded-2xl bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden animate-modal-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 px-4 sm:px-5 py-4">
+        <div className="flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 px-4 sm:px-5 py-3.5">
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-amber-600 dark:text-amber-400">
               {isOverall ? <Crown className="w-5 h-5" /> : <Trophy className="w-5 h-5" />}
@@ -203,7 +231,7 @@ export function LeaderboardModal({
               type="button"
               onClick={() => setRefreshTick((tick) => tick + 1)}
               disabled={loading}
-              className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 px-2.5 sm:px-3 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors disabled:opacity-50"
+              className="flex min-h-[42px] min-w-[42px] items-center justify-center gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 px-2.5 sm:px-3 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors disabled:opacity-50"
               title={t.refresh}
               aria-label={t.refresh}
             >
@@ -213,7 +241,7 @@ export function LeaderboardModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
               aria-label={t.close}
             >
               <X className="w-5 h-5" />
@@ -221,40 +249,90 @@ export function LeaderboardModal({
           </div>
         </div>
 
-        {/* Tabs: Overall first, then individual games */}
-        <div className="flex gap-1 overflow-x-auto no-scrollbar border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0c0c0e] px-3 sm:px-4 py-2">
-          <button
-            type="button"
-            onClick={() => setSelectedTab('overall')}
-            className={`shrink-0 min-h-[38px] inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors border ${
-              isOverall
-                ? 'bg-amber-50 border-amber-300 text-amber-800 dark:bg-amber-500/15 dark:border-amber-400/40 dark:text-amber-300 shadow-xs'
-                : 'text-amber-700 dark:text-amber-400/85 border-transparent hover:bg-amber-50/60 dark:hover:bg-amber-500/10'
-            }`}
-          >
-            <Crown className="h-3.5 w-3.5" />
-            <span>{t.overallTab}</span>
-          </button>
-
-          <div className="mx-1 w-px self-stretch bg-zinc-200 dark:bg-zinc-800 shrink-0" />
-
-          {games.map((game) => {
-            const active = game.id === selectedTab;
-            return (
+        {/* Time Window Filter (All Time | Weekly | Today) */}
+        <div className="flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#0d0d10] px-4 py-2">
+          <div className="inline-flex rounded-lg bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 p-0.5">
+            {(
+              [
+                { id: 'all', label: t.periodAll },
+                { id: 'weekly', label: t.periodWeekly },
+                { id: 'daily', label: t.periodDaily },
+              ] as const
+            ).map((opt) => (
               <button
-                key={game.id}
+                key={opt.id}
                 type="button"
-                onClick={() => setSelectedTab(game.id)}
-                className={`shrink-0 min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-medium transition-colors border ${
-                  active
-                    ? 'bg-white dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-50 shadow-xs'
-                    : 'text-zinc-500 dark:text-zinc-400 border-transparent hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                onClick={() => setPeriod(opt.id)}
+                className={`min-h-[32px] rounded-md px-3 text-[11px] font-semibold transition-colors ${
+                  period === opt.id
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
-                {t.games[game.id].title}
+                {opt.label}
               </button>
-            );
-          })}
+            ))}
+          </div>
+          <div className="hidden sm:flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => scrollTabs(-1)}
+              aria-label="Scroll tabs left"
+              className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollTabs(1)}
+              aria-label="Scroll tabs right"
+              className="flex h-7 w-7 items-center justify-center rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Tabs with edge gradient cues */}
+        <div className="relative border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0c0c0e]">
+          <div
+            ref={tabStripRef}
+            className="flex gap-1 overflow-x-auto no-scrollbar px-3 sm:px-4 py-2 pr-8"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedTab('overall')}
+              className={`shrink-0 min-h-[38px] inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors border ${
+                isOverall
+                  ? 'bg-amber-50 border-amber-300 text-amber-800 dark:bg-amber-500/15 dark:border-amber-400/40 dark:text-amber-300 shadow-xs'
+                  : 'text-amber-700 dark:text-amber-400/85 border-transparent hover:bg-amber-50/60 dark:hover:bg-amber-500/10'
+              }`}
+            >
+              <Crown className="h-3.5 w-3.5" />
+              <span>{t.overallTab}</span>
+            </button>
+
+            <div className="mx-1 w-px self-stretch bg-zinc-200 dark:bg-zinc-800 shrink-0" />
+
+            {games.map((game) => {
+              const active = game.id === selectedTab;
+              return (
+                <button
+                  key={game.id}
+                  type="button"
+                  onClick={() => setSelectedTab(game.id)}
+                  className={`shrink-0 min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-medium transition-colors border ${
+                    active
+                      ? 'bg-white dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                      : 'text-zinc-500 dark:text-zinc-400 border-transparent hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900'
+                  }`}
+                >
+                  {t.games[game.id].title}
+                </button>
+              );
+            })}
+          </div>
+          <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-10 bg-gradient-to-l from-zinc-50 dark:from-[#0c0c0e] to-transparent" />
         </div>
 
         {/* Player summary strip */}
@@ -264,18 +342,20 @@ export function LeaderboardModal({
             <span>
               {isOverall ? t.totalPoints : t.yourBest}:{' '}
               <strong className="font-mono-num text-zinc-900 dark:text-zinc-50">
-                {(isOverall && overallPlayerEntry
-                  ? Math.max(personalBest, overallPlayerEntry.totalScore)
-                  : personalBest
-                ).toLocaleString()}
+                {formatNumber(
+                  isOverall && overallPlayerEntry
+                    ? Math.max(personalBest, overallPlayerEntry.totalScore)
+                    : personalBest,
+                  lang
+                )}
               </strong>
             </span>
           </div>
           <div className="text-zinc-500 dark:text-zinc-400">
             {isOverall ? (
-              overallPlayerIndex >= 0 ? (
+              overallPlayerRankNumber > 0 ? (
                 <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                  {t.yourOverallRank(overallPlayerIndex + 1)}
+                  {t.yourOverallRank(overallPlayerRankNumber)}
                 </span>
               ) : (
                 <span>{isOnline ? t.tryOverallTop20 : t.notInTop10}</span>
@@ -315,7 +395,7 @@ export function LeaderboardModal({
                   </div>
                 )}
                 {globalEntries.map((entry, idx) => {
-                  const rank = idx + 1;
+                  const rank = entry.rank ?? idx + 1;
                   const isPlayer = isEntryCurrentUser(entry);
                   const isRank1 = rank === 1;
                   const entryRank = getRankInfo(entry.totalScore, lang);
@@ -382,57 +462,59 @@ export function LeaderboardModal({
                             : 'text-zinc-900 dark:text-zinc-50'
                         }`}
                       >
-                        {entry.totalScore.toLocaleString()}
+                        {formatNumber(entry.totalScore, lang)}
                       </div>
                     </div>
                   );
                 })}
 
-                {isPlayerOutsideVisibleOverall && overallPlayerEntry && (() => {
-                  const playerRankBadge = getRankInfo(overallPlayerEntry.totalScore, lang);
-                  return (
-                  <div className="pt-2">
-                    <div className="mb-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                      {t.outsideTopNotice}
-                    </div>
-                    <div className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 border bg-emerald-50/70 border-emerald-300 dark:bg-emerald-500/10 dark:border-emerald-500/40">
-                      <div className="flex h-7 min-w-[28px] px-1 shrink-0 items-center justify-center rounded-lg border font-mono-num text-xs font-bold bg-zinc-50 border-zinc-200 text-zinc-700 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-200">
-                        #{overallPlayerIndex + 1}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-semibold text-emerald-700 dark:text-emerald-300">
-                            {overallPlayerEntry.nickname}
-                          </span>
-                          <span className="rounded bg-emerald-100 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                            {t.youBadge}
-                          </span>
+                {isPlayerOutsideVisibleOverall &&
+                  overallPlayerEntry &&
+                  (() => {
+                    const playerRankBadge = getRankInfo(overallPlayerEntry.totalScore, lang);
+                    return (
+                      <div className="pt-2">
+                        <div className="mb-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                          {t.outsideTopNotice}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${playerRankBadge.tier.pillClass}`}
-                          >
-                            <span
-                              className="h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: playerRankBadge.tier.dotColor }}
-                            />
-                            {playerRankBadge.rankTitle}
-                          </span>
-                          <span className="inline-flex items-center rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
-                            {t.gamesPlayedLabel(
-                              overallPlayerEntry.gamesPlayed,
-                              overallPlayerEntry.totalGames
-                            )}
-                          </span>
+                        <div className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 border bg-emerald-50/70 border-emerald-300 dark:bg-emerald-500/10 dark:border-emerald-500/40">
+                          <div className="flex h-7 min-w-[28px] px-1 shrink-0 items-center justify-center rounded-lg border font-mono-num text-xs font-bold bg-zinc-50 border-zinc-200 text-zinc-700 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-200">
+                            #{overallPlayerRankNumber}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                                {overallPlayerEntry.nickname}
+                              </span>
+                              <span className="rounded bg-emerald-100 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                                {t.youBadge}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${playerRankBadge.tier.pillClass}`}
+                              >
+                                <span
+                                  className="h-1.5 w-1.5 rounded-full"
+                                  style={{ backgroundColor: playerRankBadge.tier.dotColor }}
+                                />
+                                {playerRankBadge.rankTitle}
+                              </span>
+                              <span className="inline-flex items-center rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
+                                {t.gamesPlayedLabel(
+                                  overallPlayerEntry.gamesPlayed,
+                                  overallPlayerEntry.totalGames
+                                )}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="font-mono-num text-base font-bold text-zinc-900 dark:text-zinc-50">
+                            {formatNumber(overallPlayerEntry.totalScore, lang)}
+                          </div>
                         </div>
                       </div>
-                      <div className="font-mono-num text-base font-bold text-zinc-900 dark:text-zinc-50">
-                        {overallPlayerEntry.totalScore.toLocaleString()}
-                      </div>
-                    </div>
-                  </div>
-                  );
-                })()}
+                    );
+                  })()}
               </>
             )
           ) : loading && entries.length === 0 ? (
@@ -502,7 +584,7 @@ export function LeaderboardModal({
                     </div>
 
                     <div className="font-mono-num text-base font-bold text-zinc-900 dark:text-zinc-50">
-                      {entry.score.toLocaleString()}
+                      {formatNumber(entry.score, lang)}
                     </div>
                   </div>
                 );

@@ -237,5 +237,84 @@ export function GameCardPreview({ gameId, accent }: Props) {
           </svg>
         </div>
       );
+
+    case 'signal-snap':
+      return (
+        <div className={frameClass} style={frameStyle}>
+          <div className="flex items-center gap-2 rounded-xl border border-zinc-400/50 dark:border-zinc-700 bg-zinc-200/80 dark:bg-zinc-900 px-3.5 py-2.5">
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <span
+                key={idx}
+                className="h-4 w-4 rounded-full"
+                style={{
+                  backgroundColor: idx < 3 ? '#ef4444' : idx === 3 ? '#10b981' : isDark ? '#27272a' : '#a1a1aa',
+                  boxShadow:
+                    idx === 3
+                      ? '0 0 12px #10b981'
+                      : idx < 3 && isDark
+                        ? '0 0 8px rgba(239,68,68,0.7)'
+                        : 'none',
+                }}
+              />
+            ))}
+          </div>
+          <span className="absolute bottom-2 font-mono-num text-[10px] font-bold tracking-wider text-emerald-600 dark:text-emerald-400">
+            184 ms
+          </span>
+        </div>
+      );
+
+    case 'color-clash':
+      return (
+        <div className={frameClass} style={frameStyle}>
+          <div className="relative flex h-20 w-20 items-center justify-center rounded-full border-4 border-emerald-500/80 bg-white dark:bg-zinc-950 shadow-sm">
+            <span className="font-display text-xs font-extrabold tracking-tight text-emerald-500">
+              GREEN
+            </span>
+            <span className="absolute -right-2 -top-1 rounded-full bg-pink-500 px-1.5 py-0.5 font-mono-num text-[9px] font-bold text-white">
+              =
+            </span>
+          </div>
+        </div>
+      );
+
+    case 'twin-lane':
+      return (
+        <div className={frameClass} style={frameStyle}>
+          <div className="relative flex h-full w-24 border-x-2 border-teal-500/50 bg-white/50 dark:bg-zinc-950/70">
+            <div className="absolute inset-y-0 left-1/2 w-px border-l border-dashed border-zinc-400/60 dark:border-zinc-600" />
+            <div className="absolute left-2 top-3 h-3 w-8 rounded bg-rose-500" />
+            <div className="absolute right-2 top-11 h-3 w-8 rounded bg-rose-500" />
+            <div className="absolute left-4 top-12 h-2.5 w-2.5 rounded-full bg-amber-400" />
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 animate-preview-slide">
+              <div className="h-4 w-4 rounded-full bg-teal-400 shadow-[0_0_10px_#14b8a6]" />
+            </div>
+          </div>
+        </div>
+      );
+
+    case 'echo-grid':
+      return (
+        <div className={frameClass} style={frameStyle}>
+          <div className="grid grid-cols-3 gap-1.5">
+            {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((cell) => {
+              const isLit = cell === 4 || cell === 2;
+              const isScan = cell === 4;
+              return (
+                <div
+                  key={cell}
+                  className={`flex h-6 w-6 items-center justify-center rounded-md border ${
+                    isLit
+                      ? 'border-indigo-400 bg-indigo-500/35'
+                      : 'border-zinc-400/40 dark:border-zinc-700 bg-zinc-200/70 dark:bg-zinc-900'
+                  }`}
+                >
+                  {isScan && <span className="h-2.5 w-2.5 rounded-full border-2 border-white" />}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
   }
 }

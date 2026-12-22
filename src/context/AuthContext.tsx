@@ -11,7 +11,7 @@ import {
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { GAMES } from '../games/gamesRegistry';
-import type { GameId } from '../types/arcade';
+import type { GameId, RunTelemetry } from '../types/arcade';
 import {
   fetchUserBestScores,
   submitScoreOnline,
@@ -61,13 +61,15 @@ interface AuthContextValue {
     password: string
   ) => Promise<AuthActionResult>;
   signInWithEmail: (email: string, password: string) => Promise<AuthActionResult>;
+  sendPasswordReset: (email: string) => Promise<AuthActionResult>;
   claimOrRenameUsername: (newUsername: string) => Promise<AuthActionResult>;
   signOut: () => Promise<void>;
   refreshUserScores: () => Promise<void>;
   recordSignedInRun: (
     gameId: GameId,
     score: number,
-    maxCombo: number
+    maxCombo: number,
+    telemetry?: RunTelemetry
   ) => Promise<SubmitScoreOnlineResult>;
 }
 
@@ -402,6 +404,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [hydrateUser]
   );
 
+  const sendPasswordReset = useCallback(async (rawEmail: string): Promise<AuthActionResult> => {
+    if (!supabase) return { ok: false, errorCode: 'supabase_missing' };
+    const email = rawEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return { ok: false, errorCode: 'email_invalid' };
+    }
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin,
+      });
+      if (error) {
+        return { ok: false, errorCode: mapAuthError(error.message), errorMessage: error.message };
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        errorCode: 'unknown',
+        errorMessage: err instanceof Error ? err.message : undefined,
+      };
+    }
+  }, []);
+
   const claimOrRenameUsername = useCallback(
     async (rawUsername: string): Promise<AuthActionResult> => {
       if (!supabase || !user) return { ok: false, errorCode: 'supabase_missing' };
@@ -464,7 +489,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const recordSignedInRun = useCallback(
-    async (gameId: GameId, score: number, maxCombo: number): Promise<SubmitScoreOnlineResult> => {
+    async (
+      gameId: GameId,
+      score: number,
+      maxCombo: number,
+      telemetry?: RunTelemetry
+    ): Promise<SubmitScoreOnlineResult> => {
       if (!user || !username) {
         return {
           synced: false,
@@ -475,7 +505,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       const cleanScore = Math.max(0, Math.floor(score));
-      const res = await submitScoreOnline(gameId, user.id, username, cleanScore, maxCombo);
+      const res = await submitScoreOnline(
+        gameId,
+        user.id,
+        username,
+        cleanScore,
+        maxCombo,
+        telemetry
+      );
 
       // Only update cached bests when the online submission actually succeeded
       if (res.synced && cleanScore > 0) {
@@ -510,6 +547,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithGoogle,
       signUpWithEmail,
       signInWithEmail,
+      sendPasswordReset,
       claimOrRenameUsername,
       signOut,
       refreshUserScores,
@@ -532,6 +570,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signInWithGoogle,
       signUpWithEmail,
       signInWithEmail,
+      sendPasswordReset,
       claimOrRenameUsername,
       signOut,
       refreshUserScores,

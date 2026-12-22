@@ -5,6 +5,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { GAMES } from '../games/gamesRegistry';
 import { getRatingFromScores } from '../utils/storage';
 import { getRankInfo } from '../utils/ranks';
+import { formatNumber } from '../utils/format';
 
 export function AccountModal() {
   const { t, lang } = useLanguage();
@@ -102,7 +103,7 @@ export function AccountModal() {
                 {t.totalPoints}
               </div>
               <div className="font-mono-num text-2xl font-bold text-[#18181B] dark:text-zinc-50">
-                {rating.total.toLocaleString()}
+                {formatNumber(rating.total, lang)}
               </div>
             </div>
             <div className="flex flex-col items-end gap-1">
@@ -124,7 +125,7 @@ export function AccountModal() {
               <span>Lv. {rankInfo.tier.level}/10</span>
               <span className="font-mono-num">
                 {rankInfo.nextRankTitle && rankInfo.nextThreshold
-                  ? `${rankInfo.nextRankTitle} · ${rankInfo.nextThreshold.toLocaleString()}`
+                  ? `${rankInfo.nextRankTitle} · ${formatNumber(rankInfo.nextThreshold, lang)}`
                   : 'MAX'}
               </span>
             </div>

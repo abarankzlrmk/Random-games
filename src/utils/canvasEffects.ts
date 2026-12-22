@@ -1,6 +1,7 @@
 import { getEscalatedAccent } from './difficulty';
 import { getCurrentLang, TRANSLATIONS } from '../i18n/translations';
 import { isDarkTheme } from '../context/ThemeContext';
+import { getUserPreferences, isReducedMotionPreferred } from './haptics';
 
 export type ParticleKind = 'shard' | 'spark' | 'confetti' | 'ring' | 'dust';
 
@@ -244,6 +245,7 @@ export class ScreenShake {
   private intensity = 0;
 
   public trigger(amount: number): void {
+    if (isReducedMotionPreferred()) return;
     this.intensity = Math.max(this.intensity, amount);
   }
 
@@ -291,7 +293,17 @@ export function drawFeverBackground(
   phaseFlash = 0
 ): void {
   const dark = isDarkTheme();
-  const liveAccent = getEscalatedAccent(accentHex, tier, combo);
+  const reduced = isReducedMotionPreferred();
+  const cosmetic = getUserPreferences().cosmeticTheme;
+  const themeAccent =
+    cosmetic === 'cyber'
+      ? '#06b6d4'
+      : cosmetic === 'gold'
+        ? '#f59e0b'
+        : cosmetic === 'crimson'
+          ? '#f43f5e'
+          : accentHex;
+  const liveAccent = getEscalatedAccent(themeAccent, tier, combo);
 
   // Base radial studio/charcoal depth gradient
   const bgGrad = ctx.createRadialGradient(
@@ -316,7 +328,7 @@ export function drawFeverBackground(
 
   // Subtle scrolling geometric grid — accelerates with difficulty tier & combo
   ctx.save();
-  const gridSpeed = 12 + tier * 18 + Math.min(combo, 10) * 3.5;
+  const gridSpeed = reduced ? 0 : 12 + tier * 18 + Math.min(combo, 10) * 3.5;
   const step = 48;
   const scrollX = (time * gridSpeed * 0.6) % step;
   const scrollY = (time * gridSpeed) % step;
@@ -399,7 +411,7 @@ export function drawFeverBackground(
   }
 
   // Brief celebratory flash wash on phase level-up
-  if (phaseFlash > 0.01) {
+  if (!reduced && phaseFlash > 0.01) {
     ctx.fillStyle = hexToRgba(liveAccent, phaseFlash * (dark ? 0.16 : 0.1));
     ctx.fillRect(0, 0, w, h);
   }

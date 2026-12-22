@@ -1,3 +1,5 @@
+import { getUserPreferences, triggerHaptic } from './haptics';
+
 // Procedural Web Audio API synthesizer — zero external files required.
 
 const PENTATONIC_HZ = [
@@ -61,25 +63,41 @@ class ArcadeAudio {
     return buffer;
   }
 
+  private getWave(defaultType: OscillatorType): OscillatorType {
+    const pack = getUserPreferences().soundPack;
+    if (pack === 'arcade') return defaultType === 'sine' ? 'square' : 'sawtooth';
+    if (pack === 'minimal') return 'sine';
+    return defaultType;
+  }
+
+  private getVolumeScale(): number {
+    const pack = getUserPreferences().soundPack;
+    if (pack === 'minimal') return 0.72;
+    if (pack === 'arcade') return 0.85;
+    return 1;
+  }
+
   public playShot(tier = 0): void {
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
     const pitchBoost = 1 + Math.min(4, tier) * 0.08;
+    const vol = this.getVolumeScale();
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'triangle';
+    osc.type = this.getWave('triangle');
     osc.frequency.setValueAtTime(680 * pitchBoost, now);
     osc.frequency.exponentialRampToValueAtTime(140 * pitchBoost, now + 0.085);
 
-    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.setValueAtTime(0.16 * vol, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
 
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.095);
+    triggerHaptic('tap');
   }
 
   public playGlassShatter(combo: number, tier = 0): void {
@@ -134,11 +152,11 @@ class ArcadeAudio {
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = combo >= 5 || tier >= 3 ? 'triangle' : 'sine';
+    osc.type = this.getWave(combo >= 5 || tier >= 3 ? 'triangle' : 'sine');
     osc.frequency.setValueAtTime(freq, now);
     osc.frequency.exponentialRampToValueAtTime(freq * 1.015, now + 0.12);
 
-    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.setValueAtTime(0.14 * this.getVolumeScale(), now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
 
     osc.connect(gain);
@@ -162,6 +180,7 @@ class ArcadeAudio {
   }
 
   public playCritical(): void {
+    triggerHaptic('perfect');
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -292,6 +311,7 @@ class ArcadeAudio {
   }
 
   public playFail(): void {
+    triggerHaptic('fail');
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -317,6 +337,7 @@ class ArcadeAudio {
   }
 
   public playPhaseUp(tier: number): void {
+    triggerHaptic('phase');
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;

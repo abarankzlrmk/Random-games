@@ -167,6 +167,48 @@ export interface Translations {
   nudgeSubtitle: string;
   nudgeCta: string;
   nudgeLater: string;
+  // Phase 1-4 Additions
+  forgotPassword: string;
+  resetEmailSent: string;
+  sendResetLink: string;
+  backToLogin: string;
+  showPassword: string;
+  hidePassword: string;
+  pause: string;
+  pausedTitle: string;
+  resume: string;
+  restart: string;
+  practiceMode: string;
+  practiceBadge: string;
+  rankedMode: string;
+  periodAll: string;
+  periodWeekly: string;
+  periodDaily: string;
+  dailyChallengeTitle: string;
+  dailyChallengeSub: string;
+  dailyChallengePlay: string;
+  dailyCompleted: string;
+  resetsIn: string;
+  streakDays: (n: number) => string;
+  questsTitle: string;
+  achievementsTitle: string;
+  profileTitle: string;
+  shareScoreBtn: string;
+  challengeFriendBtn: string;
+  challengeBanner: (name: string, target: string) => string;
+  challengeBeaten: (name: string) => string;
+  downloadCard: string;
+  copyChallengeLink: string;
+  copiedLink: string;
+  gauntletTitle: string;
+  gauntletSub: string;
+  gauntletPlay: string;
+  partyTitle: string;
+  partySub: string;
+  partyPlay: string;
+  newBadge: string;
+  allGamesFilter: string;
+  categoryLabels: Record<'speed' | 'precision' | 'rhythm' | 'composure', string>;
 }
 
 export const TRANSLATIONS: Record<Lang, Translations> = {
@@ -301,6 +343,34 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
         badge: '3 KALKAN',
         controlsHint: 'Tıkla / Space: Durdur',
       },
+      'signal-snap': {
+        title: 'F1 Işık',
+        subtitle: 'Milisaniye Çıkış',
+        tagline: '5 kırmızı ışık yeşile döndüğü an bas! Sahte sarı ışığa sakın kanma.',
+        badge: 'MS TESTİ',
+        controlsHint: 'Tıkla / Space: Çıkış',
+      },
+      'color-clash': {
+        title: 'Renk Tuzağı',
+        subtitle: 'Stroop Zihin Refleksi',
+        tagline: 'Kelime ile yazı rengi eşleşince bas; uyumsuz tuzaklarda sabret!',
+        badge: 'ZİHİN',
+        controlsHint: 'Tıkla / Space: Eşleşince Bas',
+      },
+      'twin-lane': {
+        title: 'İkiz Şerit',
+        subtitle: 'Anlık Şerit Değişimi',
+        tagline: 'Tek tıkla şerit değiştir, lazer bariyerlerden kaç ve altın küreleri topla.',
+        badge: 'HIZLI',
+        controlsHint: 'Tıkla / Space: Şerit Değiştir',
+      },
+      'echo-grid': {
+        title: 'Nabız Izgarası',
+        subtitle: '3×3 Matris Kilidi',
+        tagline: 'Tarayıcı imleç yanan hücredeyken kilitle, süre dolmadan kombo yap!',
+        badge: 'MATRİS',
+        controlsHint: 'Tıkla / Space: Kilitle',
+      },
     },
     phaseLabels: ['', 'HIZLANIYOR!', 'TEMPO ARTTI!', 'ATEŞ HATTINDA!', 'DELİ MODU!'],
     phaseBadge: (n) => `FAZ ${n}`,
@@ -350,6 +420,52 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     nudgeSubtitle: 'Şimdiye kadarki yerel rekorların otomatik olarak hesabına aktarılır.',
     nudgeCta: 'Giriş Yap / Kayıt Ol',
     nudgeLater: 'Daha sonra',
+    forgotPassword: 'Şifremi unuttum',
+    resetEmailSent: 'Şifre sıfırlama bağlantısı e-posta adresine gönderildi.',
+    sendResetLink: 'Sıfırlama Bağlantısı Gönder',
+    backToLogin: 'Girişe dön',
+    showPassword: 'Şifreyi göster',
+    hidePassword: 'Şifreyi gizle',
+    pause: 'Duraklat',
+    pausedTitle: 'Oyun Duraklatıldı',
+    resume: 'Devam Et',
+    restart: 'Yeniden Başlat',
+    practiceMode: 'Pratik Modu',
+    practiceBadge: 'PRATİK (SKORSUZ)',
+    rankedMode: 'Sıralamalı',
+    periodAll: 'Tüm Zamanlar',
+    periodWeekly: 'Bu Hafta',
+    periodDaily: 'Bugün',
+    dailyChallengeTitle: 'Günlük Mücadele',
+    dailyChallengeSub: 'Herkes aynı parkurda yarışır',
+    dailyChallengePlay: 'Günlük Parkuru Oyna',
+    dailyCompleted: 'Bugün Tamamlandı',
+    resetsIn: 'Sıfırlanma:',
+    streakDays: (n) => `${n} Gün Seri`,
+    questsTitle: 'Görevler & Rozetler',
+    achievementsTitle: 'Başarımlar',
+    profileTitle: 'Profil & Ayarlar',
+    shareScoreBtn: 'Skor Kartı',
+    challengeFriendBtn: 'Meydan Oku',
+    challengeBanner: (name, target) => `${name} meydan okuyor — Hedef: ${target}`,
+    challengeBeaten: (name) => `${name} adlı oyuncunun rekorunu kırdın!`,
+    downloadCard: 'PNG İndir',
+    copyChallengeLink: 'Meydan Okuma Linkini Kopyala',
+    copiedLink: 'Link kopyalandı!',
+    gauntletTitle: 'Refleks Maratonu',
+    gauntletSub: '4 farklı oyun, her biri 18 sn • Tek toplam skor',
+    gauntletPlay: 'Maratonu Başlat',
+    partyTitle: '1v1 / Parti Odası',
+    partySub: 'Oda koduyla arkadaşlarınla canlı yarış',
+    partyPlay: 'Oda Kur / Katıl',
+    newBadge: 'YENİ',
+    allGamesFilter: 'Tümü',
+    categoryLabels: {
+      speed: 'Hız',
+      precision: 'Hassasiyet',
+      rhythm: 'Ritim',
+      composure: 'Soğukkanlılık',
+    },
   },
   en: {
     brandSubtitle: '6 viral reflex games',
@@ -482,6 +598,34 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
         badge: '3 SHIELDS',
         controlsHint: 'Tap / Space: Stop',
       },
+      'signal-snap': {
+        title: 'Signal Snap',
+        subtitle: 'Millisecond Start',
+        tagline: 'Tap the instant 5 red lights turn green! Don’t fall for amber feints.',
+        badge: 'MS TEST',
+        controlsHint: 'Tap / Space: Launch',
+      },
+      'color-clash': {
+        title: 'Color Clash',
+        subtitle: 'Stroop Reflex',
+        tagline: 'Tap only when the word matches its ink color; hold back on traps!',
+        badge: 'MIND',
+        controlsHint: 'Tap / Space: Match Only',
+      },
+      'twin-lane': {
+        title: 'Twin Lane',
+        subtitle: 'Instant Lane Snap',
+        tagline: 'Tap to switch neon lanes, dodge laser barriers and collect gold orbs.',
+        badge: 'FAST',
+        controlsHint: 'Tap / Space: Switch Lane',
+      },
+      'echo-grid': {
+        title: 'Pulse Grid',
+        subtitle: '3×3 Matrix Lock',
+        tagline: 'Lock the cell right when the reticle sweeps over a lit square!',
+        badge: 'MATRIX',
+        controlsHint: 'Tap / Space: Lock Cell',
+      },
     },
     phaseLabels: ['', 'SPEEDING UP!', 'TEMPO RISING!', 'ON FIRE!', 'INSANE MODE!'],
     phaseBadge: (n) => `PHASE ${n}`,
@@ -531,6 +675,52 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     nudgeSubtitle: 'Your local personal bests will be synced automatically.',
     nudgeCta: 'Sign In / Sign Up',
     nudgeLater: 'Maybe later',
+    forgotPassword: 'Forgot password?',
+    resetEmailSent: 'Password reset link has been sent to your email.',
+    sendResetLink: 'Send Reset Link',
+    backToLogin: 'Back to Sign In',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    pause: 'Pause',
+    pausedTitle: 'Game Paused',
+    resume: 'Resume',
+    restart: 'Restart',
+    practiceMode: 'Practice Mode',
+    practiceBadge: 'PRACTICE (UNRANKED)',
+    rankedMode: 'Ranked',
+    periodAll: 'All Time',
+    periodWeekly: 'This Week',
+    periodDaily: 'Today',
+    dailyChallengeTitle: 'Daily Challenge',
+    dailyChallengeSub: 'Everyone plays the exact same seed',
+    dailyChallengePlay: 'Play Daily Run',
+    dailyCompleted: 'Completed Today',
+    resetsIn: 'Resets in:',
+    streakDays: (n) => `${n}d Streak`,
+    questsTitle: 'Quests & Badges',
+    achievementsTitle: 'Achievements',
+    profileTitle: 'Profile & Settings',
+    shareScoreBtn: 'Score Card',
+    challengeFriendBtn: 'Challenge',
+    challengeBanner: (name, target) => `${name} challenged you — Beat ${target}`,
+    challengeBeaten: (name) => `You beat ${name}'s challenge!`,
+    downloadCard: 'Download PNG',
+    copyChallengeLink: 'Copy Challenge Link',
+    copiedLink: 'Link copied!',
+    gauntletTitle: 'Reflex Gauntlet',
+    gauntletSub: '4 games × 18s rapid-fire • One combined score',
+    gauntletPlay: 'Start Gauntlet',
+    partyTitle: '1v1 / Party Room',
+    partySub: 'Race friends live with a 4-letter room code',
+    partyPlay: 'Create / Join Room',
+    newBadge: 'NEW',
+    allGamesFilter: 'All',
+    categoryLabels: {
+      speed: 'Speed',
+      precision: 'Precision',
+      rhythm: 'Rhythm',
+      composure: 'Composure',
+    },
   },
 };
 

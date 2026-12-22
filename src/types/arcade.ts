@@ -4,7 +4,17 @@ export type GameId =
   | 'perfect-stack'
   | 'pulse-lock'
   | 'blade-orbit'
-  | 'overcharge-gauge';
+  | 'overcharge-gauge'
+  | 'signal-snap'
+  | 'color-clash'
+  | 'twin-lane'
+  | 'echo-grid';
+
+export type GameMode = 'normal' | 'daily' | 'practice';
+
+export type SkillCategory = 'speed' | 'precision' | 'rhythm' | 'composure';
+
+export type LeaderboardPeriod = 'all' | 'weekly' | 'daily';
 
 export interface ScoreEntry {
   id: string;
@@ -39,6 +49,7 @@ export interface MiniGameInstance {
   restart: () => void;
   resize: (width: number, height: number) => void;
   destroy: () => void;
+  setPaused?: (paused: boolean) => void;
 }
 
 export type MiniGameFactory = (
@@ -62,7 +73,9 @@ export interface GameDefinition {
   accentSecondary: string;
   controlsHint: string;
   badge: string;
-  factory: MiniGameFactory;
+  category: SkillCategory;
+  isNew?: boolean;
+  loadFactory: () => Promise<MiniGameFactory>;
   seededScores: SeedScoreSpec[];
 }
 
@@ -73,4 +86,11 @@ export interface RecordScoreResult {
   previousPB: number;
   topScore: number;
   entries: ScoreEntry[];
+}
+
+export interface RunTelemetry {
+  durationMs: number;
+  actionsCount: number;
+  mode: GameMode;
+  dailyDate?: string;
 }

@@ -555,10 +555,14 @@ export function createOverchargeGaugeGame(
     ctx.restore();
   }
 
+  let paused = false;
+
   function loop(now: number): void {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
-    update(dt);
+    if (!paused) {
+      update(dt);
+    }
     render();
     rafId = requestAnimationFrame(loop);
   }
@@ -567,8 +571,14 @@ export function createOverchargeGaugeGame(
   rafId = requestAnimationFrame(loop);
 
   return {
-    triggerAction,
+    triggerAction: () => {
+      if (!paused) triggerAction();
+    },
     restart: reset,
+    setPaused: (p: boolean) => {
+      paused = p;
+      lastTime = performance.now();
+    },
     resize(w: number, h: number) {
       width = w;
       height = h;

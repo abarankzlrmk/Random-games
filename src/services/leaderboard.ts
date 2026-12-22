@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase';
-import type { GameId, ScoreEntry } from '../types/arcade';
+import type { GameId, LeaderboardPeriod, RunTelemetry, ScoreEntry } from '../types/arcade';
 import {
   clearGuestScores,
   getAllEntries,
@@ -31,12 +31,19 @@ const VALID_GAME_IDS = new Set<GameId>([
   'pulse-lock',
   'blade-orbit',
   'overcharge-gauge',
+  'signal-snap',
+  'color-clash',
+  'twin-lane',
+  'echo-grid',
 ]);
 
-const MAX_SCORE_LIMIT = 500000;
+const MAX_SCORE_LIMIT = 250000;
 const MAX_COMBO_LIMIT = 500;
 const DUPLICATE_WINDOW_MS = 2500;
 const GAME_COOLDOWN_MS = 500;
+
+// Cached RPC availability flags so we never spam missing RPCs before SQL migration is run
+const rpcMissing = new Set<string>();
 
 interface ScoreRow {
   id: string | number;
@@ -57,6 +64,27 @@ function sanitizeNickname(raw: string): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 14);
+}
+
+function getPeriodCutoffMs(period: LeaderboardPeriod): number | null {
+  if (period === 'all') return null;
+  const now = Date.now();
+  if (period === 'weekly') return now - 7 * 24 * 3600 * 1000;
+  // Daily: UTC midnight
+  const d = new Date();
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+function isRpcNotFoundError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  const code = err.code ?? '';
+  const msg = (err.message ?? '').toLowerCase();
+  return (
+    code === 'PGRST202' ||
+    code === '42883' ||
+    msg.includes('could not find the function') ||
+    msg.includes('function public.')
+  );
 }
 
 function mapRowToEntry(row: ScoreRow): ScoreEntry {
@@ -87,26 +115,63 @@ function dedupeBestPerPlayer(entries: ScoreEntry[], limit: number): ScoreEntry[]
   return result;
 }
 
+function filterLocalByPeriod(entries: ScoreEntry[], period: LeaderboardPeriod): ScoreEntry[] {
+  const cutoff = getPeriodCutoffMs(period);
+  if (cutoff === null) return entries;
+  return entries.filter((e) => e.timestamp >= cutoff);
+}
+
 export async function fetchLeaderboard(
   gameId: GameId,
-  limit = 15
+  limit = 15,
+  period: LeaderboardPeriod = 'all'
 ): Promise<LeaderboardFetchResult> {
+  const localFallback = filterLocalByPeriod(getLeaderboard(gameId), period);
   if (!supabase || !VALID_GAME_IDS.has(gameId)) {
-    return { entries: getLeaderboard(gameId), source: 'local' };
+    return { entries: localFallback, source: 'local' };
+  }
+
+  // Try scalable v2 RPC first
+  if (!rpcMissing.has('get_game_leaderboard_v2')) {
+    try {
+      const { data, error } = await supabase.rpc('get_game_leaderboard_v2', {
+        p_game_id: gameId,
+        p_period: period,
+        p_limit: limit,
+      });
+      if (!error && Array.isArray(data)) {
+        const mapped = (data as ScoreRow[]).map((row) =>
+          mapRowToEntry({ ...row, game_id: gameId })
+        );
+        return { entries: mapped, source: 'online' };
+      }
+      if (isRpcNotFoundError(error)) {
+        rpcMissing.add('get_game_leaderboard_v2');
+      }
+    } catch {
+      // fall through to direct table query
+    }
   }
 
   try {
-    const { data, error } = await supabase
+    let query = supabase
       .from('scores')
       .select('id, game_id, user_id, nickname, score, max_combo, created_at')
-      .eq('game_id', gameId)
+      .eq('game_id', gameId);
+
+    const cutoff = getPeriodCutoffMs(period);
+    if (cutoff !== null) {
+      query = query.gte('created_at', new Date(cutoff).toISOString());
+    }
+
+    const { data, error } = await query
       .order('score', { ascending: false })
       .order('created_at', { ascending: true })
       .limit(Math.max(limit * 4, 60));
 
     if (error) {
       return {
-        entries: getLeaderboard(gameId),
+        entries: localFallback,
         source: 'local',
         error: error.message,
       };
@@ -117,7 +182,7 @@ export async function fetchLeaderboard(
     return { entries: deduped, source: 'online' };
   } catch (err) {
     return {
-      entries: getLeaderboard(gameId),
+      entries: localFallback,
       source: 'local',
       error: err instanceof Error ? err.message : 'Network error',
     };
@@ -129,10 +194,10 @@ export async function submitScoreOnline(
   userId: string | null | undefined,
   nickname: string,
   score: number,
-  maxCombo: number
+  maxCombo: number,
+  telemetry?: RunTelemetry
 ): Promise<SubmitScoreOnlineResult> {
-  // Strictly block guest submissions to Supabase
-  if (!supabase || !userId) {
+  if (!supabase || !userId || telemetry?.mode === 'practice') {
     return {
       synced: false,
       source: 'local',
@@ -204,6 +269,43 @@ export async function submitScoreOnline(
 
   lastSubmitFingerprint = { key: fingerprint, at: now };
   lastGameSubmitAt.set(gameId, now);
+
+  // Try verified anti-cheat RPC first
+  if (!rpcMissing.has('submit_verified_score')) {
+    try {
+      const { data, error } = await supabase.rpc('submit_verified_score', {
+        p_game_id: gameId,
+        p_nickname: cleanNick,
+        p_score: cleanScore,
+        p_max_combo: cleanCombo,
+        p_duration_ms: telemetry ? Math.max(0, Math.floor(telemetry.durationMs)) : null,
+        p_actions_count: telemetry ? Math.max(0, Math.floor(telemetry.actionsCount)) : null,
+        p_mode: telemetry?.mode ?? 'normal',
+        p_daily_date: telemetry?.dailyDate ?? null,
+      });
+
+      if (!error && Array.isArray(data) && data.length > 0) {
+        const row = data[0] as {
+          accepted: boolean;
+          reason: string;
+          online_rank: number | null;
+          online_top_score: number | null;
+        };
+        return {
+          synced: Boolean(row.accepted),
+          source: 'online',
+          onlineRank: row.online_rank ?? null,
+          onlineTopScore: row.online_top_score ?? cleanScore,
+          error: row.accepted ? undefined : row.reason,
+        };
+      }
+      if (isRpcNotFoundError(error)) {
+        rpcMissing.add('submit_verified_score');
+      }
+    } catch {
+      // fall through to direct insert
+    }
+  }
 
   try {
     const { error } = await supabase.from('scores').insert({
@@ -327,7 +429,6 @@ export async function syncGuestScoresToAccount(
       // Keep guest scores if offline so they can sync later
     }
   } else {
-    // Nothing higher to push; clear stale guest cache
     clearGuestScores();
   }
 
@@ -342,6 +443,7 @@ export interface GlobalScoreEntry {
   gamesPlayed: number;
   totalGames: number;
   timestamp: number;
+  rank?: number;
   isSeeded?: boolean;
 }
 
@@ -444,10 +546,14 @@ function aggregateGlobalEntries(
       b.gamesPlayed - a.gamesPlayed ||
       a.timestamp - b.timestamp
   );
-  return list;
+  return list.map((item, idx) => ({ ...item, rank: idx + 1 }));
 }
 
-export function getLocalGlobalLeaderboard(gameIds: GameId[]): GlobalScoreEntry[] {
+export function getLocalGlobalLeaderboard(
+  gameIds: GameId[],
+  period: LeaderboardPeriod = 'all'
+): GlobalScoreEntry[] {
+  const cutoff = getPeriodCutoffMs(period);
   const flat: Array<{
     id: string;
     gameId: GameId;
@@ -460,6 +566,7 @@ export function getLocalGlobalLeaderboard(gameIds: GameId[]): GlobalScoreEntry[]
 
   for (const id of gameIds) {
     for (const e of getAllEntries(id)) {
+      if (cutoff !== null && e.timestamp < cutoff) continue;
       flat.push({
         id: e.id,
         gameId: id,
@@ -476,9 +583,11 @@ export function getLocalGlobalLeaderboard(gameIds: GameId[]): GlobalScoreEntry[]
 
 export async function fetchGlobalLeaderboard(
   gameIds: GameId[],
-  limit = 20
+  limit = 20,
+  period: LeaderboardPeriod = 'all',
+  currentUserId?: string | null
 ): Promise<GlobalLeaderboardFetchResult> {
-  const localAll = getLocalGlobalLeaderboard(gameIds);
+  const localAll = getLocalGlobalLeaderboard(gameIds, period);
   if (!supabase) {
     return {
       entries: localAll.slice(0, 10),
@@ -487,18 +596,67 @@ export async function fetchGlobalLeaderboard(
     };
   }
 
+  // Try scalable server-side Postgres RPC first
+  if (!rpcMissing.has('get_global_leaderboard_v2')) {
+    try {
+      const { data, error } = await supabase.rpc('get_global_leaderboard_v2', {
+        p_period: period,
+        p_limit: limit,
+        p_user_id: currentUserId ?? null,
+      });
+
+      if (!error && Array.isArray(data)) {
+        const mapped: GlobalScoreEntry[] = (
+          data as Array<{
+            rank_num: number;
+            user_id: string | null;
+            nickname: string;
+            total_score: number;
+            games_played: number;
+            latest_at: string;
+          }>
+        ).map((r) => ({
+          id: `global-${r.user_id ?? r.nickname}`,
+          userId: r.user_id,
+          nickname: r.nickname,
+          totalScore: Number(r.total_score) || 0,
+          gamesPlayed: Number(r.games_played) || 0,
+          totalGames: gameIds.length,
+          timestamp: Date.parse(r.latest_at) || Date.now(),
+          rank: Number(r.rank_num) || undefined,
+          isSeeded: false,
+        }));
+        const topEntries = mapped.filter((m) => (m.rank ?? 999) <= limit).slice(0, limit);
+        return {
+          entries: topEntries,
+          allEntries: mapped,
+          source: 'online',
+        };
+      }
+      if (isRpcNotFoundError(error)) {
+        rpcMissing.add('get_global_leaderboard_v2');
+      }
+    } catch {
+      // fall through to paginated query
+    }
+  }
+
   try {
-    // Paginate cleanly past Supabase PostgREST's default 1,000-row cap
     const PAGE_SIZE = 1000;
     const MAX_PAGES = 10;
     const allRows: ScoreRow[] = [];
+    const cutoff = getPeriodCutoffMs(period);
 
     for (let page = 0; page < MAX_PAGES; page++) {
       const from = page * PAGE_SIZE;
       const to = from + PAGE_SIZE - 1;
-      const { data, error } = await supabase
+      let query = supabase
         .from('scores')
-        .select('id, game_id, user_id, nickname, score, created_at')
+        .select('id, game_id, user_id, nickname, score, created_at');
+      if (cutoff !== null) {
+        query = query.gte('created_at', new Date(cutoff).toISOString());
+      }
+      const { data, error } = await query
         .order('score', { ascending: false })
         .range(from, to);
 
@@ -558,6 +716,29 @@ export async function fetchAllTopScores(
 
   if (!supabase) {
     return { topByGame: localMap, source: 'local' };
+  }
+
+  // Try single-query v2 RPC first
+  if (!rpcMissing.has('get_all_top_scores_v2')) {
+    try {
+      const { data, error } = await supabase.rpc('get_all_top_scores_v2');
+      if (!error && Array.isArray(data)) {
+        const topByGame: Partial<Record<GameId, ScoreEntry | null>> = {};
+        for (const id of gameIds) topByGame[id] = null;
+        for (const row of data as ScoreRow[]) {
+          const gid = row.game_id as GameId;
+          if (VALID_GAME_IDS.has(gid)) {
+            topByGame[gid] = mapRowToEntry(row);
+          }
+        }
+        return { topByGame, source: 'online' };
+      }
+      if (isRpcNotFoundError(error)) {
+        rpcMissing.add('get_all_top_scores_v2');
+      }
+    } catch {
+      // fall through
+    }
   }
 
   try {

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { GAMES, getGameById } from './games/gamesRegistry';
-import type { GameId, PlayerProfile } from './types/arcade';
+import type { GameId, GameMode, PlayerProfile } from './types/arcade';
 import {
   ensureSeededScores,
   getProfile,
@@ -10,23 +10,49 @@ import {
 import { arcadeAudio } from './utils/audio';
 import { HubScreen } from './components/HubScreen';
 import { GameShell } from './components/GameShell';
+import { GauntletShell } from './components/GauntletShell';
+import { PartyShell } from './components/PartyShell';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { AuthModal } from './components/AuthModal';
 import { ChooseUsernameModal } from './components/ChooseUsernameModal';
 import { AccountModal } from './components/AccountModal';
+import { ProfileModal } from './components/ProfileModal';
 import { GuestSignupNudge } from './components/GuestSignupNudge';
 import { useAuth } from './context/AuthContext';
+import {
+  navigateToRoute,
+  parseCurrentRoute,
+  type AppRoute,
+} from './utils/router';
 
 export default function App() {
   const { user, openAuthModal } = useAuth();
   const [profile, setProfile] = useState<PlayerProfile>(() => getProfile());
-  const [activeGameId, setActiveGameId] = useState<GameId | null>(null);
+  const [route, setRoute] = useState<AppRoute>(() => parseCurrentRoute());
   const [leaderboardTarget, setLeaderboardTarget] = useState<GameId | 'overall' | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [showNudge, setShowNudge] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
 
+  const goTo = useCallback((next: AppRoute, replace = false) => {
+    navigateToRoute(next, replace);
+    setRoute(next);
+  }, []);
+
   useEffect(() => {
     ensureSeededScores(GAMES);
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => {
+      setRoute(parseCurrentRoute());
+    };
+    window.addEventListener('popstate', onPop);
+    window.addEventListener('hashchange', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('hashchange', onPop);
+    };
   }, []);
 
   useEffect(() => {
@@ -58,28 +84,56 @@ export default function App() {
     }
   };
 
-  const activeGame = activeGameId ? getGameById(activeGameId) : null;
+  const handlePlayGame = (id: GameId, mode: GameMode = 'normal') => {
+    arcadeAudio.unlock();
+    goTo({ view: 'game', gameId: id, mode });
+  };
+
+  const activeGame = route.view === 'game' ? getGameById(route.gameId) : null;
+  const nudgeVisible = showNudge && !user && route.view === 'hub';
 
   return (
     <>
-      {activeGame ? (
+      {route.view === 'game' && activeGame ? (
         <GameShell
           game={activeGame}
+          initialMode={route.mode}
+          challenge={route.challenge}
           muted={profile.muted}
-          onBackToHub={() => setActiveGameId(null)}
+          onBackToHub={() => goTo({ view: 'hub' })}
           onOpenLeaderboard={() => setLeaderboardTarget(activeGame.id)}
           onToggleMute={handleToggleMute}
           onGuestRunFinished={handleGuestRunFinished}
+        />
+      ) : route.view === 'gauntlet' ? (
+        <GauntletShell
+          muted={profile.muted}
+          onToggleMute={handleToggleMute}
+          onBackToHub={() => goTo({ view: 'hub' })}
+        />
+      ) : route.view === 'party' ? (
+        <PartyShell
+          initialRoomCode={route.roomCode}
+          muted={profile.muted}
+          onToggleMute={handleToggleMute}
+          onBackToHub={() => goTo({ view: 'hub' })}
         />
       ) : (
         <HubScreen
           games={GAMES}
           muted={profile.muted}
-          onPlayGame={(id) => {
-            arcadeAudio.unlock();
-            setActiveGameId(id);
-          }}
+          nudgeVisible={nudgeVisible}
+          onPlayGame={handlePlayGame}
           onOpenLeaderboard={(id) => setLeaderboardTarget(id)}
+          onOpenProfile={() => setProfileModalOpen(true)}
+          onOpenGauntlet={() => {
+            arcadeAudio.unlock();
+            goTo({ view: 'gauntlet' });
+          }}
+          onOpenParty={() => {
+            arcadeAudio.unlock();
+            goTo({ view: 'party' });
+          }}
           onToggleMute={handleToggleMute}
         />
       )}
@@ -89,18 +143,16 @@ export default function App() {
           games={GAMES}
           initialGameId={leaderboardTarget}
           onClose={() => setLeaderboardTarget(null)}
-          onPlayGame={(id) => {
-            arcadeAudio.unlock();
-            setActiveGameId(id);
-          }}
+          onPlayGame={(id) => handlePlayGame(id, 'normal')}
         />
       )}
 
+      <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
       <AuthModal />
       <ChooseUsernameModal />
       <AccountModal />
       <GuestSignupNudge
-        open={showNudge && !user && !activeGameId}
+        open={nudgeVisible}
         onSignUp={() => {
           setShowNudge(false);
           openAuthModal('signup');
