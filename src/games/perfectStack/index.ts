@@ -44,7 +44,6 @@ interface CutFlash {
 
 const ACCENT = '#f59e0b';
 const BLOCK_HEIGHT = 28;
-const PERFECT_TOLERANCE = 7;
 
 const PALETTE = [
   ['#f59e0b', '#b45309'],
@@ -87,7 +86,7 @@ export function createPerfectStackGame(
   let stack: StackBlock[] = [];
   let active: StackBlock | null = null;
   let activeDir = 1;
-  let activeBaseSpeed = 225;
+  let activeSweepsPerSec = 0.78; // normalized full track sweeps per sec (identical duration on Mobile & PC!)
   let isRhythmLayer = false;
   let cameraY = 0;
   let targetCameraY = 0;
@@ -123,7 +122,7 @@ export function createPerfectStackGame(
       color,
       shade,
     };
-    activeBaseSpeed = 285 + diffFactor * 415; // ramps briskly 285 -> 700
+    activeSweepsPerSec = Math.min(1.85, 0.78 + diffFactor * 1.07); // identical sweep time in seconds across all screens
     // Alternating rhythm speed layers starting at tier >= 1
     isRhythmLayer =
       (difficulty.tier >= 3 && levels % 2 === 1) ||
@@ -214,7 +213,8 @@ export function createPerfectStackGame(
 
     levels += 1;
 
-    if (absDiff <= PERFECT_TOLERANCE) {
+    const perfectTolerance = Math.max(5, Math.round(baseWidth * 0.036));
+    if (absDiff <= perfectTolerance) {
       // Exact alignment!
       combo += 1;
       perfectStreak += 1;
@@ -366,7 +366,8 @@ export function createPerfectStackGame(
         dynamicMult = 0.78 + distNorm * 0.72;
       }
 
-      const speed = Math.min(720, activeBaseSpeed * dynamicMult);
+      const sweepDistance = Math.max(88, maxOffset * 2);
+      const speed = sweepDistance * activeSweepsPerSec * dynamicMult;
       active.x += activeDir * speed * dt;
       if (active.x > width / 2 + maxOffset) {
         active.x = width / 2 + maxOffset;
@@ -499,16 +500,16 @@ export function createPerfectStackGame(
       ctx.restore();
     }
 
-    // Height meter badge
+    // Height meter badge (positioned cleanly at top corners so it never touches the bottom pill on 360px phones)
     ctx.save();
     ctx.font = '700 12px "JetBrains Mono", monospace';
     ctx.fillStyle = dark ? 'rgba(248, 250, 252, 0.72)' : 'rgba(24, 24, 27, 0.72)';
     ctx.textAlign = 'left';
-    ctx.fillText(getCanvasStrings().layerLabel(levels), 24, height - 24);
+    ctx.fillText(getCanvasStrings().layerLabel(levels), 18, 28);
     if (perfectStreak > 0) {
       ctx.fillStyle = dark ? '#facc15' : '#ca8a04';
       ctx.textAlign = 'right';
-      ctx.fillText(getCanvasStrings().exactStreak(perfectStreak), width - 24, height - 24);
+      ctx.fillText(getCanvasStrings().exactStreak(perfectStreak), width - 18, 28);
     }
     ctx.restore();
 

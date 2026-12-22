@@ -55,7 +55,7 @@ export function createRazorGapGame(
   let gatesCleared = 0;
   let diffFactor = 0;
 
-  let orbX = width * 0.24;
+  let orbX = width * 0.2;
   let orbTrail: { x: number; y: number; color: string; alpha: number }[] = [];
   let dashTimer = 0;
   let dashCooldown = 0;
@@ -64,9 +64,17 @@ export function createRazorGapGame(
   let speedLines: { x: number; y: number; len: number; speed: number }[] = [];
 
   const getCenterY = () => (height < 420 ? height * 0.49 : height * 0.54);
-  const getSpeedScale = () => Math.min(1, Math.max(0.78, width / 480));
-  const ORB_VISUAL_RADIUS = 13;
-  const ORB_HIT_RADIUS = 10; // Forgiving hitbox so invisible pixels never kill the player
+  const getOrbX = () => width * 0.2;
+  const getAheadSpan = () => Math.max(200, width - getOrbX());
+  const getGateWidth = () => (width < 520 ? 18 : 24);
+  const getOrbVisualRadius = () => (width < 520 ? 11 : 13);
+  const getOrbHitRadius = () => (width < 520 ? 8.5 : 10); // Proportionally forgiving hitbox
+  const getGateSpacing = () => {
+    // Always fit ~3 upcoming gates ahead on BOTH Mobile (360x640) and PC (1280x800)
+    const span = getAheadSpan();
+    return Math.max(88, span * (0.31 - diffFactor * 0.055));
+  };
+  const getGateIntervalSec = () => Math.max(0.56, 1.04 - diffFactor * 0.46);
 
   function initSpeedLines(): void {
     speedLines = Array.from({ length: 22 }, () => ({
@@ -89,34 +97,37 @@ export function createRazorGapGame(
   }
 
   function makeGate(atX: number, phaseVal: number, isPairMember = false): Gate {
-    // Guaranteed passable floor of 56px (vs forgiving orb diameter 20px)
-    const maxGap = Math.max(56, 108 - diffFactor * 48);
+    // Proportional passable floor so Mobile & PC share exact gap-to-orb ratio
+    const hitD = getOrbHitRadius() * 2;
+    const minPassableGap = hitD * 2.8;
+    const maxGap = Math.max(minPassableGap, hitD * (5.4 - diffFactor * 2.2));
     const oscAmp =
       !isPairMember && difficulty.tier >= 1
-        ? Math.min(22, (maxGap - 36) * 0.38)
+        ? Math.min(20, (maxGap - hitD * 1.8) * 0.36)
         : 0;
     return {
       x: atX,
       phase: phaseVal,
-      speed: 2.8 + diffFactor * 2.9 + Math.random() * 0.45,
+      speed: 2.6 + diffFactor * 2.7 + Math.random() * 0.35,
       gapMin: 6,
       gapMax: maxGap,
       offsetAmp: Math.max(0, oscAmp),
-      offsetSpeed: 2.1 + diffFactor * 1.25,
+      offsetSpeed: 2.0 + diffFactor * 1.2,
       offsetPhase: Math.random() * Math.PI * 2,
       passed: false,
     };
   }
 
   function spawnNextGates(lastX: number): void {
-    const baseSpacing = Math.max(210, 275 - diffFactor * 58);
-    const firstX = Math.max(width + 110, lastX + baseSpacing + Math.random() * 50);
+    const baseSpacing = getGateSpacing();
+    const jitter = (Math.random() - 0.5) * (baseSpacing * 0.14);
+    const firstX = Math.max(width + 48, lastX + baseSpacing + jitter);
 
     // At tier >= 2 occasionally spawn a synchronized double-gate rhythm pair
     if (difficulty.tier >= 2 && Math.random() < 0.35) {
       const p0 = Math.random() * Math.PI * 2;
       const g1 = makeGate(firstX, p0, true);
-      const g2 = makeGate(firstX + 195, p0 + Math.PI * 0.38, true);
+      const g2 = makeGate(firstX + baseSpacing * 0.72, p0 + Math.PI * 0.38, true);
       g2.speed = g1.speed; // lock rhythm so both are cleanly passable
       gates.push(g1, g2);
     } else {
@@ -131,11 +142,11 @@ export function createRazorGapGame(
     maxCombo = 0;
     gatesCleared = 0;
     diffFactor = 0;
-    orbX = width * 0.24;
+    orbX = getOrbX();
     orbTrail = [];
     dashTimer = 0;
     dashCooldown = 0;
-    scrollSpeed = 275;
+    scrollSpeed = getGateSpacing() / getGateIntervalSec();
     gates = [];
     particles.clear();
     texts.clear();
@@ -143,10 +154,11 @@ export function createRazorGapGame(
     difficulty.reset();
     initSpeedLines();
 
-    let gx = width * 0.62;
+    const spacing = getGateSpacing();
+    let gx = orbX + spacing * 1.15;
     for (let i = 0; i < 4; i++) {
       gates.push(makeGate(gx, Math.random() * Math.PI * 2, false));
-      gx += 285 + Math.random() * 55;
+      gx += spacing;
     }
     callbacks.onScoreChange(0, 0, 1);
   }
@@ -196,7 +208,8 @@ export function createRazorGapGame(
     const botClearance = botJawY - cy;
     const minClearance = Math.min(topClearance, botClearance);
 
-    const hitR = dashTimer > 0 ? ORB_HIT_RADIUS - 1 : ORB_HIT_RADIUS;
+    const orbHitR = getOrbHitRadius();
+    const hitR = dashTimer > 0 ? orbHitR - 1 : orbHitR;
 
     if (minClearance < hitR) {
       texts.spawn(g.x, cy - 64, getCanvasStrings().crushed, '#ef4444', 1.3);
@@ -285,11 +298,11 @@ export function createRazorGapGame(
     dashTimer = Math.max(0, dashTimer - dt);
     dashCooldown = Math.max(0, dashCooldown - dt);
 
-    const targetScroll = Math.min(600, (275 + diffFactor * 325) * getSpeedScale());
+    const targetScroll = getGateSpacing() / getGateIntervalSec();
     scrollSpeed += (targetScroll - scrollSpeed) * Math.min(1, dt * 5.2);
     const effectiveSpeed = dashTimer > 0 ? scrollSpeed * 3.1 : scrollSpeed;
 
-    orbX = width * 0.24 + (dashTimer > 0 ? 18 : 0);
+    orbX = getOrbX() + (dashTimer > 0 ? Math.min(18, width * 0.03) : 0);
     orbTrail.push({
       x: orbX,
       y: getCenterY(),
@@ -366,7 +379,7 @@ export function createRazorGapGame(
       const offY = currentGapOffset(nextGate);
       const topJaw = cy + offY - gap / 2;
       const botJaw = cy + offY + gap / 2;
-      const clear = Math.min(cy - topJaw, botJaw - cy) >= ORB_HIT_RADIUS;
+      const clear = Math.min(cy - topJaw, botJaw - cy) >= getOrbHitRadius();
       if (dist > 0 && dist < 240 && clear) {
         ctx.save();
         ctx.fillStyle = 'rgba(16, 185, 129, 0.12)';
@@ -383,9 +396,9 @@ export function createRazorGapGame(
       const offY = currentGapOffset(g);
       const topJawY = Math.max(0, cy + offY - gap / 2);
       const botJawY = cy + offY + gap / 2;
-      const isDanger = Math.min(cy - topJawY, botJawY - cy) < ORB_HIT_RADIUS;
+      const isDanger = Math.min(cy - topJawY, botJawY - cy) < getOrbHitRadius();
       const jawColor = g.passed ? '#34d399' : isDanger ? '#f43f5e' : liveAccent;
-      const gateW = 24;
+      const gateW = getGateWidth();
 
       const topGrad = ctx.createLinearGradient(g.x - gateW / 2, 0, g.x + gateW / 2, 0);
       if (dark) {
@@ -432,7 +445,7 @@ export function createRazorGapGame(
       ctx.globalAlpha = tr.alpha * 0.55;
       ctx.fillStyle = tr.color;
       ctx.beginPath();
-      ctx.arc(tr.x, tr.y, ORB_VISUAL_RADIUS * tr.alpha * 0.9, 0, Math.PI * 2);
+      ctx.arc(tr.x, tr.y, getOrbVisualRadius() * tr.alpha * 0.9, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -446,13 +459,14 @@ export function createRazorGapGame(
       }
       ctx.shadowColor = dashTimer > 0 ? '#facc15' : liveAccent;
       ctx.shadowBlur = dashTimer > 0 ? 28 : 18;
-      const orbGrad = ctx.createRadialGradient(-3, -3, 2, 0, 0, ORB_VISUAL_RADIUS);
+      const orbVisR = getOrbVisualRadius();
+      const orbGrad = ctx.createRadialGradient(-3, -3, 2, 0, 0, orbVisR);
       orbGrad.addColorStop(0, '#f8fafc');
       orbGrad.addColorStop(0.5, dashTimer > 0 ? '#facc15' : '#22d3ee');
       orbGrad.addColorStop(1, dashTimer > 0 ? '#f97316' : '#0284c7');
       ctx.fillStyle = orbGrad;
       ctx.beginPath();
-      ctx.arc(0, 0, ORB_VISUAL_RADIUS, 0, Math.PI * 2);
+      ctx.arc(0, 0, orbVisR, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -495,7 +509,7 @@ export function createRazorGapGame(
       const oldOrbX = orbX;
       width = w;
       height = h;
-      orbX = width * 0.24;
+      orbX = getOrbX();
       const dx = orbX - oldOrbX;
       for (const g of gates) g.x += dx;
       for (const tr of orbTrail) tr.x += dx;

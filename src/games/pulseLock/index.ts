@@ -66,8 +66,9 @@ export function createPulseLockGame(
   let feintTimer = 0;
   let trail: number[] = [];
 
-  const getCenterY = () => (height < 420 ? height * 0.45 : height * 0.49);
-  const getRadius = () => Math.max(66, Math.min(138, Math.min(width, height) * 0.265));
+  const getCenterY = () => (height < 420 ? height * 0.47 : height * 0.52);
+  const getRadius = () =>
+    Math.max(82, Math.min(168, (width - 68) / 2, width * 0.34, height * 0.285));
   const getNeedleHalfAngle = () => 4.5 / getRadius(); // exact rendered needle thickness (9px / 2)
   const getCoreHalfAngle = () =>
     Math.max(0.07, (targetSpan / 2) * (difficulty.tier >= 3 ? 0.2 : 0.25));

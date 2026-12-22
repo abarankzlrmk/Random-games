@@ -68,12 +68,12 @@ export function createOverchargeGaugeGame(
     const isShort = height < 430;
     const isMobile = width < 640;
     const strokeW = isShort ? 26 : isMobile ? 32 : 40;
-    const horizPad = isMobile ? 34 : 76;
+    const horizPad = isMobile ? 28 : 76;
     const maxRByWidth = (width - horizPad * 2) / 2;
     const maxRByHeight = isShort ? height * 0.44 : height * 0.5;
     const r = Math.max(
-      104,
-      Math.min(isMobile ? 225 : 290, maxRByWidth, maxRByHeight)
+      108,
+      Math.min(isMobile ? 240 : 295, maxRByWidth, maxRByHeight)
     );
     const cy = isShort ? height * 0.64 : isMobile ? height * 0.59 : height * 0.64;
     const coreR = Math.round(Math.max(32, Math.min(60, r * 0.23)));

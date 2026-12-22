@@ -83,18 +83,18 @@ export function createBladeOrbitGame(
   let flying: FlyingBlade | null = null;
   let deflectBlade: { x: number; y: number; vx: number; vy: number; rot: number } | null = null;
 
-  const getIsDesktop = () => width >= 768 && height >= 480;
-  const getDiscRadius = () =>
-    getIsDesktop()
-      ? Math.max(102, Math.min(144, Math.min(width, height) * 0.215))
-      : Math.max(50, Math.min(86, Math.min(width, height) * 0.155));
-  const getBladeScale = () => Math.max(1, Math.min(1.52, getDiscRadius() / 78));
+  const getDiscRadius = () => {
+    if (height < 440) return Math.max(48, Math.min(82, height * 0.17));
+    // Proportional to viewport min-side on both Mobile (360x584 -> ~85px) and PC (1280x744 -> 150px)
+    return Math.max(76, Math.min(150, Math.min(width, height) * 0.235, (width - 116) / 2));
+  };
+  const getBladeScale = () => Math.max(1.02, Math.min(1.52, getDiscRadius() / 76));
   const getBladeTipLen = () => Math.round(BLADE_TIP_LEN * getBladeScale());
   const getDiscCenter = () => {
     const r = getDiscRadius();
     return {
       x: width / 2,
-      y: height < 440 ? Math.max(r + 42, height * 0.34) : Math.max(r + 74, height * 0.38),
+      y: height < 440 ? Math.max(r + 42, height * 0.34) : Math.max(r + 74, height * 0.39),
     };
   };
   const getLaunchY = () => {
@@ -105,6 +105,7 @@ export function createBladeOrbitGame(
     // Always keep the waiting blade clear of the stuck blades at the bottom of the disc
     return Math.max(preferred, cy + r + getBladeTipLen() + Math.round(24 * s));
   };
+  const FLIGHT_DURATION_SEC = 0.14; // Identical knife travel time in seconds on Mobile & PC
   // Exact radial clearance derived from scaled guard width and disc radius so visuals never overlap safely
   const getMinBladeAngle = () => Math.max(0.24, (18 * getBladeScale()) / getDiscRadius());
 
@@ -228,9 +229,12 @@ export function createBladeOrbitGame(
     }
 
     if (flying) return;
+    const launchY = getLaunchY();
+    const { y: cy } = getDiscCenter();
+    const flightDist = Math.max(60, launchY - getBladeTipLen() - (cy + getDiscRadius()));
     flying = {
-      y: getLaunchY(),
-      vy: -1420,
+      y: launchY,
+      vy: -flightDist / FLIGHT_DURATION_SEC,
     };
     arcadeAudio.playShot(difficulty.tier);
   }
