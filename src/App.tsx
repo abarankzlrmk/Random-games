@@ -8,6 +8,7 @@ import {
   saveProfile,
 } from './utils/storage';
 import { arcadeAudio } from './utils/audio';
+import { installAutoAudioUnlock } from './utils/sound';
 import { HubScreen } from './components/HubScreen';
 import { GameShell } from './components/GameShell';
 import { GauntletShell } from './components/GauntletShell';
@@ -45,6 +46,7 @@ export default function App() {
 
   useEffect(() => {
     ensureSeededScores(GAMES);
+    installAutoAudioUnlock();
   }, []);
 
   useEffect(() => {

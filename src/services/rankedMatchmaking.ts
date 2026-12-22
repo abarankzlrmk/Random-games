@@ -42,6 +42,11 @@ export interface DuelMatchRow {
   player2_elo_delta: number | null;
   winner_id: string | null;
   status: 'active' | 'completed' | 'abandoned';
+  end_reason?: 'normal' | 'forfeit' | 'abandoned';
+  player1_last_seen_at?: string | null;
+  player2_last_seen_at?: string | null;
+  player1_finished_at?: string | null;
+  player2_finished_at?: string | null;
   created_at: string;
   completed_at: string | null;
 }
@@ -185,6 +190,50 @@ export async function submitDuelResult(
     // ignore
   }
   return null;
+}
+
+export async function sendDuelHeartbeat(matchId: string): Promise<{
+  ok: boolean;
+  player1_last_seen_at?: string;
+  player2_last_seen_at?: string;
+}> {
+  if (!supabase) return { ok: false };
+  try {
+    const { data, error } = await supabase.rpc('duel_heartbeat', {
+      p_match_id: matchId,
+    });
+    if (!error && data && typeof data === 'object') {
+      return data as {
+        ok: boolean;
+        player1_last_seen_at?: string;
+        player2_last_seen_at?: string;
+      };
+    }
+  } catch {
+    // RPC may not exist yet before migration
+  }
+  return { ok: false };
+}
+
+export async function claimDuelForfeit(
+  matchId: string
+): Promise<{ match: DuelMatchRow | null; error?: string }> {
+  if (!supabase) return { match: null, error: 'offline' };
+  try {
+    const { data, error } = await supabase.rpc('claim_duel_forfeit', {
+      p_match_id: matchId,
+    });
+    if (error) return { match: null, error: error.message };
+    if (data && typeof data === 'object') {
+      if ('error' in data) {
+        return { match: null, error: String((data as { error: unknown }).error) };
+      }
+      return { match: data as DuelMatchRow };
+    }
+  } catch (err) {
+    return { match: null, error: err instanceof Error ? err.message : 'network_error' };
+  }
+  return { match: null, error: 'unknown' };
 }
 
 export async function fetchEloLeaderboard(

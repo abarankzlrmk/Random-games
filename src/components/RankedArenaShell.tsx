@@ -21,9 +21,11 @@ import type { GameId, MiniGameInstance } from '../types/arcade';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { arcadeAudio } from '../utils/audio';
+import { playDuelDefeat, playDuelVictory, playMatchFound } from '../utils/sound';
 import { formatNumber } from '../utils/format';
 import { installScopedSeed } from '../utils/prng';
 import {
+  claimDuelForfeit,
   fetchDuelMatch,
   fetchEloLeaderboard,
   fetchMyEloProfile,
@@ -31,6 +33,7 @@ import {
   getModeRecord,
   joinMatchmakingQueue,
   leaveMatchmakingQueue,
+  sendDuelHeartbeat,
   submitDuelResult,
   subscribeToDuelMatch,
   subscribeToQueueMatched,
@@ -49,6 +52,8 @@ interface RankedArenaShellProps {
 
 const SPRINT_SECONDS = 30;
 const EXPAND_STEPS = [100, 200, 300, 500, 1000, 9999];
+const FORFEIT_POST_FINISH_SEC = 45;
+const FORFEIT_DISCONNECT_SEC = 20;
 
 export function RankedArenaShell({
   muted,
@@ -89,6 +94,14 @@ export function RankedArenaShell({
   const [rivalLiveScore, setRivalLiveScore] = useState(0);
   const [stageStats, setStageStats] = useState<Array<{ gameId: GameId; score: number }>>([]);
   const [submittingResult, setSubmittingResult] = useState(false);
+  const [waitCountdownSec, setWaitCountdownSec] = useState(FORFEIT_POST_FINISH_SEC);
+  const [oppSilentSec, setOppSilentSec] = useState(0);
+  const [claimingForfeit, setClaimingForfeit] = useState(false);
+
+  const oppLastSeenMsRef = useRef<number>(Date.now());
+  const finishedAtMsRef = useRef<number>(0);
+  const forfeitRequestedRef = useRef<boolean>(false);
+  const playedOutcomeMatchIdRef = useRef<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -165,20 +178,40 @@ export function RankedArenaShell({
       duelSubRef.current = subscribeToDuelMatch(row.id, user.id, {
         onRowUpdate: (updated) => {
           setMatch(updated);
-          const oppScore =
-            updated.player1_id === user.id ? updated.player2_score : updated.player1_score;
+          const isMeP1 = updated.player1_id === user.id;
+          const oppScore = isMeP1 ? updated.player2_score : updated.player1_score;
+          const oppSeenIso = isMeP1 ? updated.player2_last_seen_at : updated.player1_last_seen_at;
+          if (oppSeenIso) {
+            const seenMs = Date.parse(oppSeenIso);
+            if (Number.isFinite(seenMs)) {
+              oppLastSeenMsRef.current = Math.max(oppLastSeenMsRef.current, seenMs);
+            }
+          }
           if (typeof oppScore === 'number') {
             setRivalLiveScore((prev) => Math.max(prev, oppScore));
           }
           if (updated.status === 'completed') {
+            if (playedOutcomeMatchIdRef.current !== updated.id) {
+              playedOutcomeMatchIdRef.current = updated.id;
+              if (updated.winner_id === user.id) playDuelVictory();
+              else if (updated.winner_id !== null) playDuelDefeat();
+            }
             void refreshMyElo();
           }
         },
         onLiveRivalScore: (sc) => {
+          oppLastSeenMsRef.current = Date.now();
           setRivalLiveScore(sc);
         },
       });
 
+      oppLastSeenMsRef.current = Date.now();
+      finishedAtMsRef.current = 0;
+      forfeitRequestedRef.current = false;
+      playedOutcomeMatchIdRef.current = null;
+      setWaitCountdownSec(FORFEIT_POST_FINISH_SEC);
+      setOppSilentSec(0);
+      setClaimingForfeit(false);
       setMatch(row);
       setStageIdx(0);
       setStageScore(0);
@@ -189,7 +222,7 @@ export function RankedArenaShell({
       setSprintStarted(false);
       setRivalLiveScore(0);
       setStageStats([]);
-      arcadeAudio.playStageClear();
+      playMatchFound();
       setView('playing');
     },
     [lang, refreshMyElo, user]
@@ -274,6 +307,9 @@ export function RankedArenaShell({
       restoreSeedRef.current = null;
 
       duelSubRef.current?.sendLiveScore(finalScore);
+      finishedAtMsRef.current = Date.now();
+      forfeitRequestedRef.current = false;
+      setWaitCountdownSec(FORFEIT_POST_FINISH_SEC);
       setView('result');
       setSubmittingResult(true);
 
@@ -282,12 +318,81 @@ export function RankedArenaShell({
       if (updated) {
         setMatch(updated);
         if (updated.status === 'completed') {
+          if (user && playedOutcomeMatchIdRef.current !== updated.id) {
+            playedOutcomeMatchIdRef.current = updated.id;
+            if (updated.winner_id === user.id) playDuelVictory();
+            else if (updated.winner_id !== null) playDuelDefeat();
+          }
           void refreshMyElo();
         }
       }
     },
-    [refreshMyElo]
+    [refreshMyElo, user]
   );
+
+  const handleClaimForfeit = useCallback(async () => {
+    const active = matchRef.current;
+    if (!active || active.status !== 'active' || claimingForfeit) return;
+    setClaimingForfeit(true);
+    const res = await claimDuelForfeit(active.id);
+    setClaimingForfeit(false);
+    if (res.match) {
+      setMatch(res.match);
+      if (res.match.status === 'completed') {
+        if (user && playedOutcomeMatchIdRef.current !== res.match.id) {
+          playedOutcomeMatchIdRef.current = res.match.id;
+          if (res.match.winner_id === user.id) playDuelVictory();
+          else if (res.match.winner_id !== null) playDuelDefeat();
+        }
+        void refreshMyElo();
+      }
+    }
+  }, [claimingForfeit, refreshMyElo, user]);
+
+  // Active match heartbeat (every 8s) so opponent knows we are connected
+  useEffect(() => {
+    if ((view !== 'playing' && view !== 'result') || !match || match.status !== 'active' || !user) {
+      return;
+    }
+    const matchId = match.id;
+    const isMeP1 = match.player1_id === user.id;
+    const ping = () => {
+      void sendDuelHeartbeat(matchId).then((res) => {
+        if (!res.ok) return;
+        const oppIso = isMeP1 ? res.player2_last_seen_at : res.player1_last_seen_at;
+        if (oppIso) {
+          const ms = Date.parse(oppIso);
+          if (Number.isFinite(ms)) {
+            oppLastSeenMsRef.current = Math.max(oppLastSeenMsRef.current, ms);
+          }
+        }
+      });
+    };
+    ping();
+    const id = window.setInterval(ping, 8000);
+    return () => window.clearInterval(id);
+  }, [match?.id, match?.status, match?.player1_id, user, view]);
+
+  // AFK / Disconnect grace countdown while waiting for opponent on result screen
+  useEffect(() => {
+    if (view !== 'result' || !match || match.status !== 'active') return;
+    if (!finishedAtMsRef.current) finishedAtMsRef.current = Date.now();
+
+    const tick = window.setInterval(() => {
+      const now = Date.now();
+      const waitedSec = Math.floor((now - finishedAtMsRef.current) / 1000);
+      const silentSec = Math.floor((now - oppLastSeenMsRef.current) / 1000);
+      const remainWait = Math.max(0, FORFEIT_POST_FINISH_SEC - waitedSec);
+      setWaitCountdownSec(remainWait);
+      setOppSilentSec(silentSec);
+
+      if ((remainWait === 0 || silentSec >= FORFEIT_DISCONNECT_SEC) && !forfeitRequestedRef.current) {
+        forfeitRequestedRef.current = true;
+        void handleClaimForfeit();
+      }
+    }, 1000);
+    return () => window.clearInterval(tick);
+  }, [handleClaimForfeit, match, view]);
 
   const finishMatchRef = useRef(finishMatchAndSubmit);
   finishMatchRef.current = finishMatchAndSubmit;
@@ -955,16 +1060,24 @@ export function RankedArenaShell({
                     <Flame className="h-3.5 w-3.5" />
                     <span>
                       {match.winner_id === user?.id
-                        ? lang === 'en'
-                          ? 'VICTORY'
-                          : 'GALİBİYET'
+                        ? match.end_reason === 'forfeit'
+                          ? lang === 'en'
+                            ? 'FORFEIT WIN'
+                            : 'HÜKMEN GALİBİYET'
+                          : lang === 'en'
+                            ? 'VICTORY'
+                            : 'GALİBİYET'
                         : match.winner_id === null
                           ? lang === 'en'
                             ? 'DRAW'
                             : 'BERABERE'
-                          : lang === 'en'
-                            ? 'DEFEAT'
-                            : 'MAĞLUBİYET'}
+                          : match.end_reason === 'forfeit'
+                            ? lang === 'en'
+                              ? 'FORFEIT LOSS'
+                              : 'HÜKMEN MAĞLUBİYET'
+                            : lang === 'en'
+                              ? 'DEFEAT'
+                              : 'MAĞLUBİYET'}
                     </span>
                   </div>
 
@@ -990,17 +1103,36 @@ export function RankedArenaShell({
                   )}
                 </>
               ) : (
-                <div className="mb-3">
+                <div className="mb-3 space-y-2">
                   <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-700 dark:text-sky-300">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     <span>
                       {submittingResult
                         ? t.syncing
-                        : lang === 'en'
-                          ? 'Waiting for opponent to finish…'
-                          : 'Rakibin bitirmesi bekleniyor…'}
+                        : oppSilentSec >= 12
+                          ? lang === 'en'
+                            ? `Opponent disconnected… (${Math.max(0, FORFEIT_DISCONNECT_SEC - oppSilentSec)}s)`
+                            : `Rakip bağlantısı koptu… (${Math.max(0, FORFEIT_DISCONNECT_SEC - oppSilentSec)}sn)`
+                          : lang === 'en'
+                            ? `Waiting for opponent… (${waitCountdownSec}s)`
+                            : `Rakip bekleniyor… (${waitCountdownSec}sn)`}
                     </span>
                   </div>
+                  {(waitCountdownSec === 0 || oppSilentSec >= FORFEIT_DISCONNECT_SEC) && (
+                    <div>
+                      <button
+                        type="button"
+                        disabled={claimingForfeit}
+                        onClick={() => void handleClaimForfeit()}
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 text-xs font-bold disabled:opacity-60 transition-colors"
+                      >
+                        {claimingForfeit && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        <span>
+                          {lang === 'en' ? 'Claim Forfeit Win' : 'Hükmen Galibiyet Al'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

@@ -145,38 +145,120 @@ class ArcadeAudio {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    const idx = Math.max(0, Math.min(PENTATONIC_HZ.length - 1, combo % PENTATONIC_HZ.length));
-    const octaveBoost = combo >= PENTATONIC_HZ.length ? 1.5 : 1;
-    const tierBoost = 1 + Math.min(4, tier) * 0.045;
-    const freq = PENTATONIC_HZ[idx] * octaveBoost * tierBoost;
+    // Smooth monotonic upward pitch scaling capped cleanly at C6 (combo >= 16)
+    const clampedCombo = Math.max(0, Math.min(16, combo));
+    const scaleIdx = Math.min(PENTATONIC_HZ.length - 1, clampedCombo);
+    const highStep = clampedCombo > PENTATONIC_HZ.length - 1 ? 1 + (clampedCombo - (PENTATONIC_HZ.length - 1)) * 0.035 : 1;
+    const tierBoost = 1 + Math.min(4, tier) * 0.03;
+    const freq = Math.min(1244.5, PENTATONIC_HZ[scaleIdx] * highStep * tierBoost);
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = this.getWave(combo >= 5 || tier >= 3 ? 'triangle' : 'sine');
     osc.frequency.setValueAtTime(freq, now);
-    osc.frequency.exponentialRampToValueAtTime(freq * 1.015, now + 0.12);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.02, now + 0.11);
 
     gain.gain.setValueAtTime(0.14 * this.getVolumeScale(), now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
 
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.19);
+    osc.stop(now + 0.18);
+
+    // Subtle percussive pop transient for crisp tactile feedback
+    const pop = ctx.createOscillator();
+    const pGain = ctx.createGain();
+    pop.type = 'sine';
+    pop.frequency.setValueAtTime(Math.min(1600, freq * 1.5), now);
+    pop.frequency.exponentialRampToValueAtTime(freq * 0.8, now + 0.035);
+    pGain.gain.setValueAtTime(0.07 * this.getVolumeScale(), now);
+    pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+    pop.connect(pGain);
+    pGain.connect(ctx.destination);
+    pop.start(now);
+    pop.stop(now + 0.045);
 
     // Harmonic shimmer for fever combo x5+
     if (combo >= 5 || tier >= 3) {
       const over = ctx.createOscillator();
       const oGain = ctx.createGain();
       over.type = 'sine';
-      over.frequency.setValueAtTime(freq * 1.5, now + 0.01);
-      oGain.gain.setValueAtTime(0.06, now + 0.01);
-      oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      over.frequency.setValueAtTime(Math.min(1864, freq * 1.5), now + 0.01);
+      oGain.gain.setValueAtTime(0.055 * this.getVolumeScale(), now + 0.01);
+      oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
       over.connect(oGain);
       oGain.connect(ctx.destination);
       over.start(now + 0.01);
-      over.stop(now + 0.23);
+      over.stop(now + 0.22);
     }
+  }
+
+  public playMatchFound(): void {
+    triggerHaptic('perfect');
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const vol = this.getVolumeScale();
+    const notes = [659.25, 830.61, 987.77, 1318.51]; // E5 -> G#5 -> B5 -> E6
+    notes.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = this.getWave('triangle');
+      const t = now + i * 0.055;
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.13 * vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.27);
+    });
+  }
+
+  public playDuelVictory(): void {
+    triggerHaptic('perfect');
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const vol = this.getVolumeScale();
+    const chord = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    chord.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+      const t = now + i * 0.065;
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.13 * vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.37);
+    });
+  }
+
+  public playDuelDefeat(): void {
+    triggerHaptic('fail');
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const vol = this.getVolumeScale();
+    const notes = [293.66, 220.0];
+    notes.forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const t = now + i * 0.11;
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.88, t + 0.18);
+      gain.gain.setValueAtTime(0.12 * vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.21);
+    });
   }
 
   public playCritical(): void {

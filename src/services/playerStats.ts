@@ -22,8 +22,29 @@ export interface WeeklyChampionBadge {
   weekStart: string;
   weekEnd: string;
   totalScore: number;
+  gamesPlayed?: number;
   nickname?: string;
   userId?: string | null;
+}
+
+export function formatWeekDateRange(
+  weekStartIso: string,
+  weekEndIso: string,
+  lang: 'tr' | 'en'
+): string {
+  const startMs = Date.parse(weekStartIso);
+  const endMs = Date.parse(weekEndIso);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return '';
+  const start = new Date(startMs);
+  // weekEnd is next Monday 00:00 UTC, so display Sunday (endMs - 1 day)
+  const end = new Date(Math.max(startMs, endMs - 24 * 3600 * 1000));
+  const locale = lang === 'en' ? 'en-US' : 'tr-TR';
+  const fmt = new Intl.DateTimeFormat(locale, {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+  return `${fmt.format(start)} – ${fmt.format(end)}`;
 }
 
 export interface PublicPlayerProfileData {
@@ -256,6 +277,7 @@ export async function fetchWeeklyChampions(): Promise<WeeklyChampionBadge[]> {
           user_id: string | null;
           nickname: string;
           total_score: number;
+          games_played?: number;
         }>
       ).map((r) => ({
         weekLabel: r.week_label,
@@ -264,6 +286,7 @@ export async function fetchWeeklyChampions(): Promise<WeeklyChampionBadge[]> {
         userId: r.user_id,
         nickname: r.nickname,
         totalScore: Number(r.total_score) || 0,
+        gamesPlayed: Number(r.games_played) || undefined,
       }));
     }
   } catch {

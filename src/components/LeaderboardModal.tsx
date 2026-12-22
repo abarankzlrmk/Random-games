@@ -35,6 +35,7 @@ import { isSupabaseConfigured } from '../lib/supabase';
 import { formatNumber } from '../utils/format';
 import {
   fetchWeeklyChampions,
+  formatWeekDateRange,
   getMsUntilNextUtcMonday,
   type WeeklyChampionBadge,
 } from '../services/playerStats';
@@ -107,9 +108,13 @@ export function LeaderboardModal({
   const [refreshTick, setRefreshTick] = useState(0);
   const [inspectedPlayer, setInspectedPlayer] = useState<PlayerProfileTarget | null>(null);
   const [weeklyChampions, setWeeklyChampions] = useState<WeeklyChampionBadge[]>([]);
+  const [showHallOfChampions, setShowHallOfChampions] = useState(false);
 
   useEffect(() => {
-    if (period !== 'weekly') return;
+    if (period !== 'weekly') {
+      setShowHallOfChampions(false);
+      return;
+    }
     let cancelled = false;
     fetchWeeklyChampions().then((list) => {
       if (!cancelled) setWeeklyChampions(list);
@@ -384,9 +389,23 @@ export function LeaderboardModal({
           )}
           <div className="flex items-center gap-2">
             {!isEloTab && period === 'weekly' && (
-              <span className="hidden md:inline-flex items-center rounded-md bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 font-mono-num">
-                {weeklyResetText}
-              </span>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowHallOfChampions((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-bold whitespace-nowrap transition-colors ${
+                    showHallOfChampions
+                      ? 'border-amber-500 bg-amber-500 text-zinc-950'
+                      : 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20'
+                  }`}
+                >
+                  <Crown className="h-3 w-3 shrink-0" />
+                  <span>{lang === 'en' ? 'Hall of Champions' : 'Şampiyonlar Duvarı'}</span>
+                </button>
+                <span className="hidden lg:inline-flex items-center rounded-md bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 font-mono-num">
+                  {weeklyResetText}
+                </span>
+              </>
             )}
             <div className="hidden sm:flex items-center gap-1">
             <button
@@ -533,24 +552,169 @@ export function LeaderboardModal({
 
         {/* Entries list */}
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1.5">
-          {!isEloTab && period === 'weekly' && weeklyChampions.length > 0 && (
-            <div className="mb-2 flex items-center gap-2 overflow-x-auto no-scrollbar rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
-              <Crown className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 shrink-0">
-                {lang === 'en' ? 'Champions:' : 'Şampiyonlar:'}
-              </span>
-              {weeklyChampions.map((c) => (
+          {!isEloTab && period === 'weekly' && showHallOfChampions ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-gradient-to-r from-amber-500/12 to-transparent px-3.5 py-2.5">
+                <div className="flex items-center gap-2">
+                  <Crown className="h-4 w-4 text-amber-500 shrink-0" />
+                  <div>
+                    <div className="text-xs font-bold text-zinc-900 dark:text-zinc-50">
+                      {lang === 'en' ? 'Hall of Champions' : 'Şampiyonlar Duvarı'}
+                    </div>
+                    <div className="text-[10px] text-zinc-500 font-mono-num">{weeklyResetText}</div>
+                  </div>
+                </div>
                 <button
-                  key={c.weekLabel}
                   type="button"
-                  onClick={() => setInspectedPlayer({ userId: c.userId, nickname: c.nickname ?? 'Player' })}
+                  onClick={() => setShowHallOfChampions(false)}
+                  className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 whitespace-nowrap"
+                >
+                  {lang === 'en' ? 'Current Week' : 'Bu Hafta'}
+                </button>
+              </div>
+
+              {weeklyChampions.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-amber-500/35 bg-amber-500/5 py-10 px-4 text-center space-y-1.5">
+                  <Crown className="h-8 w-8 text-amber-500/60 mx-auto" />
+                  <p className="text-sm font-bold text-zinc-800 dark:text-zinc-200">
+                    {lang === 'en'
+                      ? 'Week 1 is currently underway!'
+                      : 'İlk Hafta (W1) Şu An Devam Ediyor!'}
+                  </p>
+                  <p className="text-xs text-zinc-500">
+                    {lang === 'en'
+                      ? 'The #1 player at Monday 00:00 UTC will be immortalized here with a permanent W1 Champion badge.'
+                      : 'Pazartesi 00:00 UTC sıfırlamasında #1 olan oyuncu kalıcı W1 Şampiyonu rozetiyle burada ölümsüzleşecek.'}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {/* Previous Week Summary Hero Card */}
+                  {(() => {
+                    const latest = weeklyChampions[0];
+                    const range = formatWeekDateRange(latest.weekStart, latest.weekEnd, lang);
+                    return (
+                      <div className="rounded-xl border border-amber-400/50 bg-gradient-to-br from-amber-500/15 via-amber-500/5 to-transparent p-3.5">
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                          <span>
+                            {lang === 'en'
+                              ? `Previous Week Champion · ${latest.weekLabel}`
+                              : `Geçen Haftanın Şampiyonu · ${latest.weekLabel}`}
+                          </span>
+                          {range && <span className="font-mono-num opacity-85">{range}</span>}
+                        </div>
+                        <div className="mt-2 flex items-center justify-between gap-3">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setInspectedPlayer({
+                                userId: latest.userId,
+                                nickname: latest.nickname ?? 'Player',
+                              })
+                            }
+                            className="flex items-center gap-2 text-left group min-w-0"
+                          >
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-600 dark:text-amber-300">
+                              <Crown className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-zinc-900 dark:text-zinc-50 group-hover:underline truncate">
+                                {latest.nickname}
+                              </div>
+                              <div className="text-[11px] text-zinc-500">
+                                {lang === 'en' ? 'Click to inspect profile' : 'Profili incelemek için tıkla'}
+                              </div>
+                            </div>
+                          </button>
+                          <div className="text-right shrink-0">
+                            <div className="font-mono-num text-lg font-extrabold text-amber-700 dark:text-amber-300">
+                              {formatNumber(latest.totalScore, lang)}
+                            </div>
+                            <div className="text-[10px] text-zinc-500 uppercase font-semibold">
+                              {lang === 'en' ? 'Winning Score' : 'Şampiyonluk Skoru'}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Full Weekly Archive */}
+                  <div className="space-y-1.5">
+                    {weeklyChampions.map((c) => {
+                      const range = formatWeekDateRange(c.weekStart, c.weekEnd, lang);
+                      return (
+                        <div
+                          key={c.weekLabel}
+                          className="flex items-center gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#141417] px-3.5 py-2.5"
+                        >
+                          <span className="inline-flex h-7 min-w-[40px] shrink-0 items-center justify-center rounded-lg border border-amber-400/45 bg-amber-500/15 font-mono-num text-xs font-extrabold text-amber-800 dark:text-amber-300">
+                            {c.weekLabel}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInspectedPlayer({
+                                  userId: c.userId,
+                                  nickname: c.nickname ?? 'Player',
+                                })
+                              }
+                              className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100 hover:underline text-left block"
+                            >
+                              {c.nickname}
+                            </button>
+                            <div className="text-[11px] text-zinc-500 font-mono-num">
+                              {range}
+                              {c.gamesPlayed
+                                ? ` · ${c.gamesPlayed} ${lang === 'en' ? 'games' : 'oyun'}`
+                                : ''}
+                            </div>
+                          </div>
+                          <div className="font-mono-num text-sm font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                            {formatNumber(c.totalScore, lang)}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          ) : (
+            <>
+          {!isEloTab && period === 'weekly' && weeklyChampions.length > 0 && (
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar min-w-0">
+                <Crown className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 shrink-0">
+                  {lang === 'en' ? 'Last Week #1:' : 'Geçen Hafta #1:'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setInspectedPlayer({
+                      userId: weeklyChampions[0].userId,
+                      nickname: weeklyChampions[0].nickname ?? 'Player',
+                    })
+                  }
                   className="shrink-0 inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-white/80 dark:bg-zinc-900 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-zinc-800 transition-colors"
                 >
-                  <span>{c.weekLabel}</span>
+                  <span>{weeklyChampions[0].weekLabel}</span>
                   <span>·</span>
-                  <span>{c.nickname}</span>
+                  <span>{weeklyChampions[0].nickname}</span>
+                  <span className="font-mono-num opacity-75">
+                    ({formatNumber(weeklyChampions[0].totalScore, lang)})
+                  </span>
                 </button>
-              ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHallOfChampions(true)}
+                className="shrink-0 text-[10px] font-bold text-amber-800 dark:text-amber-300 hover:underline whitespace-nowrap"
+              >
+                {lang === 'en' ? 'Archive →' : 'Arşiv →'}
+              </button>
             </div>
           )}
 
@@ -884,6 +1048,8 @@ export function LeaderboardModal({
                   </div>
                 );
               })}
+            </>
+          )}
             </>
           )}
         </div>
