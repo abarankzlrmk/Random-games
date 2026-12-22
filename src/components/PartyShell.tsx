@@ -36,6 +36,7 @@ import {
   createPresetSettings,
   DEFAULT_PARTY_SETTINGS,
   formatRoomRuleSummary,
+  formatSeriesLabel,
   generateRoomCode,
   PartyRoomClient,
   resolveMatchGames,
@@ -210,6 +211,10 @@ export function PartyShell({
             setSprintBestScore(0);
             setSprintCumScore(0);
             setSprintResetFlash(false);
+            roundStartRef.current = 0;
+            sprintBestRef.current = 0;
+            sprintCumRef.current = 0;
+            sprintAttemptsRef.current = 1;
             myPerGameRef.current = {};
             myPerRoundRef.current = {};
             matchSavedRef.current = false;
@@ -319,6 +324,7 @@ export function PartyShell({
         roundStartRef.current > 0
           ? Math.max(250, Math.round(performance.now() - roundStartRef.current))
           : 1000;
+      roundStartRef.current = 0;
       const combo = Math.max(myRoundComboRef.current, reportedMaxCombo);
       const cleanEarned = Math.max(0, Math.floor(earned));
       const nextTotal = myTotalRef.current + cleanEarned;
@@ -401,6 +407,10 @@ export function PartyShell({
     setMyRoundCombo(0);
     setElapsedMs(0);
     setRoundStarted(false);
+    roundStartRef.current = 0;
+    sprintBestRef.current = 0;
+    sprintCumRef.current = 0;
+    sprintAttemptsRef.current = 1;
     setSprintTimeLeft(matchConfig.settings.sprintDurationSec || 30);
     setSprintAttempts(1);
     setSprintBestScore(0);
@@ -732,7 +742,7 @@ export function PartyShell({
     {
       id: 'quick-duel',
       label: lang === 'en' ? 'Quick Duel' : 'Hızlı Düello',
-      sub: lang === 'en' ? '1 Game · Bo1' : '1 Oyun · Bo1',
+      sub: lang === 'en' ? '1 Game · Bo1' : '1 Oyun · Tek Maç',
       icon: Zap,
     },
     {
@@ -757,14 +767,21 @@ export function PartyShell({
 
   const getStartButtonLabel = () => {
     if (settings.format === 'sprint') {
+      const count = Math.max(1, settings.selectedGames.length);
+      if (count > 1) {
+        return lang === 'en'
+          ? `Start ${count}-Game ${settings.sprintDurationSec}s Sprint`
+          : `${count} Oyun · ${settings.sprintDurationSec}sn Sprinti Başlat`;
+      }
       return lang === 'en'
         ? `Start ${settings.sprintDurationSec}s Sprint`
         : `${settings.sprintDurationSec}sn Sprinti Başlat`;
     }
     if (settings.format === 'single') {
+      const series = formatSeriesLabel(settings.seriesBestOf, lang);
       return lang === 'en'
-        ? `Start Single Duel (Bo${settings.seriesBestOf})`
-        : `Tek Oyun Düelloyu Başlat (Bo${settings.seriesBestOf})`;
+        ? `Start Duel · ${series}`
+        : `Düelloyu Başlat · ${series}`;
     }
     return lang === 'en'
       ? `Start ${settings.roundCount}-Game Match`
@@ -1122,7 +1139,7 @@ export function PartyShell({
                   <p className="mt-1 text-center text-xs text-zinc-500 dark:text-zinc-400">
                     {lang === 'en'
                       ? 'Unranked friend duels · Custom format, 1–10 rounds, Bo3/Bo5, or Timed Sprint.'
-                      : 'Derecesiz arkadaş düelloları · Özel format, 1–10 tur, Bo3/Bo5 veya Süreli Sprint.'}
+                      : 'Derecesiz arkadaş düelloları · Özel format, 1–10 tur, 3/5 maçlık seri veya Süreli Sprint.'}
                   </p>
 
                   <div className="mt-5">
@@ -1476,27 +1493,50 @@ export function PartyShell({
                           {lang === 'en' ? 'Series' : 'Seri'}
                         </div>
                         <div className="grid grid-cols-3 gap-1.5">
-                          {SERIES_OPTIONS.map((bo) => (
-                            <button
-                              key={bo}
-                              type="button"
-                              disabled={!isHost}
-                              onClick={() =>
-                                updateRoomSettings((p) => ({
-                                  ...p,
-                                  presetId: 'custom',
-                                  seriesBestOf: bo,
-                                }))
-                              }
-                              className={`h-8 rounded-lg border font-mono-num text-xs font-bold transition-colors ${
-                                settings.seriesBestOf === bo
-                                  ? 'border-indigo-500 bg-indigo-500 text-white'
-                                  : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
-                              }`}
-                            >
-                              Bo{bo}
-                            </button>
-                          ))}
+                          {SERIES_OPTIONS.map((bo) => {
+                            const sub =
+                              lang === 'en'
+                                ? bo === 1
+                                  ? '1 match'
+                                  : bo === 3
+                                    ? 'First to 2'
+                                    : 'First to 3'
+                                : bo === 1
+                                  ? '1 tur'
+                                  : bo === 3
+                                    ? '2 alan'
+                                    : '3 alan';
+                            return (
+                              <button
+                                key={bo}
+                                type="button"
+                                disabled={!isHost}
+                                onClick={() =>
+                                  updateRoomSettings((p) => ({
+                                    ...p,
+                                    presetId: 'custom',
+                                    seriesBestOf: bo,
+                                  }))
+                                }
+                                className={`flex flex-col items-center justify-center rounded-lg border py-1.5 px-1 transition-colors ${
+                                  settings.seriesBestOf === bo
+                                    ? 'border-indigo-500 bg-indigo-500 text-white'
+                                    : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                                }`}
+                              >
+                                <span className="font-mono-num text-xs font-bold leading-tight">
+                                  {formatSeriesLabel(bo, lang)}
+                                </span>
+                                <span
+                                  className={`text-[9px] leading-tight mt-0.5 ${
+                                    settings.seriesBestOf === bo ? 'text-white/85' : 'text-zinc-500'
+                                  }`}
+                                >
+                                  {sub}
+                                </span>
+                              </button>
+                            );
+                          })}
                         </div>
                       </>
                     ) : (
@@ -1573,7 +1613,7 @@ export function PartyShell({
                                 : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300'
                             }`}
                           >
-                            {lang === 'en' ? '1 Life' : 'Tek Hak'}
+                            {lang === 'en' ? 'Play Until Fail' : 'Yanana Kadar'}
                           </button>
                         </div>
                         {settings.lifeRule === 'endless-retry' && (
@@ -1620,48 +1660,63 @@ export function PartyShell({
                     ) : (
                       <>
                         <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
-                          {lang === 'en' ? 'Sequence & Life' : 'Sıralama & Kural'}
+                          {settings.format === 'single' && settings.selectedGames.length <= 1
+                            ? lang === 'en'
+                              ? 'Match Rule'
+                              : 'Tur Kuralı'
+                            : lang === 'en'
+                              ? 'Sequence'
+                              : 'Oyun Sırası'}
                         </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <button
-                            type="button"
-                            disabled={!isHost}
-                            onClick={() =>
-                              updateRoomSettings((p) => ({
-                                ...p,
-                                presetId: 'custom',
-                                orderMode: 'ordered',
-                              }))
-                            }
-                            className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-bold whitespace-nowrap transition-colors ${
-                              settings.orderMode === 'ordered'
-                                ? 'border-indigo-500 bg-indigo-500 text-white'
-                                : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300'
-                            }`}
-                          >
-                            <ListOrdered className="h-3.5 w-3.5 shrink-0" />
-                            <span>{lang === 'en' ? 'Ordered' : 'Sıralı'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!isHost}
-                            onClick={() =>
-                              updateRoomSettings((p) => ({
-                                ...p,
-                                presetId: 'custom',
-                                orderMode: 'shuffled',
-                              }))
-                            }
-                            className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-bold whitespace-nowrap transition-colors ${
-                              settings.orderMode === 'shuffled'
-                                ? 'border-indigo-500 bg-indigo-500 text-white'
-                                : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300'
-                            }`}
-                          >
-                            <Shuffle className="h-3.5 w-3.5 shrink-0" />
-                            <span>{lang === 'en' ? 'Shuffled' : 'Karışık'}</span>
-                          </button>
-                        </div>
+                        {settings.format === 'single' && settings.selectedGames.length <= 1 ? (
+                          <div className="flex min-h-[36px] items-center justify-between rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-100/70 dark:bg-zinc-950/60 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
+                            <span>{lang === 'en' ? 'Play Until Fail' : 'Yanana Kadar'}</span>
+                            <span className="text-[10px] font-normal text-zinc-500">
+                              {lang === 'en' ? '1 game selected' : '1 oyun seçili'}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              disabled={!isHost}
+                              onClick={() =>
+                                updateRoomSettings((p) => ({
+                                  ...p,
+                                  presetId: 'custom',
+                                  orderMode: 'ordered',
+                                }))
+                              }
+                              className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                                settings.orderMode === 'ordered'
+                                  ? 'border-indigo-500 bg-indigo-500 text-white'
+                                  : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300'
+                              }`}
+                            >
+                              <ListOrdered className="h-3.5 w-3.5 shrink-0" />
+                              <span>{lang === 'en' ? 'Ordered' : 'Sıralı'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!isHost}
+                              onClick={() =>
+                                updateRoomSettings((p) => ({
+                                  ...p,
+                                  presetId: 'custom',
+                                  orderMode: 'shuffled',
+                                }))
+                              }
+                              className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                                settings.orderMode === 'shuffled'
+                                  ? 'border-indigo-500 bg-indigo-500 text-white'
+                                  : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300'
+                              }`}
+                            >
+                              <Shuffle className="h-3.5 w-3.5 shrink-0" />
+                              <span>{lang === 'en' ? 'Shuffled' : 'Karışık'}</span>
+                            </button>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
@@ -1719,11 +1774,14 @@ export function PartyShell({
                             />
                             <span className="truncate">{t.games[g.id].title}</span>
                           </span>
-                          {active && settings.orderMode === 'ordered' && settings.format === 'marathon' && (
-                            <span className="font-mono-num text-[10px] font-bold opacity-75 shrink-0">
-                              {selIdx + 1}
-                            </span>
-                          )}
+                          {active &&
+                            settings.orderMode === 'ordered' &&
+                            (settings.format === 'marathon' ||
+                              (settings.format === 'sprint' && settings.selectedGames.length > 1)) && (
+                              <span className="font-mono-num text-[10px] font-bold opacity-75 shrink-0">
+                                {selIdx + 1}
+                              </span>
+                            )}
                         </button>
                       );
                     })}

@@ -131,13 +131,7 @@ export function resolveMatchGames(settings: PartyRoomSettings, seed: string): Ga
   }
 
   if (settings.format === 'sprint') {
-    const chosen =
-      pool.length === 1
-        ? pool[0]
-        : settings.orderMode === 'shuffled'
-          ? pool[Math.floor(rng() * pool.length)]
-          : pool[0];
-    return [chosen];
+    return settings.orderMode === 'shuffled' ? shuffle(pool) : [...pool];
   }
 
   // Marathon / Multi-Game Playlist (1..10 rounds)
@@ -150,6 +144,13 @@ export function resolveMatchGames(settings: PartyRoomSettings, seed: string): Ga
   return out;
 }
 
+export function formatSeriesLabel(series: PartySeriesMode, lang: 'tr' | 'en'): string {
+  if (lang === 'en') {
+    return `Bo${series}`;
+  }
+  return series === 1 ? 'Tek Maç' : `${series} Maç`;
+}
+
 export function formatRoomRuleSummary(settings: PartyRoomSettings, lang: 'tr' | 'en'): string {
   const lifeText =
     settings.lifeRule === 'endless-retry'
@@ -157,17 +158,25 @@ export function formatRoomRuleSummary(settings: PartyRoomSettings, lang: 'tr' | 
         ? 'Endless Retry'
         : 'Sınırsız Deneme'
       : lang === 'en'
-        ? '1 Life'
-        : 'Tek Hak';
+        ? 'Play Until Fail'
+        : 'Yanana Kadar';
 
   if (settings.format === 'single') {
-    const seriesLabel = `Bo${settings.seriesBestOf}`;
+    const seriesLabel = formatSeriesLabel(settings.seriesBestOf, lang);
     const formatLabel = lang === 'en' ? 'Single Game' : 'Tek Oyun';
     return `${formatLabel} · ${seriesLabel} · ${lifeText}`;
   }
 
   if (settings.format === 'sprint') {
-    const secLabel = lang === 'en' ? `${settings.sprintDurationSec}s Sprint` : `${settings.sprintDurationSec}sn Sprint`;
+    const gameCount = Math.max(1, settings.selectedGames.length);
+    const countPrefix =
+      gameCount > 1
+        ? lang === 'en'
+          ? `${gameCount} Games · `
+          : `${gameCount} Oyun · `
+        : '';
+    const secLabel =
+      lang === 'en' ? `${settings.sprintDurationSec}s Sprint` : `${settings.sprintDurationSec}sn Sprint`;
     const scoreText =
       settings.lifeRule === 'endless-retry'
         ? settings.sprintScoring === 'cumulative'
@@ -177,8 +186,8 @@ export function formatRoomRuleSummary(settings: PartyRoomSettings, lang: 'tr' | 
           : lang === 'en'
             ? 'Best Run'
             : 'En İyi Skor'
-        : lifeText;
-    return `${secLabel} · ${lifeText}${settings.lifeRule === 'endless-retry' ? ` · ${scoreText}` : ''}`;
+        : '';
+    return `${countPrefix}${secLabel} · ${lifeText}${scoreText ? ` · ${scoreText}` : ''}`;
   }
 
   const countLabel =
@@ -193,7 +202,9 @@ export function formatRoomRuleSummary(settings: PartyRoomSettings, lang: 'tr' | 
       : lang === 'en'
         ? 'Ordered'
         : 'Sıralı';
-  return `${countLabel} · ${orderLabel} · ${lifeText}`;
+  return settings.roundCount > 1
+    ? `${countLabel} · ${orderLabel} · ${lifeText}`
+    : `${countLabel} · ${lifeText}`;
 }
 
 export interface PartyPlayer {
