@@ -234,15 +234,6 @@ export function HubScreen({
 
             <button
               type="button"
-              onClick={onOpenRanked}
-              className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 dark:bg-emerald-500/10 dark:hover:bg-emerald-500/20 border border-emerald-500/40 dark:border-emerald-400/35 px-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300 transition-colors shrink-0"
-            >
-              <Shield className="h-3.5 w-3.5 shrink-0" />
-              <span className="whitespace-nowrap">1v1 ELO</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => onOpenLeaderboard('overall')}
               className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 border border-amber-500/35 dark:border-amber-400/30 px-3 text-xs font-semibold text-amber-800 dark:text-amber-300 transition-colors shrink-0"
             >
@@ -261,10 +252,10 @@ export function HubScreen({
           </div>
         </section>
 
-        {/* Featured Modes Row: Daily Challenge + Daily Marathon + 1v1 Party Room (Locked identical height across TR/EN) */}
+        {/* Featured Modes Row: Daily Challenge + Daily Marathon + 1v1 ELO Arena (Locked identical height across TR/EN) */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 mb-6 items-stretch">
-          {/* Daily Challenge Card (6 cols) */}
-          <div className="lg:col-span-6 h-full min-h-[152px] flex flex-col justify-between rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-amber-500/12 dark:via-[#111113] dark:to-[#111113] p-4 shadow-xs">
+          {/* Daily Challenge Card (5 cols) */}
+          <div className="lg:col-span-5 h-full min-h-[152px] flex flex-col justify-between rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-amber-500/12 dark:via-[#111113] dark:to-[#111113] p-4 shadow-xs">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-500/15 border border-amber-500/35 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
@@ -362,62 +353,64 @@ export function HubScreen({
                 )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onOpenGauntlet}
-              className="mt-3 group flex items-center justify-between whitespace-nowrap text-xs font-bold text-rose-700 dark:text-rose-400"
-            >
-              <span>{t.gauntletPlay}</span>
-              <ArrowUpRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-            </button>
-          </div>
-
-          {/* 1v1 Ranked ELO & Party Room Card (3 cols, identical height to Daily Marathon) */}
-          <div className="lg:col-span-3 h-full min-h-[152px] flex flex-col justify-between rounded-2xl border border-indigo-500/35 bg-gradient-to-br from-indigo-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-indigo-500/12 dark:via-[#111113] dark:to-[#111113] p-4 text-left">
-            <div className="min-w-0 w-full">
-              <div className="flex items-center justify-between gap-2 h-8">
-                <div className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
-                  <Users className="h-4 w-4" />
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenRanked}
-                  className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/25 transition-colors"
-                >
-                  <Shield className="h-3 w-3 shrink-0" />
-                  <span>{lang === 'en' ? 'Ranked ELO' : 'Dereceli ELO'}</span>
-                </button>
-              </div>
-              <h3 className="mt-2 font-display text-base font-bold text-[#18181B] dark:text-zinc-50 truncate">
-                {t.partyTitle}
-              </h3>
-              <p className="mt-0.5 text-xs text-[#52525B] dark:text-zinc-400 truncate">
-                {t.partySub}
-              </p>
-              <div className="mt-2 h-4 flex items-center gap-1.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 truncate">
-                <span className="truncate">
-                  {lang === 'en'
-                    ? 'Online 1v1 ELO · 3 Ladders'
-                    : 'Online 1v1 ELO · 3 Lig'}
-                </span>
-              </div>
-            </div>
-            <div className="mt-3 w-full flex items-center justify-between gap-2 whitespace-nowrap text-xs font-bold">
+            <div className="mt-3 pt-3 border-t border-rose-500/20 flex items-center h-[49px]">
               <button
                 type="button"
-                onClick={onOpenParty}
-                className="group inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-400 hover:underline"
+                onClick={onOpenGauntlet}
+                className="group flex w-full h-[36px] items-center justify-between whitespace-nowrap text-xs font-bold text-rose-700 dark:text-rose-400"
               >
-                <span>{t.partyPlay}</span>
+                <span>{t.gauntletPlay}</span>
                 <ArrowUpRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* 1v1 ELO Arena Hero Card (4 cols, primary ranked entry + subtle Private Room action) */}
+          <div
+            onClick={onOpenRanked}
+            className="lg:col-span-4 h-full min-h-[152px] flex flex-col justify-between rounded-2xl border border-emerald-500/45 hover:border-emerald-500/75 bg-gradient-to-br from-emerald-500/15 via-[#EAEDF1] to-[#EAEDF1] dark:from-emerald-500/14 dark:via-[#111113] dark:to-[#111113] p-4 text-left shadow-[0_0_24px_-8px_rgba(16,185,129,0.32)] dark:shadow-[0_0_28px_-8px_rgba(16,185,129,0.26)] transition-all cursor-pointer"
+          >
+            <div className="min-w-0 w-full">
+              <div className="flex items-center justify-between gap-2 h-8">
+                <div className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/20 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300">
+                  <Shield className="h-4 w-4" />
+                </div>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>{lang === 'en' ? 'Ranked' : 'Dereceli'}</span>
+                </span>
+              </div>
+              <h3 className="mt-2 font-display text-base font-bold text-[#18181B] dark:text-zinc-50 truncate">
+                1v1 ELO Arena
+              </h3>
+              <p className="mt-0.5 text-xs text-[#52525B] dark:text-zinc-400 truncate">
+                {lang === 'en'
+                  ? '3 Ladders · Live Matchmaking'
+                  : '3 Lig · Anlık Rakip Eşleştirme'}
+              </p>
+            </div>
+            <div className="mt-3 pt-3 border-t border-emerald-500/20 flex items-center justify-between gap-2 whitespace-nowrap">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenRanked();
+                }}
+                className="flex h-[36px] shrink-0 whitespace-nowrap items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-zinc-950 px-3.5 text-xs font-bold transition-colors active:scale-[0.99]"
+              >
+                <span>{lang === 'en' ? 'Find ELO Match' : 'ELO Maç Bul'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
               </button>
               <button
                 type="button"
-                onClick={onOpenRanked}
-                className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenParty();
+                }}
+                className="inline-flex h-[36px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[#52525B] dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-900/5 dark:hover:bg-white/5 transition-colors"
               >
-                <span>{lang === 'en' ? 'ELO Match' : 'ELO Maç'}</span>
-                <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                <Users className="h-3.5 w-3.5 shrink-0" />
+                <span>{lang === 'en' ? 'Private Room' : 'Özel Oda'}</span>
               </button>
             </div>
           </div>
