@@ -415,19 +415,35 @@ export function GameShell({
             className="block w-full h-full touch-canvas cursor-pointer"
           />
 
-          {/* Subtle Floating Start Hint (zero backdrop blur, zero card, 100% clear canvas view) */}
+          {/* Prominent Animated Floating Start Hint (upper-center clear zone, zero card/blur/dimming) */}
           {!gameOver && (
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-0 bottom-5 sm:bottom-7 z-20 flex flex-col items-center gap-0.5 px-4 text-center transition-opacity duration-200 ${
-                started ? 'opacity-0' : 'opacity-100'
-              }`}
+              className={`pointer-events-none absolute inset-x-0 z-20 flex flex-col items-center gap-1 px-4 text-center transition-opacity duration-200 ${
+                game.id === 'bottle-streak' ? 'top-14 sm:top-16' : 'top-5 sm:top-7'
+              } ${started ? 'opacity-0' : 'opacity-100'}`}
             >
-              <span className="animate-pulse font-display text-sm sm:text-base font-medium tracking-wide text-zinc-700/85 dark:text-zinc-200/85">
-                <span className="hidden sm:inline">{t.startClickPrompt}</span>
-                <span className="sm:hidden">{t.startTapPrompt}</span>
-              </span>
-              <span className="font-mono-num text-[10px] font-medium uppercase tracking-widest text-zinc-500/80 dark:text-zinc-400/75">
+              <div className="animate-start-hint inline-flex items-center gap-2.5">
+                <span
+                  className="h-2.5 w-2.5 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: game.accent,
+                    boxShadow: `0 0 12px ${game.accent}`,
+                  }}
+                />
+                <span className="font-display text-lg sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-white drop-shadow-[0_1px_8px_rgba(255,255,255,0.65)] dark:drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)]">
+                  <span className="hidden sm:inline">{t.startClickPrompt}</span>
+                  <span className="sm:hidden">{t.startTapPrompt}</span>
+                </span>
+                <span
+                  className="h-2.5 w-2.5 rounded-full shrink-0"
+                  style={{
+                    backgroundColor: game.accent,
+                    boxShadow: `0 0 12px ${game.accent}`,
+                  }}
+                />
+              </div>
+              <span className="font-mono-num text-[11px] sm:text-xs font-semibold uppercase tracking-widest text-zinc-600 dark:text-zinc-300/90 drop-shadow-[0_1px_4px_rgba(255,255,255,0.5)] dark:drop-shadow-[0_1px_8px_rgba(0,0,0,0.8)]">
                 {t.games[game.id].controlsHint}
               </span>
             </div>
