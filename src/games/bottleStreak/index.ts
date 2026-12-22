@@ -125,8 +125,8 @@ export function createBottleStreakGame(
     hitStop.reset();
     difficulty.reset();
 
-    // Seed visible targets ahead of the crosshair
-    spawnCursor = getCrosshairX() + 140;
+    // Seed visible targets well ahead of the crosshair so the player has fair reaction time
+    spawnCursor = getCrosshairX() + Math.max(320, Math.min(460, width * 0.44));
     targets.push({
       id: nextId++,
       x: spawnCursor,
