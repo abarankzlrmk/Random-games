@@ -2,6 +2,7 @@ import { supabase } from '../lib/supabase';
 import type { GameId, ScoreEntry } from '../types/arcade';
 import {
   clearGuestScores,
+  getAllEntries,
   getGuestBestScores,
   getLeaderboard,
   getTopScore,
@@ -331,6 +332,204 @@ export async function syncGuestScoresToAccount(
   }
 
   return existing;
+}
+
+export interface GlobalScoreEntry {
+  id: string;
+  userId?: string | null;
+  nickname: string;
+  totalScore: number;
+  gamesPlayed: number;
+  totalGames: number;
+  timestamp: number;
+  isSeeded?: boolean;
+}
+
+export interface GlobalLeaderboardFetchResult {
+  entries: GlobalScoreEntry[];
+  allEntries: GlobalScoreEntry[];
+  source: LeaderboardSource;
+  error?: string;
+}
+
+function aggregateGlobalEntries(
+  rows: Array<{
+    id: string;
+    gameId: GameId;
+    userId?: string | null;
+    nickname: string;
+    score: number;
+    timestamp: number;
+    isSeeded?: boolean;
+  }>,
+  gameIds: GameId[]
+): GlobalScoreEntry[] {
+  const validSet = new Set<GameId>(gameIds);
+  const byPlayer = new Map<
+    string,
+    {
+      id: string;
+      userId: string | null;
+      nickname: string;
+      latestTs: number;
+      bestByGame: Partial<Record<GameId, number>>;
+      isSeeded: boolean;
+    }
+  >();
+
+  for (const row of rows) {
+    if (!validSet.has(row.gameId)) continue;
+    const sc = Number(row.score) || 0;
+    if (sc <= 0) continue;
+    const key = row.userId
+      ? `uid:${row.userId}`
+      : `nick:${row.nickname.trim().toLowerCase()}`;
+    if (!key) continue;
+
+    let agg = byPlayer.get(key);
+    if (!agg) {
+      agg = {
+        id: `global-${key}`,
+        userId: row.userId ?? null,
+        nickname: row.nickname,
+        latestTs: row.timestamp,
+        bestByGame: {},
+        isSeeded: Boolean(row.isSeeded),
+      };
+      byPlayer.set(key, agg);
+    }
+
+    if (row.timestamp >= agg.latestTs) {
+      agg.latestTs = row.timestamp;
+      agg.nickname = row.nickname;
+    }
+    if (!row.isSeeded) {
+      agg.isSeeded = false;
+    }
+    const prev = agg.bestByGame[row.gameId] ?? 0;
+    if (sc > prev) {
+      agg.bestByGame[row.gameId] = sc;
+    }
+  }
+
+  const totalGames = gameIds.length;
+  const list: GlobalScoreEntry[] = [];
+  for (const agg of byPlayer.values()) {
+    let totalScore = 0;
+    let gamesPlayed = 0;
+    for (const id of gameIds) {
+      const val = agg.bestByGame[id] ?? 0;
+      if (val > 0) {
+        totalScore += val;
+        gamesPlayed += 1;
+      }
+    }
+    if (totalScore > 0) {
+      list.push({
+        id: agg.id,
+        userId: agg.userId,
+        nickname: agg.nickname,
+        totalScore,
+        gamesPlayed,
+        totalGames,
+        timestamp: agg.latestTs,
+        isSeeded: agg.isSeeded,
+      });
+    }
+  }
+
+  list.sort(
+    (a, b) =>
+      b.totalScore - a.totalScore ||
+      b.gamesPlayed - a.gamesPlayed ||
+      a.timestamp - b.timestamp
+  );
+  return list;
+}
+
+export function getLocalGlobalLeaderboard(gameIds: GameId[]): GlobalScoreEntry[] {
+  const flat: Array<{
+    id: string;
+    gameId: GameId;
+    userId?: string | null;
+    nickname: string;
+    score: number;
+    timestamp: number;
+    isSeeded?: boolean;
+  }> = [];
+
+  for (const id of gameIds) {
+    for (const e of getAllEntries(id)) {
+      flat.push({
+        id: e.id,
+        gameId: id,
+        userId: e.userId ?? null,
+        nickname: e.nickname,
+        score: e.score,
+        timestamp: e.timestamp,
+        isSeeded: e.isSeeded,
+      });
+    }
+  }
+  return aggregateGlobalEntries(flat, gameIds);
+}
+
+export async function fetchGlobalLeaderboard(
+  gameIds: GameId[],
+  limit = 20
+): Promise<GlobalLeaderboardFetchResult> {
+  const localAll = getLocalGlobalLeaderboard(gameIds);
+  if (!supabase) {
+    return {
+      entries: localAll.slice(0, 10),
+      allEntries: localAll,
+      source: 'local',
+    };
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('scores')
+      .select('id, game_id, user_id, nickname, score, created_at')
+      .order('score', { ascending: false })
+      .limit(2000);
+
+    if (error) {
+      return {
+        entries: localAll.slice(0, 10),
+        allEntries: localAll,
+        source: 'local',
+        error: error.message,
+      };
+    }
+
+    const mapped = ((data ?? []) as ScoreRow[]).map((row) => {
+      const ts = Date.parse(row.created_at);
+      return {
+        id: `sb-${row.id}`,
+        gameId: row.game_id as GameId,
+        userId: row.user_id ?? null,
+        nickname: row.nickname,
+        score: Number(row.score) || 0,
+        timestamp: Number.isFinite(ts) ? ts : Date.now(),
+        isSeeded: false,
+      };
+    });
+
+    const allEntries = aggregateGlobalEntries(mapped, gameIds);
+    return {
+      entries: allEntries.slice(0, limit),
+      allEntries,
+      source: 'online',
+    };
+  } catch (err) {
+    return {
+      entries: localAll.slice(0, 10),
+      allEntries: localAll,
+      source: 'local',
+      error: err instanceof Error ? err.message : 'Network error',
+    };
+  }
 }
 
 export async function fetchAllTopScores(

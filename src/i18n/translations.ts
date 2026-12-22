@@ -87,6 +87,15 @@ export interface Translations {
   youBadge: string;
   maxCombo: string;
   playGameBtn: (title: string) => string;
+  overallTab: string;
+  overallTitle: string;
+  overallSubtitle: string;
+  overallTop20: string;
+  overallLocalTop10: string;
+  gamesPlayedLabel: (played: number, total: number) => string;
+  yourOverallRank: (r: number) => string;
+  tryOverallTop20: string;
+  outsideTopNotice: string;
   nickWelcomeTitle: string;
   nickEditTitle: string;
   nickSubtitle: string;
@@ -197,6 +206,15 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     youBadge: 'Sen',
     maxCombo: 'Maks Kombo',
     playGameBtn: (title) => `${title} Oyna`,
+    overallTab: 'Genel Sıralama',
+    overallTitle: 'Toplam Puan Sıralaması',
+    overallSubtitle: 'Her oyundaki en iyi skorların toplamı',
+    overallTop20: 'Küresel En İyi 20',
+    overallLocalTop10: 'Yerel En İyi 10',
+    gamesPlayedLabel: (p, total) => `${p}/${total} oyun`,
+    yourOverallRank: (r) => `Genel Sıran: #${r}`,
+    tryOverallTop20: 'İlk 20’ye girmeye çalış',
+    outsideTopNotice: 'İlk 20 dışındasın — güncel yerin:',
     nickWelcomeTitle: 'Hoş Geldin, Şampiyon',
     nickEditTitle: 'Oyuncu Adını Düzenle',
     nickSubtitle: 'Skor tablolarında bu isimle yarışacaksın.',
@@ -364,6 +382,15 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     youBadge: 'You',
     maxCombo: 'Max Combo',
     playGameBtn: (title) => `Play ${title}`,
+    overallTab: 'Overall',
+    overallTitle: 'Total Score Leaderboard',
+    overallSubtitle: 'Sum of personal bests across all games',
+    overallTop20: 'Global Top 20',
+    overallLocalTop10: 'Local Top 10',
+    gamesPlayedLabel: (p, total) => `${p}/${total} games`,
+    yourOverallRank: (r) => `Overall Rank: #${r}`,
+    tryOverallTop20: 'Aim for the Top 20',
+    outsideTopNotice: 'Outside Top 20 — your current rank:',
     nickWelcomeTitle: 'Welcome, Challenger',
     nickEditTitle: 'Edit Player Name',
     nickSubtitle: 'This name appears on the global leaderboards.',

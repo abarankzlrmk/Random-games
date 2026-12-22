@@ -21,7 +21,7 @@ export default function App() {
   const { user, openAuthModal } = useAuth();
   const [profile, setProfile] = useState<PlayerProfile>(() => getProfile());
   const [activeGameId, setActiveGameId] = useState<GameId | null>(null);
-  const [leaderboardGameId, setLeaderboardGameId] = useState<GameId | null>(null);
+  const [leaderboardTarget, setLeaderboardTarget] = useState<GameId | 'overall' | null>(null);
   const [showNudge, setShowNudge] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
 
@@ -67,7 +67,7 @@ export default function App() {
           game={activeGame}
           muted={profile.muted}
           onBackToHub={() => setActiveGameId(null)}
-          onOpenLeaderboard={() => setLeaderboardGameId(activeGame.id)}
+          onOpenLeaderboard={() => setLeaderboardTarget(activeGame.id)}
           onToggleMute={handleToggleMute}
           onGuestRunFinished={handleGuestRunFinished}
         />
@@ -79,16 +79,16 @@ export default function App() {
             arcadeAudio.unlock();
             setActiveGameId(id);
           }}
-          onOpenLeaderboard={(id) => setLeaderboardGameId(id)}
+          onOpenLeaderboard={(id) => setLeaderboardTarget(id)}
           onToggleMute={handleToggleMute}
         />
       )}
 
-      {leaderboardGameId && (
+      {leaderboardTarget && (
         <LeaderboardModal
           games={GAMES}
-          initialGameId={leaderboardGameId}
-          onClose={() => setLeaderboardGameId(null)}
+          initialGameId={leaderboardTarget}
+          onClose={() => setLeaderboardTarget(null)}
           onPlayGame={(id) => {
             arcadeAudio.unlock();
             setActiveGameId(id);

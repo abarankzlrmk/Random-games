@@ -28,7 +28,7 @@ interface HubScreenProps {
   games: GameDefinition[];
   muted: boolean;
   onPlayGame: (id: GameId) => void;
-  onOpenLeaderboard: (id: GameId) => void;
+  onOpenLeaderboard: (id: GameId | 'overall') => void;
   onToggleMute: () => void;
 }
 
@@ -136,15 +136,16 @@ export function HubScreen({
       </header>
 
       <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-4 sm:pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
-        {/* Compact Intro / Profile Strip (no duplicate large title) */}
-        <section className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-5 sm:mb-6">
-          <p className="text-sm text-[#52525B] dark:text-zinc-400">
-            {t.brandSubtitle}
-          </p>
-
+        {/* Compact Profile & Total Score Strip */}
+        <section className="flex flex-wrap items-center justify-start sm:justify-end gap-2 mb-5 sm:mb-6">
           {/* Player Profile + Rating Pills */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex min-h-[40px] items-center gap-2.5 rounded-lg bg-[#EAEDF1] dark:bg-[#111113] border border-zinc-400/40 dark:border-zinc-800 px-3 py-1.5">
+            <button
+              type="button"
+              onClick={() => onOpenLeaderboard('overall')}
+              className="group flex min-h-[40px] items-center gap-2.5 rounded-lg bg-[#EAEDF1] dark:bg-[#111113] hover:bg-[#D5D9E0] dark:hover:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 hover:border-amber-500/50 dark:hover:border-amber-400/40 px-3 py-1.5 text-left transition-colors"
+              title={t.overallTitle}
+            >
               <div className="leading-tight">
                 <div className="text-[10px] font-medium uppercase tracking-wider text-[#52525B] dark:text-zinc-400">
                   {t.totalPoints} · {t.ranks[rating.rankKey]}
@@ -153,7 +154,19 @@ export function HubScreen({
                   {rating.total.toLocaleString()}
                 </div>
               </div>
-            </div>
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-400 group-hover:bg-amber-500/25 transition-colors">
+                <Trophy className="h-3.5 w-3.5" />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenLeaderboard('overall')}
+              className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 border border-amber-500/35 dark:border-amber-400/30 px-3 text-xs font-semibold text-amber-800 dark:text-amber-300 transition-colors shrink-0"
+            >
+              <Crown className="h-3.5 w-3.5 shrink-0" />
+              <span>{t.overallTab}</span>
+            </button>
 
             {isSignedIn ? (
               <button
