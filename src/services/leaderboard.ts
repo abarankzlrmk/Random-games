@@ -1,6 +1,11 @@
-import { isLocalTestMode, supabase } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
 import type { GameId, ScoreEntry } from '../types/arcade';
-import { getLeaderboard, getTopScore } from '../utils/storage';
+import {
+  clearGuestScores,
+  getGuestBestScores,
+  getLeaderboard,
+  getTopScore,
+} from '../utils/storage';
 
 export type LeaderboardSource = 'online' | 'local';
 
@@ -35,6 +40,7 @@ const GAME_COOLDOWN_MS = 1200;
 interface ScoreRow {
   id: string | number;
   game_id: string;
+  user_id?: string | null;
   nickname: string;
   score: number;
   max_combo: number | null;
@@ -45,19 +51,18 @@ const lastGameSubmitAt = new Map<GameId, number>();
 let lastSubmitFingerprint = { key: '', at: 0 };
 
 function sanitizeNickname(raw: string): string {
-  // Strip control characters and collapse whitespace
-  const cleaned = raw
+  return raw
     .replace(/[\u0000-\u001F\u007F]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 18);
-  return cleaned;
+    .slice(0, 14);
 }
 
 function mapRowToEntry(row: ScoreRow): ScoreEntry {
   const ts = Date.parse(row.created_at);
   return {
     id: `sb-${row.id}`,
+    userId: row.user_id ?? null,
     nickname: row.nickname,
     score: Number(row.score) || 0,
     maxCombo: Number(row.max_combo) || 0,
@@ -70,7 +75,9 @@ function dedupeBestPerPlayer(entries: ScoreEntry[], limit: number): ScoreEntry[]
   const seen = new Set<string>();
   const result: ScoreEntry[] = [];
   for (const entry of entries) {
-    const key = entry.nickname.trim().toLowerCase();
+    const key = entry.userId
+      ? `uid:${entry.userId}`
+      : `nick:${entry.nickname.trim().toLowerCase()}`;
     if (!key || seen.has(key)) continue;
     seen.add(key);
     result.push(entry);
@@ -83,14 +90,14 @@ export async function fetchLeaderboard(
   gameId: GameId,
   limit = 15
 ): Promise<LeaderboardFetchResult> {
-  if (isLocalTestMode || !supabase || !VALID_GAME_IDS.has(gameId)) {
+  if (!supabase || !VALID_GAME_IDS.has(gameId)) {
     return { entries: getLeaderboard(gameId), source: 'local' };
   }
 
   try {
     const { data, error } = await supabase
       .from('scores')
-      .select('id, game_id, nickname, score, max_combo, created_at')
+      .select('id, game_id, user_id, nickname, score, max_combo, created_at')
       .eq('game_id', gameId)
       .order('score', { ascending: false })
       .order('created_at', { ascending: true })
@@ -111,18 +118,20 @@ export async function fetchLeaderboard(
     return {
       entries: getLeaderboard(gameId),
       source: 'local',
-      error: err instanceof Error ? err.message : 'Ağ hatası',
+      error: err instanceof Error ? err.message : 'Network error',
     };
   }
 }
 
 export async function submitScoreOnline(
   gameId: GameId,
+  userId: string | null | undefined,
   nickname: string,
   score: number,
   maxCombo: number
 ): Promise<SubmitScoreOnlineResult> {
-  if (isLocalTestMode || !supabase) {
+  // Strictly block guest submissions to Supabase
+  if (!supabase || !userId) {
     return {
       synced: false,
       source: 'local',
@@ -131,14 +140,13 @@ export async function submitScoreOnline(
     };
   }
 
-  // Sanity checks
   if (!VALID_GAME_IDS.has(gameId)) {
     return {
       synced: false,
       source: 'local',
       onlineRank: null,
       onlineTopScore: null,
-      error: 'Geçersiz oyun kimliği',
+      error: 'Invalid game ID',
     };
   }
 
@@ -149,7 +157,7 @@ export async function submitScoreOnline(
       source: 'local',
       onlineRank: null,
       onlineTopScore: null,
-      error: 'Geçersiz takma ad',
+      error: 'Invalid nickname',
     };
   }
 
@@ -160,7 +168,7 @@ export async function submitScoreOnline(
       source: 'local',
       onlineRank: null,
       onlineTopScore: null,
-      error: 'Geçersiz skor',
+      error: 'Invalid score',
     };
   }
 
@@ -168,7 +176,7 @@ export async function submitScoreOnline(
 
   // Anti-spam duplicate burst guard
   const now = Date.now();
-  const fingerprint = `${gameId}:${cleanNick.toLowerCase()}:${cleanScore}`;
+  const fingerprint = `${gameId}:${userId}:${cleanScore}`;
   if (
     lastSubmitFingerprint.key === fingerprint &&
     now - lastSubmitFingerprint.at < DUPLICATE_WINDOW_MS
@@ -178,7 +186,7 @@ export async function submitScoreOnline(
       source: 'online',
       onlineRank: null,
       onlineTopScore: null,
-      error: 'Yinelenen skor engellendi',
+      error: 'Duplicate score blocked',
     };
   }
 
@@ -189,7 +197,7 @@ export async function submitScoreOnline(
       source: 'online',
       onlineRank: null,
       onlineTopScore: null,
-      error: 'Çok hızlı gönderim',
+      error: 'Too many requests',
     };
   }
 
@@ -199,6 +207,7 @@ export async function submitScoreOnline(
   try {
     const { error } = await supabase.from('scores').insert({
       game_id: gameId,
+      user_id: userId,
       nickname: cleanNick,
       score: cleanScore,
       max_combo: cleanCombo,
@@ -216,7 +225,9 @@ export async function submitScoreOnline(
 
     const board = await fetchLeaderboard(gameId, 15);
     const rankIdx = board.entries.findIndex(
-      (e) => e.nickname.trim().toLowerCase() === cleanNick.toLowerCase()
+      (e) =>
+        (e.userId && e.userId === userId) ||
+        (!e.userId && e.nickname.trim().toLowerCase() === cleanNick.toLowerCase())
     );
     const onlineTopScore = board.entries.length > 0 ? board.entries[0].score : cleanScore;
 
@@ -232,9 +243,94 @@ export async function submitScoreOnline(
       source: 'local',
       onlineRank: null,
       onlineTopScore: null,
-      error: err instanceof Error ? err.message : 'Ağ hatası',
+      error: err instanceof Error ? err.message : 'Network error',
     };
   }
+}
+
+export async function fetchUserBestScores(
+  userId: string
+): Promise<Partial<Record<GameId, number>>> {
+  if (!supabase || !userId) return {};
+
+  try {
+    const { data, error } = await supabase
+      .from('scores')
+      .select('game_id, score')
+      .eq('user_id', userId);
+
+    if (error || !data) return {};
+
+    const bests: Partial<Record<GameId, number>> = {};
+    for (const row of data as Array<{ game_id: string; score: number }>) {
+      const id = row.game_id as GameId;
+      if (!VALID_GAME_IDS.has(id)) continue;
+      const sc = Number(row.score) || 0;
+      if (sc > (bests[id] ?? 0)) {
+        bests[id] = sc;
+      }
+    }
+    return bests;
+  } catch {
+    return {};
+  }
+}
+
+export async function syncGuestScoresToAccount(
+  userId: string,
+  username: string,
+  gameIds: GameId[]
+): Promise<Partial<Record<GameId, number>>> {
+  if (!supabase || !userId) return {};
+
+  const cleanNick = sanitizeNickname(username);
+  const existing = await fetchUserBestScores(userId);
+  if (cleanNick.length < 2) return existing;
+
+  const guestBests = getGuestBestScores(gameIds);
+  const inserts: Array<{
+    game_id: GameId;
+    user_id: string;
+    nickname: string;
+    score: number;
+    max_combo: number;
+  }> = [];
+
+  for (const id of gameIds) {
+    const entry = guestBests[id];
+    if (!entry) continue;
+    const cleanScore = Math.floor(entry.score);
+    if (!Number.isFinite(cleanScore) || cleanScore <= 0 || cleanScore > MAX_SCORE_LIMIT) continue;
+    const prevOnline = existing[id] ?? 0;
+    if (cleanScore > prevOnline) {
+      inserts.push({
+        game_id: id,
+        user_id: userId,
+        nickname: cleanNick,
+        score: cleanScore,
+        max_combo: Math.max(0, Math.min(MAX_COMBO_LIMIT, Math.floor(entry.maxCombo || 0))),
+      });
+    }
+  }
+
+  if (inserts.length > 0) {
+    try {
+      const { error } = await supabase.from('scores').insert(inserts);
+      if (!error) {
+        for (const item of inserts) {
+          existing[item.game_id] = item.score;
+        }
+        clearGuestScores();
+      }
+    } catch {
+      // Keep guest scores if offline so they can sync later
+    }
+  } else {
+    // Nothing higher to push; clear stale guest cache
+    clearGuestScores();
+  }
+
+  return existing;
 }
 
 export async function fetchAllTopScores(
@@ -245,7 +341,7 @@ export async function fetchAllTopScores(
     localMap[id] = getTopScore(id);
   }
 
-  if (isLocalTestMode || !supabase) {
+  if (!supabase) {
     return { topByGame: localMap, source: 'local' };
   }
 
@@ -254,7 +350,7 @@ export async function fetchAllTopScores(
       gameIds.map(async (id) => {
         const { data, error } = await supabase!
           .from('scores')
-          .select('id, game_id, nickname, score, max_combo, created_at')
+          .select('id, game_id, user_id, nickname, score, max_combo, created_at')
           .eq('game_id', id)
           .order('score', { ascending: false })
           .order('created_at', { ascending: true })

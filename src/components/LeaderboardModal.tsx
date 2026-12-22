@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Award, Loader2, Medal, RefreshCw, Trophy, Wifi, WifiOff, X } from 'lucide-react';
 import type { GameDefinition, GameId, ScoreEntry } from '../types/arcade';
-import { formatRelativeTime, getLeaderboard, getPersonalBest } from '../utils/storage';
+import { formatRelativeTime, getGuestPersonalBest, getLeaderboard } from '../utils/storage';
 import { fetchLeaderboard, type LeaderboardSource } from '../services/leaderboard';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 
 interface LeaderboardModalProps {
   games: GameDefinition[];
   initialGameId: GameId;
-  nickname: string;
   onClose: () => void;
   onPlayGame?: (gameId: GameId) => void;
 }
@@ -16,11 +16,12 @@ interface LeaderboardModalProps {
 export function LeaderboardModal({
   games,
   initialGameId,
-  nickname,
   onClose,
   onPlayGame,
 }: LeaderboardModalProps) {
   const { t, lang } = useLanguage();
+  const { user, username, userBestScores } = useAuth();
+  const isSignedIn = Boolean(user && username);
   const [selectedId, setSelectedId] = useState<GameId>(initialGameId);
   const [entries, setEntries] = useState<ScoreEntry[]>(() => getLeaderboard(initialGameId));
   const [source, setSource] = useState<LeaderboardSource>('local');
@@ -48,27 +49,35 @@ export function LeaderboardModal({
     };
   }, [selectedId, refreshTick, loadBoard]);
 
-  const localPB = useMemo(() => getPersonalBest(selectedId, nickname), [selectedId, nickname]);
+  const isEntryCurrentUser = useCallback(
+    (entry: ScoreEntry): boolean => {
+      if (entry.isSeeded || !user) return false;
+      if (entry.userId) return entry.userId === user.id;
+      const clean = (username ?? '').trim().toLowerCase();
+      return clean.length > 0 && entry.nickname.trim().toLowerCase() === clean;
+    },
+    [user, username]
+  );
 
   const onlinePlayerBest = useMemo(() => {
-    const clean = nickname.trim().toLowerCase();
-    if (!clean) return 0;
+    if (!isSignedIn) return 0;
     let best = 0;
     for (const e of entries) {
-      if (!e.isSeeded && e.nickname.trim().toLowerCase() === clean && e.score > best) {
+      if (isEntryCurrentUser(e) && e.score > best) {
         best = e.score;
       }
     }
     return best;
-  }, [entries, nickname]);
+  }, [entries, isEntryCurrentUser, isSignedIn]);
 
-  const personalBest = Math.max(localPB, onlinePlayerBest);
+  const personalBest = isSignedIn
+    ? Math.max(userBestScores[selectedId] ?? 0, onlinePlayerBest)
+    : getGuestPersonalBest(selectedId);
 
   const playerRank = useMemo(() => {
-    const clean = nickname.trim().toLowerCase();
-    if (!clean) return -1;
-    return entries.findIndex((e) => !e.isSeeded && e.nickname.trim().toLowerCase() === clean);
-  }, [entries, nickname]);
+    if (!isSignedIn) return -1;
+    return entries.findIndex((e) => isEntryCurrentUser(e));
+  }, [entries, isEntryCurrentUser, isSignedIn]);
 
   const isOnline = source === 'online';
 
@@ -202,10 +211,7 @@ export function LeaderboardModal({
               )}
               {entries.map((entry, idx) => {
                 const rank = idx + 1;
-                const isPlayer =
-                  !entry.isSeeded &&
-                  nickname.trim().length > 0 &&
-                  entry.nickname.trim().toLowerCase() === nickname.trim().toLowerCase();
+                const isPlayer = isEntryCurrentUser(entry);
 
                 const rankStyle =
                   rank === 1

@@ -8,6 +8,7 @@ export type GameId =
 
 export interface ScoreEntry {
   id: string;
+  userId?: string | null;
   nickname: string;
   score: number;
   maxCombo: number;

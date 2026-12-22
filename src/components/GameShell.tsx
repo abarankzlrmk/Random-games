@@ -18,24 +18,23 @@ import type {
   MiniGameInstance,
   RecordScoreResult,
 } from '../types/arcade';
-import { getPersonalBest, recordScore } from '../utils/storage';
+import { getGuestPersonalBest, getTopScore, recordGuestScore } from '../utils/storage';
 import { getGameOverCommentary } from '../utils/commentary';
 import { arcadeAudio } from '../utils/audio';
-import { submitScoreOnline } from '../services/leaderboard';
-import { isSupabaseConfigured } from '../lib/supabase';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 import { ThemeLangControls } from './ThemeLangControls';
 
 interface GameShellProps {
   game: GameDefinition;
-  nickname: string;
   muted: boolean;
   onBackToHub: () => void;
   onOpenLeaderboard: () => void;
   onToggleMute: () => void;
+  onGuestRunFinished?: () => void;
 }
 
-type SyncState = 'idle' | 'syncing' | 'online' | 'local';
+type SyncState = 'idle' | 'syncing' | 'online' | 'guest' | 'local';
 
 interface GameOverState {
   summary: GameOverSummary;
@@ -47,33 +46,53 @@ interface GameOverState {
 
 export function GameShell({
   game,
-  nickname,
   muted,
   onBackToHub,
   onOpenLeaderboard,
   onToggleMute,
+  onGuestRunFinished,
 }: GameShellProps) {
   const { t, lang } = useLanguage();
+  const { user, username, userBestScores, recordSignedInRun, openAuthModal } = useAuth();
+  const isSignedIn = Boolean(user && username);
+
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const instanceRef = useRef<MiniGameInstance | null>(null);
   const restartReadyAtRef = useRef<number>(0);
   const runIdRef = useRef<number>(0);
 
+  const readCurrentPB = useCallback((): number => {
+    return isSignedIn ? userBestScores[game.id] ?? 0 : getGuestPersonalBest(game.id);
+  }, [game.id, isSignedIn, userBestScores]);
+
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
   const [multiplier, setMultiplier] = useState(1);
-  const [personalBest, setPersonalBest] = useState(() => getPersonalBest(game.id, nickname));
+  const [personalBest, setPersonalBest] = useState(() => readCurrentPB());
   const [gameOver, setGameOver] = useState<GameOverState | null>(null);
 
   const gameOverRef = useRef<GameOverState | null>(null);
   gameOverRef.current = gameOver;
 
-  const nicknameRef = useRef(nickname);
-  nicknameRef.current = nickname;
+  const isSignedInRef = useRef(isSignedIn);
+  isSignedInRef.current = isSignedIn;
+
+  const userBestRef = useRef(userBestScores);
+  userBestRef.current = userBestScores;
+
+  const recordSignedInRunRef = useRef(recordSignedInRun);
+  recordSignedInRunRef.current = recordSignedInRun;
+
+  const onGuestRunFinishedRef = useRef(onGuestRunFinished);
+  onGuestRunFinishedRef.current = onGuestRunFinished;
 
   const langRef = useRef(lang);
   langRef.current = lang;
+
+  useEffect(() => {
+    setPersonalBest(readCurrentPB());
+  }, [readCurrentPB]);
 
   const handleRestart = useCallback(() => {
     runIdRef.current += 1;
@@ -81,7 +100,9 @@ export function GameShell({
     setScore(0);
     setCombo(0);
     setMultiplier(1);
-    setPersonalBest(getPersonalBest(game.id, nicknameRef.current));
+    setPersonalBest(
+      isSignedInRef.current ? userBestRef.current[game.id] ?? 0 : getGuestPersonalBest(game.id)
+    );
     instanceRef.current?.restart();
   }, [game.id]);
 
@@ -96,7 +117,9 @@ export function GameShell({
     setScore(0);
     setCombo(0);
     setMultiplier(1);
-    setPersonalBest(getPersonalBest(game.id, nicknameRef.current));
+    setPersonalBest(
+      isSignedInRef.current ? userBestRef.current[game.id] ?? 0 : getGuestPersonalBest(game.id)
+    );
 
     const instance = game.factory(canvas, {
       onScoreChange: (newScore, newCombo, newMult) => {
@@ -106,7 +129,23 @@ export function GameShell({
       },
       onGameOver: (summary) => {
         const currentRunId = ++runIdRef.current;
-        const res = recordScore(game.id, nicknameRef.current, summary.score, summary.maxCombo);
+        const signedInNow = isSignedInRef.current;
+        const previousPB = signedInNow
+          ? userBestRef.current[game.id] ?? 0
+          : getGuestPersonalBest(game.id);
+        const topScoreLocal = getTopScore(game.id)?.score ?? 0;
+
+        const res: RecordScoreResult = signedInNow
+          ? {
+              rank: null,
+              isNewPB: summary.score > previousPB,
+              beatRank1: summary.score > topScoreLocal && summary.score > 0,
+              previousPB,
+              topScore: Math.max(topScoreLocal, summary.score),
+              entries: [],
+            }
+          : recordGuestScore(game.id, summary.score, summary.maxCombo);
+
         const commentary = getGameOverCommentary({
           score: summary.score,
           maxCombo: summary.maxCombo,
@@ -122,34 +161,42 @@ export function GameShell({
         setPersonalBest(Math.max(res.previousPB, summary.score));
         restartReadyAtRef.current = performance.now() + 260;
 
-        const shouldSync = summary.score > 0 && isSupabaseConfigured;
-        setGameOver({
-          summary,
-          result: res,
-          commentary,
-          syncState: shouldSync ? 'syncing' : 'local',
-          onlineRank: null,
-        });
+        if (signedInNow && summary.score > 0) {
+          setGameOver({
+            summary,
+            result: res,
+            commentary,
+            syncState: 'syncing',
+            onlineRank: null,
+          });
 
-        if (shouldSync) {
-          submitScoreOnline(game.id, nicknameRef.current, summary.score, summary.maxCombo).then(
-            (onlineRes) => {
-              if (runIdRef.current !== currentRunId) return;
-              setGameOver((prev) => {
-                if (!prev) return prev;
-                return {
-                  ...prev,
-                  syncState: onlineRes.synced ? 'online' : 'local',
-                  onlineRank: onlineRes.onlineRank,
-                  result: {
-                    ...prev.result,
-                    rank: onlineRes.synced ? onlineRes.onlineRank : prev.result.rank,
-                    topScore: onlineRes.onlineTopScore ?? prev.result.topScore,
-                  },
-                };
-              });
-            }
-          );
+          recordSignedInRunRef.current(game.id, summary.score, summary.maxCombo).then((onlineRes) => {
+            if (runIdRef.current !== currentRunId) return;
+            setGameOver((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                syncState: onlineRes.synced ? 'online' : 'local',
+                onlineRank: onlineRes.onlineRank,
+                result: {
+                  ...prev.result,
+                  rank: onlineRes.synced ? onlineRes.onlineRank : prev.result.rank,
+                  topScore: onlineRes.onlineTopScore ?? prev.result.topScore,
+                },
+              };
+            });
+          });
+        } else {
+          setGameOver({
+            summary,
+            result: res,
+            commentary,
+            syncState: signedInNow ? 'local' : 'guest',
+            onlineRank: null,
+          });
+          if (!signedInNow) {
+            onGuestRunFinishedRef.current?.();
+          }
         }
       },
     });
@@ -400,6 +447,18 @@ export function GameShell({
                         <WifiOff className="w-3 h-3" />
                         {t.savedOffline}
                       </span>
+                    )}
+                    {gameOver.syncState === 'guest' && (
+                      <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                        <span>{t.guestSavedLocal}</span>
+                        <button
+                          type="button"
+                          onClick={() => openAuthModal('signup')}
+                          className="font-semibold text-amber-600 dark:text-amber-400 underline underline-offset-2 hover:opacity-80"
+                        >
+                          {t.guestSignInToRank}
+                        </button>
+                      </div>
                     )}
                   </div>
                 )}

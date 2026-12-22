@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   Crown,
-  Edit3,
+  LogIn,
   Trophy,
+  User,
   Volume2,
   VolumeX,
   Wifi,
@@ -11,32 +12,36 @@ import {
   Zap,
 } from 'lucide-react';
 import type { GameDefinition, GameId, ScoreEntry } from '../types/arcade';
-import { getPersonalBest, getTopScore, getTotalArcadeRating } from '../utils/storage';
+import {
+  getGuestBestScores,
+  getGuestPersonalBest,
+  getRatingFromScores,
+  getTopScore,
+} from '../utils/storage';
 import { fetchAllTopScores, type LeaderboardSource } from '../services/leaderboard';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 import { GameCardPreview } from './GameCardPreview';
 import { ThemeLangControls } from './ThemeLangControls';
 
 interface HubScreenProps {
   games: GameDefinition[];
-  nickname: string;
   muted: boolean;
   onPlayGame: (id: GameId) => void;
   onOpenLeaderboard: (id: GameId) => void;
-  onEditNickname: () => void;
   onToggleMute: () => void;
 }
 
 export function HubScreen({
   games,
-  nickname,
   muted,
   onPlayGame,
   onOpenLeaderboard,
-  onEditNickname,
   onToggleMute,
 }: HubScreenProps) {
   const { t } = useLanguage();
+  const { user, username, userBestScores, openAuthModal, openAccountModal } = useAuth();
+  const isSignedIn = Boolean(user && username);
 
   const [topByGame, setTopByGame] = useState<Partial<Record<GameId, ScoreEntry | null>>>(() => {
     const initial: Partial<Record<GameId, ScoreEntry | null>> = {};
@@ -59,10 +64,19 @@ export function HubScreen({
     };
   }, [games]);
 
-  const rating = getTotalArcadeRating(
-    games.map((g) => g.id),
-    nickname
-  );
+  const gameIds = games.map((g) => g.id);
+  const scoresByGame: Partial<Record<GameId, number>> = {};
+  if (isSignedIn) {
+    for (const id of gameIds) {
+      scoresByGame[id] = userBestScores[id] ?? 0;
+    }
+  } else {
+    const guestBests = getGuestBestScores(gameIds);
+    for (const id of gameIds) {
+      scoresByGame[id] = guestBests[id]?.score ?? 0;
+    }
+  }
+  const rating = getRatingFromScores(scoresByGame, gameIds);
 
   return (
     <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#D8DCE2] dark:bg-[#09090b] text-[#18181B] dark:text-zinc-50 transition-colors duration-200">
@@ -79,13 +93,13 @@ export function HubScreen({
             </span>
           </div>
 
-          {/* Right Utility Controls: Lang | Theme | Mute */}
+          {/* Right Utility Controls: Lang | Theme | Mute | Auth */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <ThemeLangControls />
+            <ThemeLangControls compact />
             <button
               type="button"
               onClick={onToggleMute}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-50 transition-colors"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/40 dark:border-zinc-800 text-[#52525B] dark:text-zinc-300 hover:text-[#18181B] dark:hover:text-zinc-50 transition-colors"
               title={muted ? t.unmute : t.mute}
               aria-label={muted ? t.unmute : t.mute}
             >
@@ -95,6 +109,28 @@ export function HubScreen({
                 <Volume2 className="w-4 h-4" />
               )}
             </button>
+            {isSignedIn ? (
+              <button
+                type="button"
+                onClick={openAccountModal}
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/50 dark:border-zinc-700 px-2.5 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors max-w-[140px]"
+                title={t.accountTitle}
+              >
+                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-500" />
+                <span className="truncate">{username}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openAuthModal('signup')}
+                aria-label={t.authSignInSignUp}
+                title={t.authSignInSignUp}
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 px-2.5 sm:px-3 text-xs font-semibold transition-colors"
+              >
+                <LogIn className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">{t.authSignInSignUp}</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -119,16 +155,31 @@ export function HubScreen({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onEditNickname}
-              className="flex min-h-[40px] items-center gap-2 rounded-lg bg-[#EAEDF1] dark:bg-[#111113] hover:bg-[#D5D9E0] dark:hover:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 px-3 text-sm font-medium text-[#18181B] dark:text-zinc-100 transition-colors shrink-0"
-              title={t.editNickname}
-            >
-              <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-500" />
-              <span>{nickname || t.defaultPlayer}</span>
-              <Edit3 className="w-3.5 h-3.5 shrink-0 text-[#52525B] dark:text-zinc-400" />
-            </button>
+            {isSignedIn ? (
+              <button
+                type="button"
+                onClick={openAccountModal}
+                className="flex min-h-[40px] items-center gap-2 rounded-lg bg-[#EAEDF1] dark:bg-[#111113] hover:bg-[#D5D9E0] dark:hover:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 px-3 text-sm font-medium text-[#18181B] dark:text-zinc-100 transition-colors shrink-0"
+                title={t.accountTitle}
+              >
+                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-500" />
+                <span>{username}</span>
+                <User className="w-3.5 h-3.5 shrink-0 text-[#52525B] dark:text-zinc-400" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openAuthModal('signup')}
+                className="flex min-h-[40px] items-center gap-2 rounded-lg bg-[#EAEDF1] dark:bg-[#111113] hover:bg-[#D5D9E0] dark:hover:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 px-3 text-xs font-medium text-[#52525B] dark:text-zinc-300 transition-colors shrink-0"
+              >
+                <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" />
+                <span>{t.guestBadge}</span>
+                <span className="text-zinc-400 dark:text-zinc-600">·</span>
+                <span className="font-semibold text-[#18181B] dark:text-zinc-100">
+                  {t.authSignInSignUp}
+                </span>
+              </button>
+            )}
           </div>
         </section>
 
@@ -136,7 +187,9 @@ export function HubScreen({
         <main className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {games.map((game) => {
             const gt = t.games[game.id];
-            const pb = getPersonalBest(game.id, nickname);
+            const pb = isSignedIn
+              ? userBestScores[game.id] ?? 0
+              : getGuestPersonalBest(game.id);
             const top = topByGame[game.id] ?? getTopScore(game.id);
 
             return (

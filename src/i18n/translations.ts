@@ -102,6 +102,50 @@ export interface Translations {
   phaseLabels: readonly [string, string, string, string, string];
   phaseBadge: (num: number) => string;
   tapSpace: string;
+  // Auth & Guest Mode
+  authSignInSignUp: string;
+  authTabLogin: string;
+  authTabSignup: string;
+  authTitleLogin: string;
+  authTitleSignup: string;
+  authSubtitle: string;
+  authContinueGoogle: string;
+  authOrEmail: string;
+  authEmailLabel: string;
+  authEmailPlaceholder: string;
+  authEmailNote: string;
+  authPasswordLabel: string;
+  authPasswordPlaceholder: string;
+  authUsernameLabel: string;
+  authUsernamePlaceholder: string;
+  authUsernameHint: string;
+  authSubmitLogin: string;
+  authSubmitSignup: string;
+  authErrSupabaseMissing: string;
+  authErrUsernameShort: string;
+  authErrUsernameLong: string;
+  authErrUsernameTaken: string;
+  authErrEmailInvalid: string;
+  authErrEmailTaken: string;
+  authErrPasswordShort: string;
+  authErrInvalidCreds: string;
+  authErrUnknown: string;
+  chooseUsernameTitle: string;
+  chooseUsernameSubtitle: string;
+  chooseUsernameBtn: string;
+  accountTitle: string;
+  accountRenameLabel: string;
+  accountRenameBtn: string;
+  accountRenamedOk: string;
+  accountSignOut: string;
+  accountSyncedHint: string;
+  guestBadge: string;
+  guestSavedLocal: string;
+  guestSignInToRank: string;
+  nudgeTitle: string;
+  nudgeSubtitle: string;
+  nudgeCta: string;
+  nudgeLater: string;
 }
 
 export const TRANSLATIONS: Record<Lang, Translations> = {
@@ -226,6 +270,49 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     phaseLabels: ['', 'HIZLANIYOR!', 'TEMPO ARTTI!', 'ATEŞ HATTINDA!', 'DELİ MODU!'],
     phaseBadge: (n) => `FAZ ${n}`,
     tapSpace: 'DOKUN / SPACE',
+    authSignInSignUp: 'Giriş / Kayıt',
+    authTabLogin: 'Giriş Yap',
+    authTabSignup: 'Kayıt Ol',
+    authTitleLogin: 'Hesabına Giriş Yap',
+    authTitleSignup: '10 Saniyede Kayıt Ol',
+    authSubtitle: 'Skorların tüm cihazlarda kaydedilsin ve canlı sıralamada yarış.',
+    authContinueGoogle: 'Google ile Devam Et',
+    authOrEmail: 'veya e-posta ile',
+    authEmailLabel: 'E-posta',
+    authEmailPlaceholder: 'ornek@mail.com',
+    authEmailNote: 'Şifreni unutursan sıfırlama için geçerli bir e-posta kullan.',
+    authPasswordLabel: 'Şifre',
+    authPasswordPlaceholder: 'En az 6 karakter',
+    authUsernameLabel: 'Benzersiz Takma Ad',
+    authUsernamePlaceholder: 'Örn: RefleksBeyi',
+    authUsernameHint: 'En fazla 14 karakter. Tüm oyuncular arasında tekildir.',
+    authSubmitLogin: 'Giriş Yap',
+    authSubmitSignup: 'Kayıt Ol ve Başla',
+    authErrSupabaseMissing: 'Sunucu bağlantısı yapılandırılmadı.',
+    authErrUsernameShort: 'Takma ad en az 2 karakter olmalı.',
+    authErrUsernameLong: 'Takma ad en fazla 14 karakter olabilir.',
+    authErrUsernameTaken: 'Bu takma ad zaten alınmış. Başka bir tane dene.',
+    authErrEmailInvalid: 'Geçerli bir e-posta adresi gir.',
+    authErrEmailTaken: 'Bu e-posta ile zaten bir hesap var. Giriş yapmayı dene.',
+    authErrPasswordShort: 'Şifre en az 6 karakter olmalı.',
+    authErrInvalidCreds: 'E-posta veya şifre hatalı.',
+    authErrUnknown: 'İşlem tamamlanamadı. Lütfen tekrar dene.',
+    chooseUsernameTitle: 'Benzersiz Takma Adını Seç',
+    chooseUsernameSubtitle: 'Sıralamalarda ve skor kartlarında bu isimle görüneceksin.',
+    chooseUsernameBtn: 'Kaydet ve Devam Et',
+    accountTitle: 'Oyuncu Hesabı',
+    accountRenameLabel: 'Takma Adı Değiştir',
+    accountRenameBtn: 'Güncelle',
+    accountRenamedOk: 'Takma ad güncellendi.',
+    accountSignOut: 'Çıkış Yap',
+    accountSyncedHint: 'Skorların hesabına bağlı ve güvenle saklanıyor.',
+    guestBadge: 'Misafir',
+    guestSavedLocal: 'Yerel kaydedildi (sıralama için giriş yap)',
+    guestSignInToRank: 'Sıralamaya Gir',
+    nudgeTitle: 'Puanların kaydedilsin, sıralamada yerini al!',
+    nudgeSubtitle: 'Şimdiye kadarki yerel rekorların otomatik olarak hesabına aktarılır.',
+    nudgeCta: 'Giriş Yap / Kayıt Ol',
+    nudgeLater: 'Daha sonra',
   },
   en: {
     brandSubtitle: 'One tap. Zero mistakes. 6 viral reflex games.',
@@ -348,6 +435,49 @@ export const TRANSLATIONS: Record<Lang, Translations> = {
     phaseLabels: ['', 'SPEEDING UP!', 'TEMPO RISING!', 'ON FIRE!', 'INSANE MODE!'],
     phaseBadge: (n) => `PHASE ${n}`,
     tapSpace: 'TAP / SPACE',
+    authSignInSignUp: 'Sign In / Sign Up',
+    authTabLogin: 'Sign In',
+    authTabSignup: 'Sign Up',
+    authTitleLogin: 'Sign In to Your Account',
+    authTitleSignup: 'Create Account in 10 Seconds',
+    authSubtitle: 'Save your scores across devices and climb the live leaderboard.',
+    authContinueGoogle: 'Continue with Google',
+    authOrEmail: 'or with email',
+    authEmailLabel: 'Email',
+    authEmailPlaceholder: 'you@example.com',
+    authEmailNote: 'Use a real email if you want password recovery.',
+    authPasswordLabel: 'Password',
+    authPasswordPlaceholder: 'At least 6 characters',
+    authUsernameLabel: 'Unique Nickname',
+    authUsernamePlaceholder: 'e.g. ReflexAce',
+    authUsernameHint: 'Max 14 characters. Strictly unique across all players.',
+    authSubmitLogin: 'Sign In',
+    authSubmitSignup: 'Sign Up & Play',
+    authErrSupabaseMissing: 'Cloud server is not configured.',
+    authErrUsernameShort: 'Nickname must be at least 2 characters.',
+    authErrUsernameLong: 'Nickname can be at most 14 characters.',
+    authErrUsernameTaken: 'This nickname is already taken. Try another one.',
+    authErrEmailInvalid: 'Please enter a valid email address.',
+    authErrEmailTaken: 'An account with this email already exists. Try signing in.',
+    authErrPasswordShort: 'Password must be at least 6 characters.',
+    authErrInvalidCreds: 'Incorrect email or password.',
+    authErrUnknown: 'Could not complete the request. Please try again.',
+    chooseUsernameTitle: 'Choose Your Unique Nickname',
+    chooseUsernameSubtitle: 'This name will appear on the live leaderboards.',
+    chooseUsernameBtn: 'Save & Continue',
+    accountTitle: 'Player Account',
+    accountRenameLabel: 'Change Nickname',
+    accountRenameBtn: 'Update',
+    accountRenamedOk: 'Nickname updated.',
+    accountSignOut: 'Sign Out',
+    accountSyncedHint: 'Your scores are permanently tied to your account.',
+    guestBadge: 'Guest',
+    guestSavedLocal: 'Saved locally (sign in to rank globally)',
+    guestSignInToRank: 'Join Leaderboard',
+    nudgeTitle: 'Save your scores and climb the leaderboard!',
+    nudgeSubtitle: 'Your local personal bests will be synced automatically.',
+    nudgeCta: 'Sign In / Sign Up',
+    nudgeLater: 'Maybe later',
   },
 };
 
