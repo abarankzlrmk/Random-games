@@ -16,10 +16,13 @@ import { DifficultyTracker, getEscalatedAccent } from '../../utils/difficulty';
 import { getCanvasStrings } from '../../i18n/translations';
 import { isDarkTheme } from '../../context/ThemeContext';
 
+type GateSpeedKind = 'slow' | 'normal' | 'fast';
+
 interface Gate {
   x: number;
   phase: number;
   speed: number;
+  speedKind: GateSpeedKind;
   gapMin: number;
   gapMax: number;
   offsetAmp: number;
@@ -60,6 +63,8 @@ export function createRazorGapGame(
   let dashTimer = 0;
   let dashCooldown = 0;
   let scrollSpeed = 220;
+  let lastGatePhase = 0;
+  let lastSpeedKind: GateSpeedKind = 'normal';
   let gates: Gate[] = [];
   let speedLines: { x: number; y: number; len: number; speed: number }[] = [];
 
@@ -69,12 +74,79 @@ export function createRazorGapGame(
   const getGateWidth = () => (width < 520 ? 18 : 24);
   const getOrbVisualRadius = () => (width < 520 ? 11 : 13);
   const getOrbHitRadius = () => (width < 520 ? 8.5 : 10); // Proportionally forgiving hitbox
-  const getGateSpacing = () => {
-    // Always fit ~3 upcoming gates ahead on BOTH Mobile (360x640) and PC (1280x800)
+  const getBaseGateSpacing = () => {
+    // Logical average spacing (~3 upcoming gates ahead on BOTH Mobile 360x640 and PC 1280x800)
     const span = getAheadSpan();
-    return Math.max(88, span * (0.31 - diffFactor * 0.055));
+    return Math.max(88, span * (0.315 - diffFactor * 0.055));
   };
-  const getGateIntervalSec = () => Math.max(0.56, 1.04 - diffFactor * 0.46);
+  const getMinReachableSpacing = () =>
+    Math.max(getGateWidth() * 2.7, getOrbVisualRadius() * 4.4, getAheadSpan() * 0.195);
+  const getGateIntervalSec = () => Math.max(0.54, 1.04 - diffFactor * 0.48);
+
+  function pickSpeedKind(): GateSpeedKind {
+    const r = Math.random();
+    // Early warm-up: mostly normal & occasional slow/fast so player reads the cue easily
+    if (gatesCleared < 5 && score < 500) {
+      if (r < 0.22) return 'slow';
+      if (r < 0.40) return 'fast';
+      return 'normal';
+    }
+    // Mid run: balanced lively mix
+    if (gatesCleared < 14 && score < 1800) {
+      if (lastSpeedKind === 'fast' && r < 0.45) return 'slow'; // snappy -> bait rhythm
+      if (r < 0.28) return 'slow';
+      if (r < 0.62) return 'fast';
+      return 'normal';
+    }
+    // High score: strong unpredictable rhythm with frequent fast -> slow bait transitions
+    if (lastSpeedKind === 'fast' && r < 0.55) return 'slow';
+    if (lastSpeedKind === 'slow' && r < 0.52) return 'fast';
+    if (r < 0.34) return 'slow';
+    if (r < 0.72) return 'fast';
+    return 'normal';
+  }
+
+  function pickDistinctPhase(preferred?: number): number {
+    if (preferred !== undefined) {
+      lastGatePhase = preferred;
+      return preferred;
+    }
+    let next = Math.random() * Math.PI * 2;
+    for (let i = 0; i < 10; i++) {
+      const cand = Math.random() * Math.PI * 2;
+      let diff = Math.abs((cand - lastGatePhase) % (Math.PI * 2));
+      if (diff > Math.PI) diff = Math.PI * 2 - diff;
+      if (diff >= 1.1) {
+        next = cand;
+        break;
+      }
+    }
+    lastGatePhase = next;
+    return next;
+  }
+
+  function pickVariableSpacing(base: number): number {
+    const minSafe = getMinReachableSpacing();
+    const roll = Math.random();
+    let mult = 1;
+    // Early: readable medium + occasional breather
+    if (gatesCleared < 5 && score < 500) {
+      if (roll < 0.22) mult = 1.28 + Math.random() * 0.16; // breather
+      else if (roll < 0.40) mult = 0.84 + Math.random() * 0.12; // mild tighten
+      else mult = 0.96 + Math.random() * 0.22; // medium
+    } else if (gatesCleared < 14 && score < 1800) {
+      // Mid: tight cluster / medium / wide breather
+      if (roll < 0.30) mult = 0.68 + Math.random() * 0.13;
+      else if (roll < 0.52) mult = 1.28 + Math.random() * 0.24;
+      else mult = 0.92 + Math.random() * 0.24;
+    } else {
+      // High score: brisk tight clusters punctuated by deceptive wide breathers
+      if (roll < 0.42) mult = 0.64 + Math.random() * 0.13;
+      else if (roll < 0.64) mult = 1.26 + Math.random() * 0.32;
+      else mult = 0.86 + Math.random() * 0.24;
+    }
+    return Math.max(minSafe, base * mult);
+  }
 
   function initSpeedLines(): void {
     speedLines = Array.from({ length: 22 }, () => ({
@@ -96,42 +168,62 @@ export function createRazorGapGame(
     return Math.sin(g.offsetPhase) * g.offsetAmp;
   }
 
-  function makeGate(atX: number, phaseVal: number, isPairMember = false): Gate {
+  function makeGate(
+    atX: number,
+    phaseVal: number,
+    isPairMember = false,
+    forcedSpeedKind?: GateSpeedKind
+  ): Gate {
     // Proportional passable floor so Mobile & PC share exact gap-to-orb ratio
     const hitD = getOrbHitRadius() * 2;
-    const minPassableGap = hitD * 2.8;
-    const maxGap = Math.max(minPassableGap, hitD * (5.4 - diffFactor * 2.2));
+    const minPassableGap = hitD * 2.65;
+    const maxGap = Math.max(minPassableGap, hitD * (5.35 - diffFactor * 2.3));
+    const speedKind = forcedSpeedKind ?? pickSpeedKind();
+    lastSpeedKind = speedKind;
+
+    const baseJawSpeed = 2.45 + diffFactor * 2.65;
+    const speedMult = speedKind === 'slow' ? 0.62 : speedKind === 'fast' ? 1.42 : 1.0;
+
+    // Gentle vertical drift starts mid-game and stays modest on fast gates for fairness
     const oscAmp =
       !isPairMember && difficulty.tier >= 1
-        ? Math.min(20, (maxGap - hitD * 1.8) * 0.36)
+        ? Math.min(speedKind === 'fast' ? 13 : 20, (maxGap - hitD * 1.8) * 0.36)
         : 0;
+
     return {
       x: atX,
       phase: phaseVal,
-      speed: 2.6 + diffFactor * 2.7 + Math.random() * 0.35,
+      speed: baseJawSpeed * speedMult + (Math.random() - 0.5) * 0.18,
+      speedKind,
       gapMin: 6,
       gapMax: maxGap,
       offsetAmp: Math.max(0, oscAmp),
-      offsetSpeed: 2.0 + diffFactor * 1.2,
+      offsetSpeed: (1.85 + diffFactor * 1.2) * (speedKind === 'slow' ? 0.78 : 1.0),
       offsetPhase: Math.random() * Math.PI * 2,
       passed: false,
     };
   }
 
   function spawnNextGates(lastX: number): void {
-    const baseSpacing = getGateSpacing();
-    const jitter = (Math.random() - 0.5) * (baseSpacing * 0.14);
-    const firstX = Math.max(width + 48, lastX + baseSpacing + jitter);
+    const baseSpacing = getBaseGateSpacing();
+    const minSafe = getMinReachableSpacing();
+    const firstSpacing = pickVariableSpacing(baseSpacing);
+    const firstX = Math.max(width + 44, lastX + firstSpacing);
 
-    // At tier >= 2 occasionally spawn a synchronized double-gate rhythm pair
-    if (difficulty.tier >= 2 && Math.random() < 0.35) {
-      const p0 = Math.random() * Math.PI * 2;
-      const g1 = makeGate(firstX, p0, true);
-      const g2 = makeGate(firstX + baseSpacing * 0.72, p0 + Math.PI * 0.38, true);
-      g2.speed = g1.speed; // lock rhythm so both are cleanly passable
+    // Mid/high score: tight two-gate rhythm clusters (including fast -> slow bait pairs!)
+    const clusterChance =
+      gatesCleared < 5 ? 0 : difficulty.tier >= 3 ? 0.44 : difficulty.tier >= 2 ? 0.34 : 0.2;
+
+    if (Math.random() < clusterChance) {
+      const p0 = pickDistinctPhase();
+      const clusterGap = Math.max(minSafe, baseSpacing * (0.68 + Math.random() * 0.14));
+      const useBaitPair = Math.random() < 0.55;
+      const g1 = makeGate(firstX, p0, true, useBaitPair ? 'fast' : undefined);
+      const p1 = pickDistinctPhase(useBaitPair ? p0 + Math.PI * 0.85 : p0 + Math.PI * 0.48);
+      const g2 = makeGate(firstX + clusterGap, p1, true, useBaitPair ? 'slow' : g1.speedKind);
       gates.push(g1, g2);
     } else {
-      gates.push(makeGate(firstX, Math.random() * Math.PI * 2, false));
+      gates.push(makeGate(firstX, pickDistinctPhase(), false));
     }
   }
 
@@ -142,11 +234,13 @@ export function createRazorGapGame(
     maxCombo = 0;
     gatesCleared = 0;
     diffFactor = 0;
+    lastGatePhase = Math.random() * Math.PI * 2;
+    lastSpeedKind = 'normal';
     orbX = getOrbX();
     orbTrail = [];
     dashTimer = 0;
     dashCooldown = 0;
-    scrollSpeed = getGateSpacing() / getGateIntervalSec();
+    scrollSpeed = getBaseGateSpacing() / getGateIntervalSec();
     gates = [];
     particles.clear();
     texts.clear();
@@ -154,11 +248,13 @@ export function createRazorGapGame(
     difficulty.reset();
     initSpeedLines();
 
-    const spacing = getGateSpacing();
-    let gx = orbX + spacing * 1.15;
+    const base = getBaseGateSpacing();
+    let gx = orbX + base * 1.15;
+    // Seed 4 varied gates right from the start so non-uniform rhythm & speed cues are immediately visible
+    const seedKinds: GateSpeedKind[] = ['normal', 'slow', 'fast', 'normal'];
     for (let i = 0; i < 4; i++) {
-      gates.push(makeGate(gx, Math.random() * Math.PI * 2, false));
-      gx += spacing;
+      gates.push(makeGate(gx, pickDistinctPhase(), false, seedKinds[i]));
+      gx += i === 0 ? base * 1.05 : i === 1 ? base * 0.78 : base * 1.24;
     }
     callbacks.onScoreChange(0, 0, 1);
   }
@@ -298,7 +394,7 @@ export function createRazorGapGame(
     dashTimer = Math.max(0, dashTimer - dt);
     dashCooldown = Math.max(0, dashCooldown - dt);
 
-    const targetScroll = getGateSpacing() / getGateIntervalSec();
+    const targetScroll = getBaseGateSpacing() / getGateIntervalSec();
     scrollSpeed += (targetScroll - scrollSpeed) * Math.min(1, dt * 5.2);
     const effectiveSpeed = dashTimer > 0 ? scrollSpeed * 3.1 : scrollSpeed;
 
@@ -397,7 +493,14 @@ export function createRazorGapGame(
       const topJawY = Math.max(0, cy + offY - gap / 2);
       const botJawY = cy + offY + gap / 2;
       const isDanger = Math.min(cy - topJawY, botJawY - cy) < getOrbHitRadius();
-      const jawColor = g.passed ? '#34d399' : isDanger ? '#f43f5e' : liveAccent;
+      // Distinct readable rim color cue for gate speed archetype (slow = sky blue, normal = accent, fast = warm amber)
+      const speedAccent =
+        g.speedKind === 'fast'
+          ? '#f59e0b'
+          : g.speedKind === 'slow'
+            ? '#60a5fa'
+            : liveAccent;
+      const jawColor = g.passed ? '#34d399' : isDanger ? '#f43f5e' : speedAccent;
       const gateW = getGateWidth();
 
       const topGrad = ctx.createLinearGradient(g.x - gateW / 2, 0, g.x + gateW / 2, 0);
@@ -434,9 +537,34 @@ export function createRazorGapGame(
 
       ctx.fillStyle = jawColor;
       ctx.shadowColor = jawColor;
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = g.speedKind === 'fast' && !g.passed ? 18 : 14;
       ctx.fillRect(g.x - gateW / 2 - 3, botJawY, gateW + 6, 6);
       ctx.shadowBlur = 0;
+
+      // Subtle motion-speed chevron cue on unpassed gates so skilled players read fast vs slow ahead of time
+      if (!g.passed && g.speedKind !== 'normal') {
+        ctx.save();
+        ctx.strokeStyle = hexToRgba(speedAccent, 0.85);
+        ctx.lineWidth = 1.6;
+        const chevCount = g.speedKind === 'fast' ? 2 : 1;
+        const pulseOff = Math.sin(time * (g.speedKind === 'fast' ? 12 : 4)) * 2;
+        for (let c = 0; c < chevCount; c++) {
+          const yTop = Math.max(8, topJawY - 14 - c * 7 + pulseOff);
+          ctx.beginPath();
+          ctx.moveTo(g.x - 4, yTop + 3);
+          ctx.lineTo(g.x, yTop - 1);
+          ctx.lineTo(g.x + 4, yTop + 3);
+          ctx.stroke();
+
+          const yBot = Math.min(height - 8, botJawY + 14 + c * 7 - pulseOff);
+          ctx.beginPath();
+          ctx.moveTo(g.x - 4, yBot - 3);
+          ctx.lineTo(g.x, yBot + 1);
+          ctx.lineTo(g.x + 4, yBot - 3);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
 
     // Orb trail
