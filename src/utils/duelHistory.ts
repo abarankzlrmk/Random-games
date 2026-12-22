@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase';
 import type { GameId } from '../types/arcade';
+import type { PartyRoomSettings } from '../services/partyRoom';
 
 const DUEL_HISTORY_KEY = 'reflexa_duel_history_v1';
 
@@ -31,6 +32,7 @@ export interface DuelMatchRecord {
   selfPlayerId?: string;
   games: GameId[];
   players: DuelPlayerRecord[];
+  settings?: PartyRoomSettings;
   isComplete?: boolean;
   synced?: boolean;
 }
@@ -99,9 +101,9 @@ export async function saveDuelMatch(
 
   const isComplete = record.isComplete ?? record.players.every((p) => p.isBot || p.finishedMatch !== false);
 
-  // Prefer v2.2 async upsert RPC so early leavers receive rival's final stats automatically
+  // Prefer v3.1 async upsert RPC (with optional settings_json), falling back cleanly if older RPC is installed
   try {
-    const { data, error } = await supabase.rpc('record_party_player_finish', {
+    const rpcPayload: Record<string, unknown> = {
       p_match_id: record.matchId || record.id,
       p_room_code: record.roomCode,
       p_mode: record.mode,
@@ -111,10 +113,23 @@ export async function saveDuelMatch(
       p_players_json: record.players,
       p_is_complete: isComplete,
       p_player_key: record.selfPlayerId ?? null,
-    });
+    };
+    if (record.settings) {
+      rpcPayload.p_settings_json = record.settings;
+    }
+    const { data, error } = await supabase.rpc('record_party_player_finish', rpcPayload);
     if (!error && data === true) {
       saveDuelMatchLocal({ ...record, synced: true, isComplete });
       return;
+    }
+    // Retry without p_settings_json in case the v3.1 migration hasn't been run yet
+    if (error && record.settings) {
+      delete rpcPayload.p_settings_json;
+      const retry = await supabase.rpc('record_party_player_finish', rpcPayload);
+      if (!retry.error && retry.data === true) {
+        saveDuelMatchLocal({ ...record, synced: true, isComplete });
+        return;
+      }
     }
   } catch {
     // fall through to direct insert if RPC not yet installed
@@ -155,6 +170,7 @@ export async function fetchDuelHistory(userId?: string | null): Promise<DuelMatc
       players_json: DuelPlayerRecord[];
       is_complete?: boolean | null;
       player_key?: string | null;
+      settings_json?: PartyRoomSettings | null;
       played_at: string;
     }>
   ): DuelMatchRecord[] =>
@@ -172,6 +188,7 @@ export async function fetchDuelHistory(userId?: string | null): Promise<DuelMatc
         selfPlayerId: r.player_key ?? undefined,
         games: Array.isArray(r.games_json) ? r.games_json : [],
         players: evalRes.players,
+        settings: r.settings_json ?? undefined,
         isComplete: r.is_complete ?? true,
         synced: true,
       };

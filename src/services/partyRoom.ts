@@ -2,6 +2,199 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import type { GameId } from '../types/arcade';
 import type { DuelPlayerGameStat } from '../utils/duelHistory';
+import { createSeededRng } from '../utils/prng';
+
+export type PartyFormat = 'single' | 'marathon' | 'sprint';
+export type PartyOrderMode = 'ordered' | 'shuffled';
+export type PartyLifeRule = 'one-life' | 'endless-retry';
+export type PartySprintScoring = 'best' | 'cumulative';
+export type PartySeriesMode = 1 | 3 | 5;
+export type PartySprintDuration = 15 | 30 | 45 | 60;
+export type PartyPresetId =
+  | 'quick-duel'
+  | 'classic-marathon'
+  | 'grand-marathon'
+  | 'sprint-30'
+  | 'custom';
+
+export interface PartyRoomSettings {
+  format: PartyFormat;
+  roundCount: number; // 1..10
+  selectedGames: GameId[];
+  orderMode: PartyOrderMode;
+  lifeRule: PartyLifeRule;
+  sprintDurationSec: PartySprintDuration;
+  sprintScoring: PartySprintScoring;
+  seriesBestOf: PartySeriesMode;
+  presetId?: PartyPresetId;
+}
+
+export const ALL_PARTY_GAME_IDS: GameId[] = [
+  'bottle-streak',
+  'razor-gap',
+  'perfect-stack',
+  'pulse-lock',
+  'blade-orbit',
+  'overcharge-gauge',
+  'signal-snap',
+  'color-clash',
+  'twin-lane',
+  'echo-grid',
+];
+
+export const DEFAULT_PARTY_SETTINGS: PartyRoomSettings = {
+  format: 'marathon',
+  roundCount: 3,
+  selectedGames: ['razor-gap', 'twin-lane', 'signal-snap'],
+  orderMode: 'shuffled',
+  lifeRule: 'one-life',
+  sprintDurationSec: 30,
+  sprintScoring: 'best',
+  seriesBestOf: 1,
+  presetId: 'classic-marathon',
+};
+
+export function createPresetSettings(preset: Exclude<PartyPresetId, 'custom'>): PartyRoomSettings {
+  if (preset === 'quick-duel') {
+    return {
+      format: 'single',
+      roundCount: 1,
+      selectedGames: ['razor-gap'],
+      orderMode: 'ordered',
+      lifeRule: 'one-life',
+      sprintDurationSec: 30,
+      sprintScoring: 'best',
+      seriesBestOf: 1,
+      presetId: 'quick-duel',
+    };
+  }
+  if (preset === 'grand-marathon') {
+    return {
+      format: 'marathon',
+      roundCount: ALL_PARTY_GAME_IDS.length,
+      selectedGames: [...ALL_PARTY_GAME_IDS],
+      orderMode: 'ordered',
+      lifeRule: 'one-life',
+      sprintDurationSec: 30,
+      sprintScoring: 'best',
+      seriesBestOf: 1,
+      presetId: 'grand-marathon',
+    };
+  }
+  if (preset === 'sprint-30') {
+    return {
+      format: 'sprint',
+      roundCount: 1,
+      selectedGames: ['twin-lane'],
+      orderMode: 'ordered',
+      lifeRule: 'endless-retry',
+      sprintDurationSec: 30,
+      sprintScoring: 'best',
+      seriesBestOf: 1,
+      presetId: 'sprint-30',
+    };
+  }
+  return {
+    ...DEFAULT_PARTY_SETTINGS,
+    selectedGames: [...ALL_PARTY_GAME_IDS],
+    orderMode: 'shuffled',
+    roundCount: 3,
+    presetId: 'classic-marathon',
+  };
+}
+
+export function resolveMatchGames(settings: PartyRoomSettings, seed: string): GameId[] {
+  const pool =
+    settings.selectedGames.length > 0
+      ? [...settings.selectedGames]
+      : (['razor-gap', 'twin-lane', 'signal-snap'] as GameId[]);
+  const rng = createSeededRng(`${seed}-seq`);
+
+  const shuffle = (arr: GameId[]): GameId[] => {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+
+  if (settings.format === 'single') {
+    const chosen =
+      pool.length === 1
+        ? pool[0]
+        : settings.orderMode === 'shuffled'
+          ? pool[Math.floor(rng() * pool.length)]
+          : pool[0];
+    const count = settings.seriesBestOf === 5 ? 5 : settings.seriesBestOf === 3 ? 3 : 1;
+    return Array.from({ length: count }, () => chosen);
+  }
+
+  if (settings.format === 'sprint') {
+    const chosen =
+      pool.length === 1
+        ? pool[0]
+        : settings.orderMode === 'shuffled'
+          ? pool[Math.floor(rng() * pool.length)]
+          : pool[0];
+    return [chosen];
+  }
+
+  // Marathon / Multi-Game Playlist (1..10 rounds)
+  const targetCount = Math.max(1, Math.min(10, Math.round(settings.roundCount || 3)));
+  const base = settings.orderMode === 'shuffled' ? shuffle(pool) : pool;
+  const out: GameId[] = [];
+  for (let i = 0; i < targetCount; i++) {
+    out.push(base[i % base.length]);
+  }
+  return out;
+}
+
+export function formatRoomRuleSummary(settings: PartyRoomSettings, lang: 'tr' | 'en'): string {
+  const lifeText =
+    settings.lifeRule === 'endless-retry'
+      ? lang === 'en'
+        ? 'Endless Retry'
+        : 'Sınırsız Deneme'
+      : lang === 'en'
+        ? '1 Life'
+        : 'Tek Hak';
+
+  if (settings.format === 'single') {
+    const seriesLabel = `Bo${settings.seriesBestOf}`;
+    const formatLabel = lang === 'en' ? 'Single Game' : 'Tek Oyun';
+    return `${formatLabel} · ${seriesLabel} · ${lifeText}`;
+  }
+
+  if (settings.format === 'sprint') {
+    const secLabel = lang === 'en' ? `${settings.sprintDurationSec}s Sprint` : `${settings.sprintDurationSec}sn Sprint`;
+    const scoreText =
+      settings.lifeRule === 'endless-retry'
+        ? settings.sprintScoring === 'cumulative'
+          ? lang === 'en'
+            ? 'Cumulative'
+            : 'Toplam Skor'
+          : lang === 'en'
+            ? 'Best Run'
+            : 'En İyi Skor'
+        : lifeText;
+    return `${secLabel} · ${lifeText}${settings.lifeRule === 'endless-retry' ? ` · ${scoreText}` : ''}`;
+  }
+
+  const countLabel =
+    lang === 'en'
+      ? `${settings.roundCount} ${settings.roundCount === 1 ? 'Game' : 'Games'}`
+      : `${settings.roundCount} Oyun`;
+  const orderLabel =
+    settings.orderMode === 'shuffled'
+      ? lang === 'en'
+        ? 'Shuffled'
+        : 'Karışık'
+      : lang === 'en'
+        ? 'Ordered'
+        : 'Sıralı';
+  return `${countLabel} · ${orderLabel} · ${lifeText}`;
+}
 
 export interface PartyPlayer {
   id: string;
@@ -14,6 +207,7 @@ export interface PartyPlayer {
   finishedRound: boolean;
   finishedMatch: boolean;
   perGame: Partial<Record<GameId, DuelPlayerGameStat>>;
+  perRound?: Record<number, DuelPlayerGameStat>;
 }
 
 export interface PartyMatchConfig {
@@ -21,10 +215,12 @@ export interface PartyMatchConfig {
   roomCode: string;
   seed: string;
   games: GameId[];
+  settings: PartyRoomSettings;
 }
 
 export type PartyEvent =
   | { type: 'players'; players: PartyPlayer[] }
+  | { type: 'settings'; settings: PartyRoomSettings }
   | { type: 'start'; config: PartyMatchConfig }
   | {
       type: 'score';
@@ -56,6 +252,7 @@ export class PartyRoomClient {
   private selfName: string;
   private isHost: boolean;
   private playersMap = new Map<string, PartyPlayer>();
+  private settings: PartyRoomSettings = { ...DEFAULT_PARTY_SETTINGS };
   private matchActive = false;
   private onEvent: (ev: PartyEvent) => void;
 
@@ -64,13 +261,17 @@ export class PartyRoomClient {
     selfId: string,
     selfName: string,
     isHost: boolean,
-    onEvent: (ev: PartyEvent) => void
+    onEvent: (ev: PartyEvent) => void,
+    initialSettings?: PartyRoomSettings
   ) {
     this.roomCode = roomCode.toUpperCase();
     this.selfId = selfId;
     this.selfName = selfName.slice(0, 14) || 'Player';
     this.isHost = isHost;
     this.onEvent = onEvent;
+    if (initialSettings) {
+      this.settings = { ...initialSettings };
+    }
 
     this.playersMap.set(selfId, {
       id: selfId,
@@ -82,6 +283,7 @@ export class PartyRoomClient {
       finishedRound: false,
       finishedMatch: false,
       perGame: {},
+      perRound: {},
     });
   }
 
@@ -91,7 +293,15 @@ export class PartyRoomClient {
       return { online: false };
     }
 
-    const channel = supabase.channel(`reflexa-party-${this.roomCode}`, {
+    const topic = `reflexa-party-${this.roomCode}`;
+    const stale = supabase
+      .getChannels()
+      .filter((c) => c.topic === `realtime:${topic}` || c.topic === topic);
+    for (const ch of stale) {
+      await supabase.removeChannel(ch);
+    }
+
+    const channel = supabase.channel(topic, {
       config: {
         presence: { key: this.selfId },
         broadcast: { self: false },
@@ -104,11 +314,17 @@ export class PartyRoomClient {
           id: string;
           name: string;
           isHost: boolean;
+          settings?: PartyRoomSettings;
         }>();
         const nextMap = new Map<string, PartyPlayer>();
+        let syncedHostSettings: PartyRoomSettings | null = null;
+
         for (const [key, metas] of Object.entries(state)) {
           const meta = metas[0];
           if (!meta) continue;
+          if (meta.isHost && meta.settings) {
+            syncedHostSettings = meta.settings;
+          }
           const prev = this.playersMap.get(key);
           nextMap.set(key, {
             id: key,
@@ -120,10 +336,10 @@ export class PartyRoomClient {
             finishedRound: prev?.finishedRound ?? false,
             finishedMatch: prev?.finishedMatch ?? false,
             perGame: prev?.perGame ?? {},
+            perRound: prev?.perRound ?? {},
           });
         }
         // Preserve bots AND any player who already finished/started during an active match
-        // (so if Player A finishes in 5s and leaves, Player B still keeps A's scores & stats!)
         for (const [k, v] of this.playersMap.entries()) {
           if (v.isBot || (this.matchActive && !nextMap.has(k))) {
             nextMap.set(k, v);
@@ -142,11 +358,23 @@ export class PartyRoomClient {
               finishedRound: false,
               finishedMatch: false,
               perGame: {},
+              perRound: {},
             }
           );
         }
         this.playersMap = nextMap;
         this.emitPlayers();
+
+        if (!this.isHost && syncedHostSettings) {
+          this.settings = syncedHostSettings;
+          this.onEvent({ type: 'settings', settings: syncedHostSettings });
+        }
+      })
+      .on('broadcast', { event: 'party_settings' }, ({ payload }) => {
+        if (!this.isHost && payload && payload.settings) {
+          this.settings = payload.settings as PartyRoomSettings;
+          this.onEvent({ type: 'settings', settings: this.settings });
+        }
       })
       .on('broadcast', { event: 'party_start' }, ({ payload }) => {
         if (payload && payload.config) {
@@ -174,9 +402,14 @@ export class PartyRoomClient {
           p.finishedRound = finishedRound;
           p.finishedMatch = finishedMatch;
           if (gameId) {
+            const stat = { score: roundScore, maxCombo, durationMs };
             p.perGame = {
               ...p.perGame,
-              [gameId]: { score: roundScore, maxCombo, durationMs },
+              [gameId]: stat,
+            };
+            p.perRound = {
+              ...(p.perRound ?? {}),
+              [roundIndex]: stat,
             };
           }
           this.emitPlayers();
@@ -202,6 +435,7 @@ export class PartyRoomClient {
             id: this.selfId,
             name: this.selfName,
             isHost: this.isHost,
+            ...(this.isHost ? { settings: this.settings } : {}),
           });
           resolve();
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
@@ -212,6 +446,24 @@ export class PartyRoomClient {
 
     this.channel = channel;
     return { online: true };
+  }
+
+  public broadcastSettings(nextSettings: PartyRoomSettings): void {
+    if (!this.isHost) return;
+    this.settings = { ...nextSettings };
+    if (this.channel) {
+      void this.channel.track({
+        id: this.selfId,
+        name: this.selfName,
+        isHost: true,
+        settings: this.settings,
+      });
+      void this.channel.send({
+        type: 'broadcast',
+        event: 'party_settings',
+        payload: { settings: this.settings },
+      });
+    }
   }
 
   public addBotPlayer(name = 'ReflexBot'): void {
@@ -227,6 +479,7 @@ export class PartyRoomClient {
       finishedRound: false,
       finishedMatch: false,
       perGame: {},
+      perRound: {},
     });
     this.emitPlayers();
   }
@@ -239,6 +492,7 @@ export class PartyRoomClient {
       p.finishedRound = false;
       p.finishedMatch = false;
       p.perGame = {};
+      p.perRound = {};
     }
     this.emitPlayers();
   }
@@ -256,6 +510,11 @@ export class PartyRoomClient {
   }): void {
     const p = this.playersMap.get(args.playerId);
     if (p) {
+      const stat = {
+        score: args.roundScore,
+        maxCombo: args.maxCombo,
+        durationMs: args.durationMs,
+      };
       p.roundScore = args.roundScore;
       p.roundIndex = args.roundIndex;
       p.totalScore = args.totalScore;
@@ -263,11 +522,11 @@ export class PartyRoomClient {
       p.finishedMatch = args.finishedMatch;
       p.perGame = {
         ...p.perGame,
-        [args.gameId]: {
-          score: args.roundScore,
-          maxCombo: args.maxCombo,
-          durationMs: args.durationMs,
-        },
+        [args.gameId]: stat,
+      };
+      p.perRound = {
+        ...(p.perRound ?? {}),
+        [args.roundIndex]: stat,
       };
       this.emitPlayers();
     }

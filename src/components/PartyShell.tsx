@@ -8,23 +8,44 @@ import {
   Clock,
   Copy,
   Crown,
+  Flame,
   History,
+  ListOrdered,
   Loader2,
+  Lock,
+  Minus,
   Play,
+  Plus,
+  RotateCcw,
+  Shuffle,
+  SlidersHorizontal,
+  Sparkles,
   Swords,
+  Timer,
   Users,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { GAMES, getGameById } from '../games/gamesRegistry';
 import type { GameId, MiniGameInstance } from '../types/arcade';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import {
+  ALL_PARTY_GAME_IDS,
+  createPresetSettings,
+  DEFAULT_PARTY_SETTINGS,
+  formatRoomRuleSummary,
   generateRoomCode,
   PartyRoomClient,
+  resolveMatchGames,
+  type PartyFormat,
   type PartyMatchConfig,
   type PartyPlayer,
+  type PartyPresetId,
+  type PartyRoomSettings,
+  type PartySeriesMode,
+  type PartySprintDuration,
 } from '../services/partyRoom';
 import { installScopedSeed } from '../utils/prng';
 import { buildPartyShareUrl } from '../utils/router';
@@ -46,6 +67,10 @@ interface PartyShellProps {
   onToggleMute: () => void;
   onBackToHub: () => void;
 }
+
+const SPRINT_DURATIONS: PartySprintDuration[] = [15, 30, 45, 60];
+const ROUND_QUICK_CHIPS = [1, 3, 5, 10] as const;
+const SERIES_OPTIONS: PartySeriesMode[] = [1, 3, 5];
 
 export function PartyShell({
   initialRoomCode,
@@ -70,11 +95,9 @@ export function PartyShell({
   const [connecting, setConnecting] = useState(false);
   const [onlineRoom, setOnlineRoom] = useState(false);
   const [players, setPlayers] = useState<PartyPlayer[]>([]);
-  const [selectedGames, setSelectedGames] = useState<GameId[]>([
-    'razor-gap',
-    'twin-lane',
-    'signal-snap',
-  ]);
+  const [settings, setSettings] = useState<PartyRoomSettings>(() => ({
+    ...DEFAULT_PARTY_SETTINGS,
+  }));
   const [matchConfig, setMatchConfig] = useState<PartyMatchConfig | null>(null);
   const [roundIdx, setRoundIdx] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -86,6 +109,14 @@ export function PartyShell({
   const [duelHistory, setDuelHistory] = useState<DuelMatchRecord[]>([]);
   const [expandedMatchId, setExpandedMatchId] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [resultLocked, setResultLocked] = useState(false);
+
+  // Timed Sprint state
+  const [sprintTimeLeft, setSprintTimeLeft] = useState(30);
+  const [sprintAttempts, setSprintAttempts] = useState(1);
+  const [sprintBestScore, setSprintBestScore] = useState(0);
+  const [sprintCumScore, setSprintCumScore] = useState(0);
+  const [sprintResetFlash, setSprintResetFlash] = useState(false);
 
   const clientRef = useRef<PartyRoomClient | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -98,12 +129,31 @@ export function PartyShell({
   myRoundScoreRef.current = myRoundScore;
   const myRoundComboRef = useRef(0);
   myRoundComboRef.current = myRoundCombo;
+  const sprintBestRef = useRef(0);
+  sprintBestRef.current = sprintBestScore;
+  const sprintCumRef = useRef(0);
+  sprintCumRef.current = sprintCumScore;
+  const sprintAttemptsRef = useRef(1);
+  sprintAttemptsRef.current = sprintAttempts;
   const screenRef = useRef(screen);
   screenRef.current = screen;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const myPerGameRef = useRef<Partial<Record<GameId, DuelPlayerGameStat>>>({});
+  const myPerRoundRef = useRef<Record<number, DuelPlayerGameStat>>({});
   const matchSavedRef = useRef(false);
   const finishRoundRef = useRef<(earned: number, reportedMaxCombo: number) => void>(() => {});
   const botTargetsRef = useRef<Map<string, number>>(new Map());
+  const lockTimerRef = useRef<number | null>(null);
+
+  const engageGhostClickLock = useCallback(() => {
+    setResultLocked(true);
+    if (lockTimerRef.current) window.clearTimeout(lockTimerRef.current);
+    lockTimerRef.current = window.setTimeout(() => {
+      setResultLocked(false);
+      lockTimerRef.current = null;
+    }, 700);
+  }, []);
 
   const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
@@ -115,6 +165,18 @@ export function PartyShell({
   useEffect(() => {
     void loadHistory();
   }, [loadHistory]);
+
+  const updateRoomSettings = useCallback(
+    (updater: (prev: PartyRoomSettings) => PartyRoomSettings) => {
+      if (!isHost) return;
+      setSettings((prev) => {
+        const next = updater(prev);
+        clientRef.current?.broadcastSettings(next);
+        return next;
+      });
+    },
+    [isHost]
+  );
 
   const connectRoom = useCallback(
     async (code: string, hostFlag: boolean) => {
@@ -131,19 +193,31 @@ export function PartyShell({
         (ev) => {
           if (ev.type === 'players') {
             setPlayers(ev.players);
+          } else if (ev.type === 'settings') {
+            setSettings(ev.settings);
           } else if (ev.type === 'start') {
-            setMatchConfig(ev.config);
+            const cfg = ev.config;
+            setMatchConfig(cfg);
+            setSettings(cfg.settings);
             setRoundIdx(0);
             setMyTotal(0);
             setMyRoundScore(0);
             setMyRoundCombo(0);
             setElapsedMs(0);
+            setRoundStarted(false);
+            setSprintTimeLeft(cfg.settings.sprintDurationSec || 30);
+            setSprintAttempts(1);
+            setSprintBestScore(0);
+            setSprintCumScore(0);
+            setSprintResetFlash(false);
             myPerGameRef.current = {};
+            myPerRoundRef.current = {};
             matchSavedRef.current = false;
             botTargetsRef.current.clear();
             setScreen('playing');
           }
-        }
+        },
+        hostFlag ? settingsRef.current : undefined
       );
 
       clientRef.current = client;
@@ -165,6 +239,7 @@ export function PartyShell({
 
   useEffect(() => {
     return () => {
+      if (lockTimerRef.current) window.clearTimeout(lockTimerRef.current);
       clientRef.current?.disconnect();
       instanceRef.current?.destroy();
     };
@@ -213,6 +288,7 @@ export function PartyShell({
         selfPlayerId: selfId,
         games: [...config.games],
         players: mapped,
+        settings: config.settings,
         isComplete,
       };
 
@@ -222,7 +298,7 @@ export function PartyShell({
     [loadHistory, selfId, user?.id]
   );
 
-  // While staying on podium, auto-update saved duel record whenever a still-playing rival updates/finishes!
+  // Auto-update saved duel record while on podium if rival finishes later
   useEffect(() => {
     if (screen !== 'podium' || !matchConfig || !matchSavedRef.current) return;
     if (!players.length) return;
@@ -244,12 +320,18 @@ export function PartyShell({
           ? Math.max(250, Math.round(performance.now() - roundStartRef.current))
           : 1000;
       const combo = Math.max(myRoundComboRef.current, reportedMaxCombo);
-      const nextTotal = myTotalRef.current + Math.max(0, Math.floor(earned));
+      const cleanEarned = Math.max(0, Math.floor(earned));
+      const nextTotal = myTotalRef.current + cleanEarned;
       const isLastRound = roundIdx + 1 >= matchConfig.games.length;
 
+      const stat: DuelPlayerGameStat = { score: cleanEarned, maxCombo: combo, durationMs };
       myPerGameRef.current = {
         ...myPerGameRef.current,
-        [gameId]: { score: Math.max(0, Math.floor(earned)), maxCombo: combo, durationMs },
+        [gameId]: stat,
+      };
+      myPerRoundRef.current = {
+        ...myPerRoundRef.current,
+        [roundIdx]: stat,
       };
 
       setMyTotal(nextTotal);
@@ -261,7 +343,7 @@ export function PartyShell({
         playerId: selfId,
         roundIndex: roundIdx,
         gameId,
-        roundScore: Math.max(0, Math.floor(earned)),
+        roundScore: cleanEarned,
         maxCombo: combo,
         durationMs,
         totalScore: nextTotal,
@@ -269,11 +351,12 @@ export function PartyShell({
         finishedMatch: isLastRound,
       });
 
+      engageGhostClickLock();
+
       if (isLastRound) {
         recordSpecialMilestone('party', nextTotal);
         arcadeAudio.playNewRecord();
         if (clientRef.current) {
-          // Ensure bots finish their final round so podium stats are complete
           for (const p of clientRef.current.getPlayers()) {
             if (p.isBot && !p.finishedMatch) {
               const botGame = gameId;
@@ -303,12 +386,12 @@ export function PartyShell({
         setScreen('round-wait');
       }
     },
-    [matchConfig, persistMatchToHistory, roundIdx, selfId]
+    [engageGhostClickLock, matchConfig, persistMatchToHistory, roundIdx, selfId]
   );
   finishRoundRef.current = finishRound;
 
   const startNextRound = useCallback(() => {
-    if (!matchConfig) return;
+    if (!matchConfig || resultLocked) return;
     if (roundIdx + 1 >= matchConfig.games.length) {
       setScreen('podium');
       return;
@@ -317,22 +400,52 @@ export function PartyShell({
     setMyRoundScore(0);
     setMyRoundCombo(0);
     setElapsedMs(0);
+    setRoundStarted(false);
+    setSprintTimeLeft(matchConfig.settings.sprintDurationSec || 30);
+    setSprintAttempts(1);
+    setSprintBestScore(0);
+    setSprintCumScore(0);
+    setSprintResetFlash(false);
     setScreen('playing');
-  }, [matchConfig, roundIdx]);
+  }, [matchConfig, resultLocked, roundIdx]);
 
-  // Live elapsed stopwatch starts only once the player taps to begin the round
+  // Live elapsed stopwatch (non-sprint) OR strict countdown timer (Timed Sprint)
   useEffect(() => {
-    if (screen !== 'playing' || !roundStarted) return;
+    if (screen !== 'playing' || !roundStarted || !matchConfig) return;
+    const isSprint = matchConfig.settings.format === 'sprint';
+    const totalSec = matchConfig.settings.sprintDurationSec || 30;
     const started = performance.now();
     roundStartRef.current = started;
     setElapsedMs(0);
+
+    if (isSprint) {
+      setSprintTimeLeft(totalSec);
+      const id = window.setInterval(() => {
+        const elapsed = performance.now() - started;
+        setElapsedMs(elapsed);
+        const remain = Math.max(0, Math.ceil((totalSec * 1000 - elapsed) / 1000));
+        setSprintTimeLeft(remain);
+        if (elapsed >= totalSec * 1000) {
+          window.clearInterval(id);
+          const finalScore =
+            matchConfig.settings.lifeRule === 'endless-retry'
+              ? matchConfig.settings.sprintScoring === 'cumulative'
+                ? sprintCumRef.current + myRoundScoreRef.current
+                : Math.max(sprintBestRef.current, myRoundScoreRef.current)
+              : myRoundScoreRef.current;
+          finishRoundRef.current(finalScore, myRoundComboRef.current);
+        }
+      }, 100);
+      return () => window.clearInterval(id);
+    }
+
     const id = window.setInterval(() => {
       setElapsedMs(performance.now() - started);
     }, 250);
     return () => window.clearInterval(id);
-  }, [screen, roundIdx, roundStarted]);
+  }, [screen, roundIdx, roundStarted, matchConfig]);
 
-  // Realistic Bot simulation during playing & round-wait (bots fail at a realistic score!)
+  // Realistic Bot simulation during playing & round-wait
   useEffect(() => {
     if ((screen !== 'playing' && screen !== 'round-wait') || !matchConfig) return;
     const gameId = matchConfig.games[roundIdx] ?? 'razor-gap';
@@ -356,7 +469,7 @@ export function PartyShell({
         const nextRound = Math.min(target, baseRoundScore + gain);
         const delta = nextRound - baseRoundScore;
         const doneNow = nextRound >= target;
-        const dur = p.perGame[gameId]?.durationMs ?? 0;
+        const dur = p.perRound?.[roundIdx]?.durationMs ?? p.perGame[gameId]?.durationMs ?? 0;
 
         client.updatePlayerProgress({
           playerId: p.id,
@@ -375,7 +488,7 @@ export function PartyShell({
     return () => window.clearInterval(interval);
   }, [screen, matchConfig, roundIdx]);
 
-  // Mount current round's seeded mini-game (endless until fail!)
+  // Mount current round's seeded mini-game (supports Timed Sprint instant retry!)
   useEffect(() => {
     if (screen !== 'playing' || !matchConfig) return;
     const canvas = canvasRef.current;
@@ -384,7 +497,12 @@ export function PartyShell({
 
     const gid = matchConfig.games[roundIdx] ?? 'razor-gap';
     const game = getGameById(gid);
-    const restoreSeed = installScopedSeed(`${matchConfig.seed}-r${roundIdx}`);
+    const isEndlessSprint =
+      matchConfig.settings.format === 'sprint' &&
+      matchConfig.settings.lifeRule === 'endless-retry';
+    const restoreSeed = installScopedSeed(
+      `${matchConfig.seed}-r${roundIdx}-a${sprintAttempts}`
+    );
     let cancelled = false;
     let activeInstance: MiniGameInstance | null = null;
     let lastBroadcast = 0;
@@ -400,13 +518,18 @@ export function PartyShell({
       const inst = factory(canvas, {
         onStarted: () => {
           if (cancelled) return;
-          roundStartRef.current = performance.now();
+          if (!roundStartRef.current) roundStartRef.current = performance.now();
           setRoundStarted(true);
         },
         onScoreChange: (sc, c) => {
           if (cancelled) return;
           setMyRoundScore(sc);
           if (c > myRoundComboRef.current) setMyRoundCombo(c);
+          const effectiveScore = isEndlessSprint
+            ? matchConfig.settings.sprintScoring === 'cumulative'
+              ? sprintCumRef.current + sc
+              : Math.max(sprintBestRef.current, sc)
+            : sc;
           const now = performance.now();
           if (now - lastBroadcast > 450) {
             lastBroadcast = now;
@@ -414,10 +537,10 @@ export function PartyShell({
               playerId: selfId,
               roundIndex: roundIdx,
               gameId: gid,
-              roundScore: sc,
+              roundScore: effectiveScore,
               maxCombo: Math.max(myRoundComboRef.current, c),
-              durationMs: Math.max(250, Math.round(now - roundStartRef.current)),
-              totalScore: myTotalRef.current + sc,
+              durationMs: Math.max(250, Math.round(now - (roundStartRef.current || now))),
+              totalScore: myTotalRef.current + effectiveScore,
               finishedRound: false,
               finishedMatch: false,
             });
@@ -425,6 +548,24 @@ export function PartyShell({
         },
         onGameOver: (summary) => {
           if (cancelled) return;
+          if (isEndlessSprint) {
+            // Instant restart from 0 inside the same Timed Sprint window
+            const runScore = Math.max(0, Math.floor(summary.score));
+            const nextBest = Math.max(sprintBestRef.current, runScore);
+            const nextCum = sprintCumRef.current + runScore;
+            sprintBestRef.current = nextBest;
+            sprintCumRef.current = nextCum;
+            setSprintBestScore(nextBest);
+            setSprintCumScore(nextCum);
+            setMyRoundScore(0);
+            if (summary.maxCombo > myRoundComboRef.current) {
+              setMyRoundCombo(summary.maxCombo);
+            }
+            setSprintResetFlash(true);
+            window.setTimeout(() => setSprintResetFlash(false), 380);
+            setSprintAttempts((a) => a + 1);
+            return;
+          }
           finishRoundRef.current(summary.score, summary.maxCombo);
         },
       });
@@ -432,7 +573,14 @@ export function PartyShell({
       instanceRef.current = inst;
       const rect = container.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) inst.resize(rect.width, rect.height);
-      // Wait for player's first tap/Space so they never lose immediately during round transition
+      // On endless sprint retries (attempt > 1), auto-start immediately so zero time is wasted
+      if (isEndlessSprint && sprintAttempts > 1) {
+        window.setTimeout(() => {
+          if (!cancelled && screenRef.current === 'playing') {
+            inst.triggerAction();
+          }
+        }, 60);
+      }
 
       ro = new ResizeObserver(() => {
         if (cancelled) return;
@@ -457,7 +605,7 @@ export function PartyShell({
       ctx?.clearRect(0, 0, canvas.width, canvas.height);
       restoreSeed();
     };
-  }, [screen, matchConfig, roundIdx, selfId]);
+  }, [screen, matchConfig, roundIdx, sprintAttempts, selfId]);
 
   // Keyboard support
   useEffect(() => {
@@ -477,23 +625,72 @@ export function PartyShell({
     return () => window.removeEventListener('keydown', onKey);
   }, [onBackToHub]);
 
-  const toggleGameSelection = (gid: GameId) => {
-    setSelectedGames((prev) => {
-      if (prev.includes(gid)) {
-        return prev.length > 1 ? prev.filter((id) => id !== gid) : prev;
+  // Host rule controls
+  const applyPreset = (preset: Exclude<PartyPresetId, 'custom'>) => {
+    updateRoomSettings(() => createPresetSettings(preset));
+  };
+
+  const setFormat = (format: PartyFormat) => {
+    updateRoomSettings((prev) => ({
+      ...prev,
+      format,
+      presetId: 'custom',
+      roundCount: format === 'marathon' ? Math.max(1, prev.roundCount || 3) : 1,
+      lifeRule: format === 'sprint' ? 'endless-retry' : 'one-life',
+    }));
+  };
+
+  const toggleGameInPool = (gid: GameId) => {
+    updateRoomSettings((prev) => {
+      const exists = prev.selectedGames.includes(gid);
+      if (exists) {
+        if (prev.selectedGames.length <= 1) return prev;
+        return {
+          ...prev,
+          presetId: 'custom',
+          selectedGames: prev.selectedGames.filter((id) => id !== gid),
+        };
       }
-      return prev.length >= 3 ? [...prev.slice(1), gid] : [...prev, gid];
+      return {
+        ...prev,
+        presetId: 'custom',
+        selectedGames: [...prev.selectedGames, gid],
+      };
     });
   };
 
+  const selectRandomGames = () => {
+    updateRoomSettings((prev) => {
+      const count =
+        prev.format === 'marathon' ? Math.max(1, Math.min(10, prev.roundCount)) : 1;
+      const shuffled = [...ALL_PARTY_GAME_IDS].sort(() => Math.random() - 0.5);
+      return {
+        ...prev,
+        presetId: 'custom',
+        selectedGames: shuffled.slice(0, count),
+      };
+    });
+  };
+
+  const selectAllGames = () => {
+    updateRoomSettings((prev) => ({
+      ...prev,
+      presetId: 'custom',
+      selectedGames: [...ALL_PARTY_GAME_IDS],
+    }));
+  };
+
   const handleStartMatch = () => {
-    if (!clientRef.current) return;
+    if (!clientRef.current || !isHost) return;
     arcadeAudio.unlock();
+    const seed = `party-${roomCode}-${Date.now()}`;
+    const resolvedGames = resolveMatchGames(settings, seed);
     const config: PartyMatchConfig = {
       matchId: `${roomCode}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       roomCode,
-      seed: `party-${roomCode}-${Date.now()}`,
-      games: selectedGames.length > 0 ? selectedGames : ['razor-gap', 'twin-lane', 'signal-snap'],
+      seed,
+      games: resolvedGames,
+      settings: { ...settings },
     };
     clientRef.current.broadcastStart(config);
   };
@@ -515,6 +712,65 @@ export function PartyShell({
       ? getGameById(matchConfig.games[roundIdx + 1])
       : null;
 
+  const isActiveSprint = matchConfig?.settings.format === 'sprint';
+  const isActiveEndlessSprint =
+    isActiveSprint && matchConfig?.settings.lifeRule === 'endless-retry';
+  const liveMyRoundScore = isActiveEndlessSprint
+    ? matchConfig?.settings.sprintScoring === 'cumulative'
+      ? sprintCumScore + myRoundScore
+      : Math.max(sprintBestScore, myRoundScore)
+    : myRoundScore;
+
+  const ruleSummaryText = formatRoomRuleSummary(settings, lang);
+
+  const presets: Array<{
+    id: Exclude<PartyPresetId, 'custom'>;
+    label: string;
+    sub: string;
+    icon: typeof Zap;
+  }> = [
+    {
+      id: 'quick-duel',
+      label: lang === 'en' ? 'Quick Duel' : 'Hızlı Düello',
+      sub: lang === 'en' ? '1 Game · Bo1' : '1 Oyun · Bo1',
+      icon: Zap,
+    },
+    {
+      id: 'classic-marathon',
+      label: lang === 'en' ? 'Classic Marathon' : 'Klasik Maraton',
+      sub: lang === 'en' ? '3 Games · Random' : '3 Oyun · Rastgele',
+      icon: Swords,
+    },
+    {
+      id: 'grand-marathon',
+      label: lang === 'en' ? 'Grand Marathon' : 'Büyük Maraton',
+      sub: lang === 'en' ? '10 Games · All' : '10 Oyun · Tümü',
+      icon: Flame,
+    },
+    {
+      id: 'sprint-30',
+      label: lang === 'en' ? '30s Sprint' : '30sn Sprint',
+      sub: lang === 'en' ? '30s · Endless' : '30sn · Sınırsız',
+      icon: Timer,
+    },
+  ];
+
+  const getStartButtonLabel = () => {
+    if (settings.format === 'sprint') {
+      return lang === 'en'
+        ? `Start ${settings.sprintDurationSec}s Sprint`
+        : `${settings.sprintDurationSec}sn Sprinti Başlat`;
+    }
+    if (settings.format === 'single') {
+      return lang === 'en'
+        ? `Start Single Duel (Bo${settings.seriesBestOf})`
+        : `Tek Oyun Düelloyu Başlat (Bo${settings.seriesBestOf})`;
+    }
+    return lang === 'en'
+      ? `Start ${settings.roundCount}-Game Match`
+      : `${settings.roundCount} Oyunluk Maçı Başlat`;
+  };
+
   const renderHistoryList = () => (
     <div className="space-y-3">
       {historyLoading && duelHistory.length === 0 ? (
@@ -525,8 +781,8 @@ export function PartyShell({
       ) : duelHistory.length === 0 ? (
         <div className="rounded-xl border border-dashed border-zinc-400/50 dark:border-zinc-700 py-10 px-4 text-center text-xs text-zinc-500">
           {lang === 'en'
-            ? 'No duels played yet. Finish a 1v1 or Party match to track detailed round stats!'
-            : 'Henüz düello oynamadın. Bir 1v1 veya Parti maçı bitirdiğinde tüm skor ve istatistikler burada görünecek!'}
+            ? 'No custom room duels yet. Finish a match to track detailed round stats!'
+            : 'Henüz özel oda düellosu yok. Bir maç bitirdiğinde tüm skor ve istatistikler burada görünecek!'}
         </div>
       ) : (
         duelHistory.map((match) => {
@@ -583,10 +839,14 @@ export function PartyShell({
                       vs {rivalNames}
                     </span>
                   </div>
-                  <div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-500">
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
                     <span className="font-mono-num uppercase">#{match.roomCode}</span>
                     <span>·</span>
-                    <span>{match.games.length} {lang === 'en' ? 'games' : 'oyun'}</span>
+                    <span>
+                      {match.settings
+                        ? formatRoomRuleSummary(match.settings, lang)
+                        : `${match.games.length} ${lang === 'en' ? 'games' : 'oyun'}`}
+                    </span>
                     <span>·</span>
                     <span>{formatRelativeTime(match.playedAt, lang)}</span>
                   </div>
@@ -614,7 +874,6 @@ export function PartyShell({
 
               {isOpen && (
                 <div className="border-t border-zinc-300/60 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0d0d11] p-3 space-y-2">
-                  {/* Overall podium inside match */}
                   <div className="flex flex-wrap gap-1.5 mb-2">
                     {match.players.map((p) => (
                       <span
@@ -634,9 +893,8 @@ export function PartyShell({
                     ))}
                   </div>
 
-                  {/* Per-game side-by-side breakdown */}
                   <div className="space-y-1.5">
-                    {match.games.map((gid) => {
+                    {Array.from(new Set(match.games)).map((gid) => {
                       const gameTitle = t.games[gid]?.title ?? gid;
                       const bestInRound = Math.max(
                         0,
@@ -717,28 +975,43 @@ export function PartyShell({
           <span className="hidden sm:inline">{t.backToHub}</span>
         </button>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          <div className="flex items-center gap-1.5 font-display text-sm sm:text-base font-bold">
-            <Users className="h-4 w-4 text-indigo-500" />
-            <span>{t.partyTitle}</span>
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 font-display text-sm sm:text-base font-bold truncate">
+            <Users className="h-4 w-4 shrink-0 text-indigo-500" />
+            <span className="truncate">
+              {lang === 'en' ? 'Private Room' : 'Özel Oda'}
+            </span>
             {roomCode && (
-              <span className="rounded-md bg-indigo-500/15 border border-indigo-400/40 px-2 py-0.5 font-mono-num text-xs text-indigo-600 dark:text-indigo-300">
+              <span className="rounded-md bg-indigo-500/15 border border-indigo-400/40 px-2 py-0.5 font-mono-num text-xs text-indigo-600 dark:text-indigo-300 shrink-0">
                 {roomCode}
               </span>
             )}
           </div>
           {screen === 'playing' && (
-            <div className="flex items-center gap-1 rounded-full border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-0.5 font-mono-num text-xs font-bold">
-              <Clock className="h-3.5 w-3.5 text-emerald-500" />
-              <span>{formatDurationMs(elapsedMs)}</span>
-            </div>
+            isActiveSprint ? (
+              <div
+                className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono-num text-xs font-extrabold shrink-0 ${
+                  sprintTimeLeft <= 5
+                    ? 'border-rose-500/60 bg-rose-500/15 text-rose-500 animate-pulse'
+                    : 'border-cyan-500/40 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                }`}
+              >
+                <Timer className="h-3.5 w-3.5" />
+                <span>{sprintTimeLeft}s</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1 rounded-full border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-0.5 font-mono-num text-xs font-bold shrink-0">
+                <Clock className="h-3.5 w-3.5 text-emerald-500" />
+                <span>{formatDurationMs(elapsedMs)}</span>
+              </div>
+            )
           )}
         </div>
 
         <button
           type="button"
           onClick={onToggleMute}
-          className="flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800"
           aria-label={muted ? t.unmute : t.mute}
         >
           {muted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4" />}
@@ -747,28 +1020,61 @@ export function PartyShell({
 
       {/* Live Rival Score Strip during match */}
       {screen === 'playing' && (
-        <div className="flex items-center justify-center gap-2 overflow-x-auto no-scrollbar border-b border-zinc-300/50 dark:border-zinc-800 bg-white/80 dark:bg-[#111319] px-3 py-1.5 text-xs">
-          {sortedPlayers.map((p, idx) => (
+        <>
+          <div className="flex items-center justify-center gap-2 overflow-x-auto no-scrollbar border-b border-zinc-300/50 dark:border-zinc-800 bg-white/80 dark:bg-[#111319] px-3 py-1.5 text-xs shrink-0">
+            {matchConfig && matchConfig.games.length > 1 && (
+              <span className="rounded-full border border-indigo-500/35 bg-indigo-500/10 px-2 py-0.5 font-mono-num text-[10px] font-bold text-indigo-700 dark:text-indigo-300 shrink-0">
+                {roundIdx + 1}/{matchConfig.games.length}
+              </span>
+            )}
+            {sortedPlayers.map((p, idx) => (
+              <div
+                key={p.id}
+                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 shrink-0 ${
+                  p.id === selfId
+                    ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold'
+                    : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+                }`}
+              >
+                <span className="font-mono-num opacity-70">#{idx + 1}</span>
+                <span className="truncate max-w-[85px]">{p.name}</span>
+                <span className="font-mono-num font-bold">
+                  {formatNumber(p.id === selfId ? myTotal + liveMyRoundScore : p.totalScore, lang)}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {isActiveEndlessSprint && matchConfig && (
             <div
-              key={p.id}
-              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 shrink-0 ${
-                p.id === selfId
-                  ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold'
-                  : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+              className={`flex items-center justify-center gap-2.5 border-b px-3 py-1 text-[11px] font-semibold shrink-0 transition-colors ${
+                sprintResetFlash
+                  ? 'bg-rose-500/20 border-rose-500/40 text-rose-700 dark:text-rose-300'
+                  : 'bg-cyan-500/10 border-cyan-500/25 text-cyan-800 dark:text-cyan-300'
               }`}
             >
-              <span className="font-mono-num opacity-70">#{idx + 1}</span>
-              <span className="truncate max-w-[85px]">{p.name}</span>
-              <span className="font-mono-num font-bold">
-                {formatNumber(p.id === selfId ? myTotal + myRoundScore : p.totalScore, lang)}
+              <span>
+                {matchConfig.settings.sprintScoring === 'cumulative'
+                  ? lang === 'en'
+                    ? `Total: ${formatNumber(sprintCumScore + myRoundScore, lang)}`
+                    : `Toplam: ${formatNumber(sprintCumScore + myRoundScore, lang)}`
+                  : lang === 'en'
+                    ? `Best Run: ${formatNumber(Math.max(sprintBestScore, myRoundScore), lang)}`
+                    : `En İyi Tur: ${formatNumber(Math.max(sprintBestScore, myRoundScore), lang)}`}
+              </span>
+              <span>·</span>
+              <span className="opacity-80">
+                {lang === 'en'
+                  ? `Run #${sprintAttempts}: ${formatNumber(myRoundScore, lang)}`
+                  : `Deneme #${sprintAttempts}: ${formatNumber(myRoundScore, lang)}`}
               </span>
             </div>
-          ))}
-        </div>
+          )}
+        </>
       )}
 
       {/* Body */}
-      <div className="relative flex-1 w-full overflow-y-auto">
+      <div className="relative flex-1 w-full overflow-y-auto overflow-x-hidden">
         {screen === 'entry' && (
           <div className="mx-auto flex min-h-full max-w-xl flex-col items-center justify-center p-4">
             <div className="w-full rounded-2xl border border-zinc-400/50 dark:border-zinc-800 bg-[#EAEDF1] dark:bg-[#111113] p-5 sm:p-6 shadow-xl">
@@ -784,7 +1090,7 @@ export function PartyShell({
                   }`}
                 >
                   <Swords className="h-3.5 w-3.5" />
-                  <span>{lang === 'en' ? 'Play Duel' : 'Düello Oyna'}</span>
+                  <span>{lang === 'en' ? 'Custom Room' : 'Özel Oda'}</span>
                 </button>
                 <button
                   type="button"
@@ -808,13 +1114,15 @@ export function PartyShell({
               {entryTab === 'play' ? (
                 <>
                   <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/15 border border-indigo-400/35 text-indigo-500">
-                    <Users className="h-6 w-6" />
+                    <SlidersHorizontal className="h-6 w-6" />
                   </div>
-                  <h1 className="text-center font-display text-xl font-bold">{t.partyTitle}</h1>
+                  <h1 className="text-center font-display text-xl font-bold">
+                    {lang === 'en' ? '1v1 Custom Lobby' : '1v1 Özel Oda Lobisi'}
+                  </h1>
                   <p className="mt-1 text-center text-xs text-zinc-500 dark:text-zinc-400">
                     {lang === 'en'
-                      ? '3 rounds • Play each game until you fail! No time limit.'
-                      : '3 tur • Her oyunda yanana kadar oyna! Süre kısıtlaması yok.'}
+                      ? 'Unranked friend duels · Custom format, 1–10 rounds, Bo3/Bo5, or Timed Sprint.'
+                      : 'Derecesiz arkadaş düelloları · Özel format, 1–10 tur, Bo3/Bo5 veya Süreli Sprint.'}
                   </p>
 
                   <div className="mt-5">
@@ -841,7 +1149,7 @@ export function PartyShell({
                     ) : (
                       <Crown className="h-4 w-4" />
                     )}
-                    <span>{lang === 'en' ? 'Create New Room' : 'Yeni Oda Kur'}</span>
+                    <span>{lang === 'en' ? 'Create Custom Room' : 'Özel Oda Kur'}</span>
                   </button>
 
                   <div className="my-4 flex items-center gap-3">
@@ -878,127 +1186,550 @@ export function PartyShell({
           </div>
         )}
 
+        {/* CUSTOMIZABLE LOBBY: Desktop Side-by-Side (1280x800) + Mobile Compact Scrollable (360x640) */}
         {screen === 'lobby' && (
-          <div className="mx-auto max-w-2xl p-4 sm:p-6 space-y-4">
-            <div className="rounded-2xl border border-zinc-400/50 dark:border-zinc-800 bg-[#EAEDF1] dark:bg-[#111113] p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                    {lang === 'en' ? 'Room Code' : 'Oda Kodu'} ·{' '}
-                    {onlineRoom
-                      ? lang === 'en'
-                        ? 'Online'
-                        : 'Çevrimiçi'
-                      : lang === 'en'
-                        ? 'Bot Mode'
-                        : 'Bot Modu'}
+          <div className="mx-auto max-w-5xl p-3 sm:p-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* LEFT COLUMN: Room Info, Live Rule Summary Badge, Players & Start CTA */}
+              <div className="lg:col-span-5 rounded-2xl border border-zinc-400/50 dark:border-zinc-800 bg-[#EAEDF1] dark:bg-[#111113] p-4 sm:p-5 space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                      {lang === 'en' ? 'Room Code' : 'Oda Kodu'} ·{' '}
+                      {onlineRoom
+                        ? lang === 'en'
+                          ? 'Online · Unranked'
+                          : 'Çevrimiçi · Derecesiz'
+                        : lang === 'en'
+                          ? 'Bot Mode · Unranked'
+                          : 'Bot Modu · Derecesiz'}
+                    </div>
+                    <div className="font-mono-num text-3xl font-extrabold tracking-widest text-indigo-600 dark:text-indigo-400 leading-tight">
+                      {roomCode}
+                    </div>
                   </div>
-                  <div className="font-mono-num text-3xl font-extrabold tracking-widest text-indigo-600 dark:text-indigo-400">
-                    {roomCode}
+                  <span className="inline-flex items-center gap-1 rounded-full border border-indigo-500/35 bg-indigo-500/10 px-2.5 py-1 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 whitespace-nowrap shrink-0">
+                    {isHost ? <Crown className="h-3 w-3" /> : <Users className="h-3 w-3" />}
+                    <span>
+                      {isHost
+                        ? lang === 'en'
+                          ? 'Host'
+                          : 'Oda Sahibi'
+                        : lang === 'en'
+                          ? 'Guest'
+                          : 'Misafir'}
+                    </span>
+                  </span>
+                </div>
+
+                {/* Live Rule Summary Badge (Visible to Host & Guests, synced in real time) */}
+                <div className="rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-3.5 py-2.5">
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                    <span className="inline-flex items-center gap-1">
+                      <Sparkles className="h-3 w-3 shrink-0" />
+                      <span>{lang === 'en' ? 'Active Room Rules' : 'Aktif Oda Kuralları'}</span>
+                    </span>
+                    <span className="font-mono-num opacity-80">
+                      {settings.selectedGames.length}/10 {lang === 'en' ? 'pool' : 'havuz'}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-xs sm:text-sm font-bold text-[#18181B] dark:text-zinc-50">
+                    {ruleSummaryText}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+
+                {/* Invite + Add Bot Actions */}
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => void handleCopyInvite()}
-                    className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-zinc-400/60 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 text-xs font-semibold"
+                    className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-400/60 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 text-xs font-semibold whitespace-nowrap"
                   >
                     {copied ? (
-                      <Check className="h-3.5 w-3.5 text-emerald-500" />
+                      <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
                     ) : (
-                      <Copy className="h-3.5 w-3.5" />
+                      <Copy className="h-3.5 w-3.5 shrink-0" />
                     )}
                     <span>
                       {copied
                         ? t.copiedLink
                         : lang === 'en'
                           ? 'Copy Invite Link'
-                          : 'Davet Linkini Kopyala'}
+                          : 'Davet Linki'}
                     </span>
                   </button>
                   {isHost && (
                     <button
                       type="button"
                       onClick={() => clientRef.current?.addBotPlayer(`ReflexBot_${players.length}`)}
-                      className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-semibold text-amber-700 dark:text-amber-300"
+                      className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 whitespace-nowrap"
                     >
-                      <Bot className="h-3.5 w-3.5" />
+                      <Bot className="h-3.5 w-3.5 shrink-0" />
                       <span>{lang === 'en' ? '+ Add Bot' : '+ Bot Ekle'}</span>
                     </button>
                   )}
                 </div>
-              </div>
 
-              <div className="mt-4">
-                <div className="text-xs font-semibold text-zinc-500 mb-2">
-                  {lang === 'en' ? `Players (${players.length})` : `Oyuncular (${players.length})`}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {players.map((p) => (
-                    <div
-                      key={p.id}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-semibold"
-                    >
-                      {p.isHost && <Crown className="h-3.5 w-3.5 text-amber-500" />}
-                      {p.isBot && <Bot className="h-3.5 w-3.5 text-indigo-500" />}
-                      <span>{p.name}</span>
-                      {p.id === selfId && (
-                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400">
-                          ({t.youBadge})
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {isHost ? (
-                <div className="mt-5">
-                  <div className="text-xs font-semibold text-zinc-500 mb-2">
-                    {lang === 'en'
-                      ? `Select 3 Games (${selectedGames.length}/3) — Each played until fail`
-                      : `3 Oyun Seç (${selectedGames.length}/3) — Her biri yanana kadar`}
+                {/* Players */}
+                <div>
+                  <div className="text-[11px] font-semibold text-zinc-500 mb-2">
+                    {lang === 'en' ? `Players (${players.length})` : `Oyuncular (${players.length})`}
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {GAMES.map((g) => {
-                      const active = selectedGames.includes(g.id);
+                  <div className="flex flex-wrap gap-1.5">
+                    {players.map((p) => (
+                      <div
+                        key={p.id}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1 text-xs font-semibold"
+                      >
+                        {p.isHost && <Crown className="h-3.5 w-3.5 text-amber-500 shrink-0" />}
+                        {p.isBot && <Bot className="h-3.5 w-3.5 text-indigo-500 shrink-0" />}
+                        <span>{p.name}</span>
+                        {p.id === selfId && (
+                          <span className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                            ({t.youBadge})
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Start CTA (Host) or Live Waiting Banner (Guest) */}
+                {isHost ? (
+                  <button
+                    type="button"
+                    onClick={handleStartMatch}
+                    className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold shadow-sm transition-colors"
+                  >
+                    <Play className="h-4 w-4 fill-current shrink-0" />
+                    <span>{getStartButtonLabel()}</span>
+                  </button>
+                ) : (
+                  <div className="rounded-xl border border-zinc-300/80 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/70 p-3.5 text-center text-xs text-zinc-600 dark:text-zinc-400 flex items-center justify-center gap-2">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-500 shrink-0" />
+                    <span>
+                      {lang === 'en'
+                        ? 'Waiting for the host to start the match…'
+                        : 'Oda sahibinin maçı başlatması bekleniyor…'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* RIGHT COLUMN: Customizable Room Rules Panel (Editable by Host, Live Read-Only for Guests) */}
+              <div className="lg:col-span-7 rounded-2xl border border-zinc-400/50 dark:border-zinc-800 bg-[#EAEDF1] dark:bg-[#111113] p-4 sm:p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <SlidersHorizontal className="h-4 w-4 text-indigo-500 shrink-0" />
+                    <h2 className="font-display text-sm sm:text-base font-bold">
+                      {lang === 'en' ? 'Room Rules' : 'Oda Kuralları'}
+                    </h2>
+                  </div>
+                  {!isHost && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-zinc-200 dark:bg-zinc-800 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                      <Lock className="h-3 w-3 shrink-0" />
+                      <span>{lang === 'en' ? 'Host Only' : 'Sadece Oda Sahibi'}</span>
+                    </span>
+                  )}
+                </div>
+
+                {/* 1. Quick Presets (One-Tap Setup) */}
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-1.5">
+                    {lang === 'en' ? 'Quick Presets' : 'Hızlı Ön Ayarlar'}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {presets.map((pr) => {
+                      const Icon = pr.icon;
+                      const active = settings.presetId === pr.id;
                       return (
                         <button
-                          key={g.id}
+                          key={pr.id}
                           type="button"
-                          onClick={() => toggleGameSelection(g.id)}
-                          className={`flex min-h-[38px] items-center gap-2 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                          disabled={!isHost}
+                          onClick={() => applyPreset(pr.id)}
+                          className={`flex flex-col items-start rounded-xl border px-2.5 py-2 text-left transition-colors ${
                             active
-                              ? 'border-indigo-500 bg-indigo-500/15 text-indigo-700 dark:text-indigo-200 font-semibold'
-                              : 'border-zinc-300 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/50 text-zinc-600 dark:text-zinc-400'
-                          }`}
+                              ? 'border-indigo-500 bg-indigo-500/15 text-indigo-800 dark:text-indigo-200'
+                              : 'border-zinc-300/80 dark:border-zinc-800 bg-white/75 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300'
+                          } ${isHost ? 'hover:border-indigo-400 cursor-pointer' : 'opacity-85 cursor-default'}`}
                         >
-                          <span
-                            className="h-2 w-2 rounded-full shrink-0"
-                            style={{ backgroundColor: g.accent }}
-                          />
-                          <span className="truncate">{t.games[g.id].title}</span>
+                          <div className="flex items-center gap-1 text-[11px] font-bold truncate w-full">
+                            <Icon className="h-3 w-3 shrink-0 text-indigo-500" />
+                            <span className="truncate">{pr.label}</span>
+                          </div>
+                          <span className="mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400 truncate w-full">
+                            {pr.sub}
+                          </span>
                         </button>
                       );
                     })}
                   </div>
+                </div>
 
-                  <button
-                    type="button"
-                    onClick={handleStartMatch}
-                    className="mt-5 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-sm font-semibold"
-                  >
-                    <Play className="h-4 w-4 fill-current" />
-                    <span>{lang === 'en' ? 'Start 3-Round Match' : '3 Turluk Maçı Başlat'}</span>
-                  </button>
+                {/* 2. Match Format (Single | Marathon | Timed Sprint) */}
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-1.5">
+                    {lang === 'en' ? 'Format' : 'Format'}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#D5D9E0] dark:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 p-1">
+                    {(
+                      [
+                        { id: 'single', label: lang === 'en' ? 'Single Game' : 'Tek Oyun', icon: Zap },
+                        { id: 'marathon', label: lang === 'en' ? 'Marathon' : 'Maraton', icon: Swords },
+                        { id: 'sprint', label: lang === 'en' ? 'Timed Sprint' : 'Süreli Sprint', icon: Timer },
+                      ] as const
+                    ).map((opt) => {
+                      const Icon = opt.icon;
+                      const active = settings.format === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={!isHost}
+                          onClick={() => setFormat(opt.id)}
+                          className={`flex min-h-[36px] items-center justify-center gap-1 rounded-lg px-1.5 sm:px-2 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-white dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
+                              : 'text-[#52525B] dark:text-zinc-400'
+                          } ${!isHost ? 'cursor-default' : ''}`}
+                        >
+                          <Icon className="hidden sm:block h-3.5 w-3.5 shrink-0" />
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              ) : (
-                <div className="mt-5 rounded-xl bg-zinc-200/70 dark:bg-zinc-900 p-4 text-center text-xs text-zinc-600 dark:text-zinc-400">
-                  {lang === 'en'
-                    ? 'Waiting for the room host to start the match…'
-                    : 'Oda sahibinin maçı başlatması bekleniyor…'}
+
+                {/* 3. Format-Specific Options + Life & Scoring Rules */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Left sub-box: Round Count (Marathon) OR Series Bo1/Bo3/Bo5 (Single) OR Timer (Sprint) */}
+                  <div className="rounded-xl border border-zinc-300/70 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/50 p-3">
+                    {settings.format === 'marathon' ? (
+                      <>
+                        <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                          <span>{lang === 'en' ? 'Rounds (1–10)' : 'Tur Sayısı (1–10)'}</span>
+                          <span className="font-mono-num text-xs text-indigo-600 dark:text-indigo-400">
+                            {settings.roundCount}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={!isHost || settings.roundCount <= 1}
+                            onClick={() =>
+                              updateRoomSettings((p) => ({
+                                ...p,
+                                presetId: 'custom',
+                                roundCount: Math.max(1, p.roundCount - 1),
+                              }))
+                            }
+                            aria-label="Decrease rounds"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 disabled:opacity-40"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <div className="grid grid-cols-4 gap-1 flex-1">
+                            {ROUND_QUICK_CHIPS.map((n) => (
+                              <button
+                                key={n}
+                                type="button"
+                                disabled={!isHost}
+                                onClick={() =>
+                                  updateRoomSettings((p) => ({
+                                    ...p,
+                                    presetId: 'custom',
+                                    roundCount: n,
+                                  }))
+                                }
+                                className={`h-8 rounded-lg border font-mono-num text-xs font-bold transition-colors ${
+                                  settings.roundCount === n
+                                    ? 'border-indigo-500 bg-indigo-500 text-white'
+                                    : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                                }`}
+                              >
+                                {n}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!isHost || settings.roundCount >= 10}
+                            onClick={() =>
+                              updateRoomSettings((p) => ({
+                                ...p,
+                                presetId: 'custom',
+                                roundCount: Math.min(10, p.roundCount + 1),
+                              }))
+                            }
+                            aria-label="Increase rounds"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 disabled:opacity-40"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </>
+                    ) : settings.format === 'single' ? (
+                      <>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                          {lang === 'en' ? 'Series' : 'Seri'}
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {SERIES_OPTIONS.map((bo) => (
+                            <button
+                              key={bo}
+                              type="button"
+                              disabled={!isHost}
+                              onClick={() =>
+                                updateRoomSettings((p) => ({
+                                  ...p,
+                                  presetId: 'custom',
+                                  seriesBestOf: bo,
+                                }))
+                              }
+                              className={`h-8 rounded-lg border font-mono-num text-xs font-bold transition-colors ${
+                                settings.seriesBestOf === bo
+                                  ? 'border-indigo-500 bg-indigo-500 text-white'
+                                  : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                              }`}
+                            >
+                              Bo{bo}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                          {lang === 'en' ? 'Countdown' : 'Süre'}
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {SPRINT_DURATIONS.map((sec) => (
+                            <button
+                              key={sec}
+                              type="button"
+                              disabled={!isHost}
+                              onClick={() =>
+                                updateRoomSettings((p) => ({
+                                  ...p,
+                                  presetId: 'custom',
+                                  sprintDurationSec: sec,
+                                }))
+                              }
+                              className={`h-8 rounded-lg border font-mono-num text-xs font-bold transition-colors ${
+                                settings.sprintDurationSec === sec
+                                  ? 'border-cyan-500 bg-cyan-600 text-white'
+                                  : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                              }`}
+                            >
+                              {lang === 'en' ? `${sec}s` : `${sec}sn`}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Right sub-box: Order (Marathon) OR Life & Sprint Scoring Rule */}
+                  <div className="rounded-xl border border-zinc-300/70 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/50 p-3">
+                    {settings.format === 'sprint' ? (
+                      <>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                          {lang === 'en' ? 'Life & Scoring Rule' : 'Kural & Skor'}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            disabled={!isHost}
+                            onClick={() =>
+                              updateRoomSettings((p) => ({
+                                ...p,
+                                presetId: 'custom',
+                                lifeRule: 'endless-retry',
+                              }))
+                            }
+                            className={`h-8 rounded-lg border px-2 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                              settings.lifeRule === 'endless-retry'
+                                ? 'border-cyan-500 bg-cyan-600 text-white'
+                                : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            {lang === 'en' ? 'Endless Retry' : 'Sınırsız Deneme'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!isHost}
+                            onClick={() =>
+                              updateRoomSettings((p) => ({
+                                ...p,
+                                presetId: 'custom',
+                                lifeRule: 'one-life',
+                              }))
+                            }
+                            className={`h-8 rounded-lg border px-2 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                              settings.lifeRule === 'one-life'
+                                ? 'border-indigo-500 bg-indigo-500 text-white'
+                                : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            {lang === 'en' ? '1 Life' : 'Tek Hak'}
+                          </button>
+                        </div>
+                        {settings.lifeRule === 'endless-retry' && (
+                          <div className="mt-2 grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              disabled={!isHost}
+                              onClick={() =>
+                                updateRoomSettings((p) => ({
+                                  ...p,
+                                  presetId: 'custom',
+                                  sprintScoring: 'best',
+                                }))
+                              }
+                              className={`h-7 rounded-md border px-2 text-[10px] font-bold whitespace-nowrap ${
+                                settings.sprintScoring === 'best'
+                                  ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  : 'border-zinc-300 dark:border-zinc-700 text-zinc-500'
+                              }`}
+                            >
+                              {lang === 'en' ? 'Best Single Run' : 'En İyi Skor'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!isHost}
+                              onClick={() =>
+                                updateRoomSettings((p) => ({
+                                  ...p,
+                                  presetId: 'custom',
+                                  sprintScoring: 'cumulative',
+                                }))
+                              }
+                              className={`h-7 rounded-md border px-2 text-[10px] font-bold whitespace-nowrap ${
+                                settings.sprintScoring === 'cumulative'
+                                  ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  : 'border-zinc-300 dark:border-zinc-700 text-zinc-500'
+                              }`}
+                            >
+                              {lang === 'en' ? 'Cumulative' : 'Toplam Skor'}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                          {lang === 'en' ? 'Sequence & Life' : 'Sıralama & Kural'}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            disabled={!isHost}
+                            onClick={() =>
+                              updateRoomSettings((p) => ({
+                                ...p,
+                                presetId: 'custom',
+                                orderMode: 'ordered',
+                              }))
+                            }
+                            className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                              settings.orderMode === 'ordered'
+                                ? 'border-indigo-500 bg-indigo-500 text-white'
+                                : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            <ListOrdered className="h-3.5 w-3.5 shrink-0" />
+                            <span>{lang === 'en' ? 'Ordered' : 'Sıralı'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!isHost}
+                            onClick={() =>
+                              updateRoomSettings((p) => ({
+                                ...p,
+                                presetId: 'custom',
+                                orderMode: 'shuffled',
+                              }))
+                            }
+                            className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                              settings.orderMode === 'shuffled'
+                                ? 'border-indigo-500 bg-indigo-500 text-white'
+                                : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            <Shuffle className="h-3.5 w-3.5 shrink-0" />
+                            <span>{lang === 'en' ? 'Shuffled' : 'Karışık'}</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
-              )}
+
+                {/* 4. Game Pool Selector */}
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                      {lang === 'en'
+                        ? `Game Pool (${settings.selectedGames.length}/${GAMES.length})`
+                        : `Oyun Havuzu (${settings.selectedGames.length}/${GAMES.length})`}
+                    </div>
+                    {isHost && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={selectRandomGames}
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-[10px] font-bold text-zinc-700 dark:text-zinc-200 hover:border-indigo-400 whitespace-nowrap"
+                        >
+                          <Shuffle className="h-3 w-3" />
+                          <span>{lang === 'en' ? 'Random' : 'Rastgele'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={selectAllGames}
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 text-[10px] font-bold text-zinc-700 dark:text-zinc-200 hover:border-indigo-400 whitespace-nowrap"
+                        >
+                          <span>{lang === 'en' ? 'All' : 'Tümü'}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {GAMES.map((g) => {
+                      const selIdx = settings.selectedGames.indexOf(g.id);
+                      const active = selIdx >= 0;
+                      return (
+                        <button
+                          key={g.id}
+                          type="button"
+                          disabled={!isHost}
+                          onClick={() => toggleGameInPool(g.id)}
+                          className={`flex min-h-[36px] items-center justify-between gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                            active
+                              ? 'border-indigo-500 bg-indigo-500/15 text-indigo-800 dark:text-indigo-200 font-semibold'
+                              : 'border-zinc-300/80 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/50 text-zinc-500 dark:text-zinc-400'
+                          } ${!isHost ? 'cursor-default' : ''}`}
+                        >
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className="h-2 w-2 rounded-full shrink-0"
+                              style={{ backgroundColor: g.accent }}
+                            />
+                            <span className="truncate">{t.games[g.id].title}</span>
+                          </span>
+                          {active && settings.orderMode === 'ordered' && settings.format === 'marathon' && (
+                            <span className="font-mono-num text-[10px] font-bold opacity-75 shrink-0">
+                              {selIdx + 1}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -1006,7 +1737,7 @@ export function PartyShell({
         {screen === 'playing' && (
           <div ref={containerRef} className="relative h-full w-full bg-[#0D0F14]">
             <canvas
-              key={`party-${roundIdx}-${currentRoundGame?.id ?? 'game'}`}
+              key={`party-${roundIdx}-${currentRoundGame?.id ?? 'game'}-${sprintAttempts}`}
               ref={canvasRef}
               onPointerDown={(e) => {
                 if (!e.isPrimary) return;
@@ -1021,7 +1752,7 @@ export function PartyShell({
           </div>
         )}
 
-        {/* Between rounds: Player finished current game (failed) & sees live rival scores + Next Round CTA */}
+        {/* Between rounds: Player finished current game & sees live rival scores + Next Round CTA (700ms ghost-click lock) */}
         {screen === 'round-wait' && currentRoundGame && nextRoundGame && (
           <div className="mx-auto flex min-h-full max-w-md flex-col items-center justify-center p-4">
             <div className="w-full rounded-2xl border border-zinc-400/50 dark:border-zinc-800 bg-white dark:bg-[#111113] p-6 text-center shadow-2xl animate-modal-in">
@@ -1038,9 +1769,10 @@ export function PartyShell({
                 {sortedPlayers.map((p) => {
                   const st =
                     p.id === selfId
-                      ? myPerGameRef.current[currentRoundGame.id]
-                      : p.perGame[currentRoundGame.id];
-                  const stillPlaying = p.id !== selfId && !(p.roundIndex === roundIdx && p.finishedRound);
+                      ? myPerRoundRef.current[roundIdx] ?? myPerGameRef.current[currentRoundGame.id]
+                      : p.perRound?.[roundIdx] ?? p.perGame[currentRoundGame.id];
+                  const stillPlaying =
+                    p.id !== selfId && !(p.roundIndex > roundIdx || (p.roundIndex === roundIdx && p.finishedRound));
                   return (
                     <div
                       key={p.id}
@@ -1065,8 +1797,9 @@ export function PartyShell({
 
               <button
                 type="button"
+                disabled={resultLocked}
                 onClick={startNextRound}
-                className="mt-5 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold"
+                className="mt-5 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold disabled:opacity-60 transition-opacity"
               >
                 <Play className="h-4 w-4 fill-current" />
                 <span>
@@ -1088,6 +1821,11 @@ export function PartyShell({
               <h2 className="font-display text-2xl font-bold">
                 {lang === 'en' ? 'Match Podium' : 'Maç Sonucu'}
               </h2>
+              {matchConfig && (
+                <div className="mt-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                  {formatRoomRuleSummary(matchConfig.settings, lang)}
+                </div>
+              )}
 
               {sortedPlayers.some((p) => p.id !== selfId && !p.isBot && !p.finishedMatch) && (
                 <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/10 px-3 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
@@ -1121,14 +1859,23 @@ export function PartyShell({
                     </div>
                     {matchConfig && (
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {matchConfig.games.map((gid) => {
-                          const st = p.id === selfId ? myPerGameRef.current[gid] : p.perGame[gid];
+                        {matchConfig.games.map((gid, rIdx) => {
+                          const st =
+                            p.id === selfId
+                              ? myPerRoundRef.current[rIdx] ?? myPerGameRef.current[gid]
+                              : p.perRound?.[rIdx] ?? p.perGame[gid];
+                          const isSeries =
+                            matchConfig.settings.format === 'single' &&
+                            matchConfig.settings.seriesBestOf > 1;
                           return (
                             <span
-                              key={gid}
+                              key={`${gid}-${rIdx}`}
                               className="rounded bg-zinc-200/70 dark:bg-zinc-800 px-2 py-0.5 font-mono-num text-[10px]"
                             >
-                              {t.games[gid].title}: {formatNumber(st?.score ?? 0, lang)}
+                              {isSeries
+                                ? `${lang === 'en' ? 'R' : 'T'}${rIdx + 1}`
+                                : t.games[gid].title}
+                              : {formatNumber(st?.score ?? 0, lang)}
                               {st ? ` (x${st.maxCombo})` : ''}
                             </span>
                           );
@@ -1143,19 +1890,24 @@ export function PartyShell({
                 {isHost && (
                   <button
                     type="button"
+                    disabled={resultLocked}
                     onClick={() => setScreen('lobby')}
-                    className="min-h-[44px] rounded-xl bg-indigo-600 text-white text-xs font-semibold"
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold disabled:opacity-60"
                   >
-                    {lang === 'en' ? 'Rematch Lobby' : 'Tekrar Oyna'}
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{lang === 'en' ? 'Rematch Lobby' : 'Tekrar Oyna'}</span>
                   </button>
                 )}
                 <button
                   type="button"
+                  disabled={resultLocked}
                   onClick={() => {
                     void loadHistory();
                     setScreen('history');
                   }}
-                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-semibold"
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-semibold disabled:opacity-60 ${
+                    !isHost ? 'col-span-2' : ''
+                  }`}
                 >
                   <History className="h-3.5 w-3.5" />
                   <span>{lang === 'en' ? 'Duel History' : 'Düello Geçmişi'}</span>
@@ -1163,8 +1915,9 @@ export function PartyShell({
               </div>
               <button
                 type="button"
+                disabled={resultLocked}
                 onClick={onBackToHub}
-                className="mt-2 min-h-[40px] w-full rounded-xl text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200"
+                className="mt-2 min-h-[40px] w-full rounded-xl text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200 disabled:opacity-50"
               >
                 {t.backToHub}
               </button>
