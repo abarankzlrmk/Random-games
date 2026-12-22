@@ -37,6 +37,7 @@ import {
   getMsUntilNextUtcMonday,
   type WeeklyChampionBadge,
 } from '../services/playerStats';
+import { formatCountdown, getMsUntilNextUtcMidnight } from '../utils/dailyChallenge';
 import { PlayerProfileModal, type PlayerProfileTarget } from './PlayerProfileModal';
 import {
   fetchEloLeaderboard,
@@ -114,6 +115,18 @@ export function LeaderboardModal({
   const [inspectedPlayer, setInspectedPlayer] = useState<PlayerProfileTarget | null>(null);
   const [weeklyChampions, setWeeklyChampions] = useState<WeeklyChampionBadge[]>([]);
   const [showHallOfChampions, setShowHallOfChampions] = useState(false);
+  const [dailyCountdown, setDailyCountdown] = useState(() =>
+    formatCountdown(getMsUntilNextUtcMidnight())
+  );
+
+  useEffect(() => {
+    if (period !== 'daily') return;
+    setDailyCountdown(formatCountdown(getMsUntilNextUtcMidnight()));
+    const id = window.setInterval(() => {
+      setDailyCountdown(formatCountdown(getMsUntilNextUtcMidnight()));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [period]);
 
   useEffect(() => {
     let cancelled = false;
@@ -422,8 +435,15 @@ export function LeaderboardModal({
 
               <div className="flex items-center gap-2">
                 {period === 'weekly' && !showHallOfChampions && (
-                  <span className="hidden lg:inline-flex items-center rounded-md bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 font-mono-num">
+                  <span className="hidden lg:inline-flex items-center rounded-md bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 font-mono-num whitespace-nowrap">
                     {weeklyResetText}
+                  </span>
+                )}
+                {period === 'daily' && !showHallOfChampions && (
+                  <span className="hidden lg:inline-flex items-center rounded-md bg-sky-500/10 border border-sky-500/25 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300 font-mono-num whitespace-nowrap">
+                    {lang === 'en'
+                      ? `Resets in: ${dailyCountdown}`
+                      : `Sıfırlanmasına: ${dailyCountdown}`}
                   </span>
                 )}
                 <button

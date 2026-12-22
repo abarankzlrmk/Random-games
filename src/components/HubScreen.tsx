@@ -14,8 +14,6 @@ import {
   Users,
   Volume2,
   VolumeX,
-  Wifi,
-  WifiOff,
   Zap,
 } from 'lucide-react';
 import type { GameDefinition, GameId, GameMode, ScoreEntry, SkillCategory } from '../types/arcade';
@@ -549,25 +547,6 @@ export function HubScreen({
             );
           })}
         </main>
-
-        {/* Minimal Footer */}
-        <footer className="mt-10 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#52525B] dark:text-zinc-500 border-t border-zinc-400/50 dark:border-zinc-800/80 pt-5">
-          <span>{t.controlsFooter}</span>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium border ${
-              boardSource === 'online'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-400'
-                : 'bg-[#D5D9E0] border-zinc-400/50 text-[#52525B] dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-400'
-            }`}
-          >
-            {boardSource === 'online' ? (
-              <Wifi className="w-3 h-3" />
-            ) : (
-              <WifiOff className="w-3 h-3" />
-            )}
-            <span>{boardSource === 'online' ? t.liveBoard : t.offlineLocal}</span>
-          </span>
-        </footer>
       </div>
     </div>
   );
