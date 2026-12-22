@@ -131,16 +131,16 @@
 @keyframes startHintFloat {
   0%, 100% {
     transform: translateY(0) scale(1);
-    opacity: 0.92;
+    opacity: 0.78;
   }
   50% {
-    transform: translateY(-6px) scale(1.045);
+    transform: translateY(-7px) scale(1.04);
     opacity: 1;
   }
 }
 
 .animate-start-hint {
-  animation: startHintFloat 1.55s ease-in-out infinite;
+  animation: startHintFloat 1.8s ease-in-out infinite;
 }
 
 @keyframes modalIn {

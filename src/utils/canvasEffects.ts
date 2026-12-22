@@ -472,14 +472,36 @@ export function drawTierHud(
 }
 
 export function drawStartPrompt(
-  _ctx: CanvasRenderingContext2D,
-  _w: number,
-  _h: number,
-  _accentHex: string,
-  _shortHint: string,
-  _time: number
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  accentHex: string,
+  shortHint: string,
+  time: number
 ): void {
-  // Replaced by the unified semi-transparent HTML start overlay in GameShell
+  const dark = isDarkTheme();
+  const pulse = 0.72 + 0.28 * Math.sin(time * 4.5);
+  ctx.save();
+  ctx.globalAlpha = pulse;
+  const fontSize = w < 480 ? 11 : 13;
+  ctx.font = `700 ${fontSize}px "JetBrains Mono", monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const y = h < 420 ? h - 22 : h - 38;
+  const text = `${shortHint}  •  ${TRANSLATIONS[getCurrentLang()].tapSpace}`;
+  const metrics = ctx.measureText(text);
+  const pillW = Math.min(w - 24, metrics.width + 28);
+  ctx.fillStyle = dark ? 'rgba(19, 22, 31, 0.88)' : 'rgba(255, 255, 255, 0.94)';
+  ctx.strokeStyle = hexToRgba(accentHex, dark ? 0.5 : 0.45);
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(w / 2 - pillW / 2, y - 16, pillW, 32, 999);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = dark ? '#f8fafc' : '#18181b';
+  ctx.fillText(text, w / 2, y + 0.5, pillW - 18);
+  ctx.restore();
 }
 
 export function hexToRgba(hex: string, alpha: number): string {
