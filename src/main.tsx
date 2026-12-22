@@ -1,6 +1,8 @@
 import { Component, StrictMode, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { ThemeProvider } from './context/ThemeContext.tsx';
+import { LanguageProvider } from './context/LanguageContext.tsx';
 import './index.css';
 
 interface ErrorBoundaryState {
@@ -12,7 +14,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryStat
   state: ErrorBoundaryState = { hasError: false, message: '' };
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    return { hasError: true, message: error?.message || 'Beklenmeyen bir hata oluştu.' };
+    return { hasError: true, message: error?.message || 'Unexpected error occurred.' };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
@@ -34,9 +36,9 @@ class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryStat
       return (
         <div
           style={{
-            minHeight: '100vh',
-            backgroundColor: '#0b0d12',
-            color: '#f1f5f9',
+            minHeight: '100dvh',
+            backgroundColor: '#09090b',
+            color: '#fafafa',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -48,17 +50,17 @@ class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryStat
             style={{
               maxWidth: '420px',
               width: '100%',
-              backgroundColor: '#131722',
-              border: '1px solid rgba(255,255,255,0.12)',
-              borderRadius: '16px',
+              backgroundColor: '#111113',
+              border: '1px solid #27272a',
+              borderRadius: '14px',
               padding: '24px',
               textAlign: 'center',
             }}
           >
-            <h1 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 8px' }}>
-              Bir hata oluştu
+            <h1 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 8px' }}>
+              Something went wrong
             </h1>
-            <p style={{ fontSize: '13px', color: '#94a3b8', margin: '0 0 20px' }}>
+            <p style={{ fontSize: '13px', color: '#a1a1aa', margin: '0 0 20px' }}>
               {this.state.message}
             </p>
             <button
@@ -66,16 +68,16 @@ class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryStat
               onClick={this.handleResetAndReload}
               style={{
                 width: '100%',
-                backgroundColor: '#10b981',
-                color: '#0b0d12',
+                backgroundColor: '#fafafa',
+                color: '#09090b',
                 border: 'none',
-                borderRadius: '12px',
+                borderRadius: '10px',
                 padding: '12px 16px',
-                fontWeight: 700,
+                fontWeight: 600,
                 cursor: 'pointer',
               }}
             >
-              Verileri Sıfırla ve Yenile
+              Reset & Reload
             </button>
           </div>
         </div>
@@ -87,8 +89,12 @@ class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryStat
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
+    <ThemeProvider>
+      <LanguageProvider>
+        <ErrorBoundary>
+          <App />
+        </ErrorBoundary>
+      </LanguageProvider>
+    </ThemeProvider>
   </StrictMode>
 );

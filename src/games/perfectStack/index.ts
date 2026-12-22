@@ -12,6 +12,8 @@ import {
   setupHiDPICanvas,
 } from '../../utils/canvasEffects';
 import { DifficultyTracker, getEscalatedAccent } from '../../utils/difficulty';
+import { getCanvasStrings } from '../../i18n/translations';
+import { isDarkTheme } from '../../context/ThemeContext';
 
 interface StackBlock {
   x: number;
@@ -99,14 +101,21 @@ export function createPerfectStackGame(
   };
 
   function worldToScreenY(worldY: number): number {
-    return height - 96 - (worldY - cameraY);
+    const bottomPad = height < 420 ? 58 : 96;
+    return height - bottomPad - (worldY - cameraY);
+  }
+
+  function getMaxOffset(topWidth: number): number {
+    // Always keep sliding block fully visible even on 360px portrait phones
+    const edgeLimit = Math.max(44, width / 2 - topWidth / 2 - 12);
+    return Math.min(edgeLimit, topWidth * 0.85 + 70);
   }
 
   function spawnMovingBlock(): void {
     const top = stack[stack.length - 1];
     const [color, shade] = getColorPair(stack.length);
     activeDir = stack.length % 2 === 0 ? 1 : -1;
-    const travelMargin = Math.min(width * 0.38, top.width + 135);
+    const travelMargin = getMaxOffset(top.width);
     active = {
       x: width / 2 - activeDir * travelMargin,
       width: top.width,
@@ -114,9 +123,11 @@ export function createPerfectStackGame(
       color,
       shade,
     };
-    activeBaseSpeed = 225 + diffFactor * 365; // ramps 225 -> 590
-    // Alternating rhythm speed layers at high towers (tier >= 2)
-    isRhythmLayer = difficulty.tier >= 2 && levels % 3 === 2;
+    activeBaseSpeed = 285 + diffFactor * 415; // ramps briskly 285 -> 700
+    // Alternating rhythm speed layers starting at tier >= 1
+    isRhythmLayer =
+      (difficulty.tier >= 3 && levels % 2 === 1) ||
+      (difficulty.tier >= 1 && levels % 3 === 2);
   }
 
   function reset(): void {
@@ -162,7 +173,7 @@ export function createPerfectStackGame(
       score,
       maxCombo,
       reason,
-      extraStat: `${levels} Kat`,
+      extraStat: getCanvasStrings().stackStat(levels),
     });
   }
 
@@ -196,8 +207,8 @@ export function createPerfectStackGame(
         alpha: 1,
       });
       active = null;
-      texts.spawn(width / 2, screenY - 30, 'KAÇTI!', '#f43f5e', 1.25);
-      endGame('Blok tamamen ıskaladı');
+      texts.spawn(width / 2, screenY - 30, getCanvasStrings().miss, '#f43f5e', 1.25);
+      endGame(getCanvasStrings().stackMissReason);
       return;
     }
 
@@ -237,11 +248,11 @@ export function createPerfectStackGame(
       if (widened) {
         arcadeAudio.playCritical();
         particles.burst(top.x, screenY, '#facc15', 24, 'confetti', 260);
-        texts.spawn(top.x, screenY - 46, `GENİŞLEDİ! +${pts}`, '#facc15', 1.22);
+        texts.spawn(top.x, screenY - 46, `${getCanvasStrings().widened} +${pts}`, '#facc15', 1.22);
       } else {
         particles.burst(top.x, screenY, '#f8fafc', 16, 'spark', 220);
         particles.burst(top.x, screenY, ACCENT, 1, 'ring', 60);
-        texts.spawn(top.x, screenY - 42, `TAM İSABET +${pts}`, '#facc15', 1.1);
+        texts.spawn(top.x, screenY - 42, `${getCanvasStrings().perfect} +${pts}`, '#facc15', 1.1);
       }
     } else {
       // Partial overlap: clean shear at the cut seam with tipping physics
@@ -290,10 +301,11 @@ export function createPerfectStackGame(
       arcadeAudio.playWoodThud(0, difficulty.tier);
       particles.burst(seamX, screenY + BLOCK_HEIGHT / 2, '#f8fafc', 8, 'spark', 150);
       particles.burst(sliceX, screenY + BLOCK_HEIGHT / 2, active.color, 10, 'dust', 120);
-      texts.spawn(newCenterX, screenY - 38, `İYİ +${pts}`, '#e2e8f0', 0.94);
+      texts.spawn(newCenterX, screenY - 38, `${getCanvasStrings().good} +${pts}`, '#e2e8f0', 0.94);
     }
 
-    targetCameraY = Math.max(0, (stack.length - 5) * BLOCK_HEIGHT);
+    const visibleStackRows = height < 420 ? 3 : 5;
+    targetCameraY = Math.max(0, (stack.length - visibleStackRows) * BLOCK_HEIGHT);
     callbacks.onScoreChange(score, combo, getMultiplier(combo));
     spawnMovingBlock();
   }
@@ -305,7 +317,7 @@ export function createPerfectStackGame(
     texts.update(dt);
     perfectFlash = Math.max(0, perfectFlash - dt * 4.5);
 
-    const diffState = difficulty.update(dt, levels, phase === 'playing');
+    const diffState = difficulty.update(dt, levels, phase === 'playing', score);
     diffFactor = diffState.factor;
     if (diffState.leveledUp) {
       arcadeAudio.playPhaseUp(diffState.tier);
@@ -345,7 +357,7 @@ export function createPerfectStackGame(
 
     if (active && phase !== 'gameover') {
       const top = stack[stack.length - 1];
-      const maxOffset = Math.min(width * 0.42, top.width + 135);
+      const maxOffset = getMaxOffset(top.width);
       const speedFactor = phase === 'ready' ? 0.55 : 1;
 
       let dynamicMult = 1;
@@ -355,7 +367,7 @@ export function createPerfectStackGame(
         dynamicMult = 0.78 + distNorm * 0.72;
       }
 
-      const speed = Math.min(610, activeBaseSpeed * dynamicMult);
+      const speed = Math.min(720, activeBaseSpeed * dynamicMult);
       active.x += activeDir * speed * speedFactor * dt;
       if (active.x > width / 2 + maxOffset) {
         active.x = width / 2 + maxOffset;
@@ -440,8 +452,9 @@ export function createPerfectStackGame(
     }
 
     // Tower pedestal shadow
+    const dark = isDarkTheme();
     const baseY = worldToScreenY(0) + BLOCK_HEIGHT;
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillStyle = dark ? 'rgba(0,0,0,0.45)' : 'rgba(24,24,27,0.12)';
     ctx.fillRect(width / 2 - baseWidth / 2 - 14, baseY, baseWidth + 28, 12);
 
     // Placed stack blocks
@@ -490,13 +503,13 @@ export function createPerfectStackGame(
     // Height meter badge
     ctx.save();
     ctx.font = '700 12px "JetBrains Mono", monospace';
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+    ctx.fillStyle = dark ? 'rgba(248, 250, 252, 0.72)' : 'rgba(24, 24, 27, 0.72)';
     ctx.textAlign = 'left';
-    ctx.fillText(`KAT ${levels}`, 24, height - 24);
+    ctx.fillText(getCanvasStrings().layerLabel(levels), 24, height - 24);
     if (perfectStreak > 0) {
-      ctx.fillStyle = '#facc15';
+      ctx.fillStyle = dark ? '#facc15' : '#ca8a04';
       ctx.textAlign = 'right';
-      ctx.fillText(`ÜST ÜSTE TAM: ${perfectStreak}`, width - 24, height - 24);
+      ctx.fillText(getCanvasStrings().exactStreak(perfectStreak), width - 24, height - 24);
     }
     ctx.restore();
 
@@ -514,7 +527,7 @@ export function createPerfectStackGame(
     );
 
     if (phase === 'ready') {
-      drawStartPrompt(ctx, width, height, ACCENT, 'TAM HİZADA BIRAK', time);
+      drawStartPrompt(ctx, width, height, ACCENT, getCanvasStrings().stackHint, time);
     }
 
     ctx.restore();
@@ -540,8 +553,15 @@ export function createPerfectStackGame(
       height = h;
       ctx = setupHiDPICanvas(canvas, width, height).ctx;
       for (const b of stack) b.x += dx;
-      if (active) active.x += dx;
       for (const f of falling) f.x += dx;
+      if (active) {
+        active.x += dx;
+        const top = stack[stack.length - 1];
+        if (top) {
+          const bound = getMaxOffset(top.width);
+          active.x = Math.max(width / 2 - bound, Math.min(width / 2 + bound, active.x));
+        }
+      }
     },
     destroy() {
       cancelAnimationFrame(rafId);

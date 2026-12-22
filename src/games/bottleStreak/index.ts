@@ -13,6 +13,8 @@ import {
   setupHiDPICanvas,
 } from '../../utils/canvasEffects';
 import { DifficultyTracker, getEscalatedAccent } from '../../utils/difficulty';
+import { getCanvasStrings } from '../../i18n/translations';
+import { isDarkTheme } from '../../context/ThemeContext';
 
 interface TargetItem {
   id: number;
@@ -49,13 +51,13 @@ export function createBottleStreakGame(
   let combo = 0;
   let maxCombo = 0;
   let bottlesBroken = 0;
-  let baseSpeed = 230;
-  let scrollSpeed = 230;
+  let baseSpeed = 285;
+  let scrollSpeed = 285;
   let diffFactor = 0;
 
-  // Brief telegraphed speed burst ("TURBO DALGA") at tier >= 2
+  // Brief telegraphed speed burst ("TURBO DALGA") at tier >= 1
   let turboTimer = 0;
-  let turboCooldown = 9;
+  let turboCooldown = 7;
   let nextId = 1;
   let spawnCursor = 0;
   let laserFlash = 0;
@@ -63,22 +65,23 @@ export function createBottleStreakGame(
   let failKind: 'none' | 'miss' | 'bomb' = 'none';
   let targets: TargetItem[] = [];
 
-  const getCrosshairX = () => width * 0.5;
-  const getRailY = () => height * 0.62;
+  const getCrosshairX = () => (width < 520 ? width * 0.38 : width * 0.5);
+  const getRailY = () => (height < 420 ? height * 0.68 : height * 0.62);
+  const getSpeedScale = () => Math.min(1, Math.max(0.76, width / 480));
 
   function pushNextTarget(fromX: number): void {
-    // Guarantee a safe minimum reaction gap scaled to current scroll speed
-    const reactionMin = Math.max(94, scrollSpeed * 0.34);
-    const minGap = Math.max(reactionMin, 168 - diffFactor * 54);
-    const maxGap = Math.max(minGap + 42, 235 - diffFactor * 64);
+    // Tighter, snappier spacing while preserving fair reaction time
+    const reactionMin = Math.max(88, scrollSpeed * 0.28);
+    const minGap = Math.max(reactionMin, 148 - diffFactor * 48);
+    const maxGap = Math.max(minGap + 38, 212 - diffFactor * 58);
     const gap = minGap + Math.random() * (maxGap - minGap);
     const x = fromX + gap;
 
     const prevWasBomb = targets.length > 0 && targets[targets.length - 1].kind === 'bomb';
     let kind: TargetItem['kind'] = 'bottle';
     const roll = Math.random();
-    const bombChance = Math.min(0.26, 0.1 + diffFactor * 0.16);
-    if (bottlesBroken >= 3 && !prevWasBomb && roll < bombChance) {
+    const bombChance = Math.min(0.3, 0.14 + diffFactor * 0.16);
+    if (bottlesBroken >= 2 && !prevWasBomb && roll < bombChance) {
       kind = 'bomb';
     } else if (roll > 0.87) {
       kind = 'gold';
@@ -108,11 +111,11 @@ export function createBottleStreakGame(
     combo = 0;
     maxCombo = 0;
     bottlesBroken = 0;
-    baseSpeed = 230;
-    scrollSpeed = 230;
+    baseSpeed = 285;
+    scrollSpeed = 285;
     diffFactor = 0;
     turboTimer = 0;
-    turboCooldown = 9;
+    turboCooldown = 7;
     laserFlash = 0;
     laserColor = ACCENT;
     failKind = 'none';
@@ -148,7 +151,7 @@ export function createBottleStreakGame(
       score,
       maxCombo,
       reason,
-      extraStat: `${bottlesBroken} Şişe`,
+      extraStat: getCanvasStrings().bottleStat(bottlesBroken),
     });
   }
 
@@ -189,8 +192,8 @@ export function createBottleStreakGame(
       particles.burst(best.x, ry - 26, '#facc15', 14, 'spark', 220);
       particles.burst(best.x, ry - 26, '#ef4444', 1, 'ring', 120);
       particles.burst(best.x, ry - 26, '#f97316', 1, 'ring', 76);
-      texts.spawn(cx, ry - 90, 'BOMBA PATLADI!', '#ef4444', 1.35);
-      endGame('Sahte bombayı vurdun');
+      texts.spawn(cx, ry - 90, getCanvasStrings().bombBlast, '#ef4444', 1.35);
+      endGame(getCanvasStrings().bombReason);
       return;
     }
 
@@ -205,8 +208,8 @@ export function createBottleStreakGame(
       arcadeAudio.playMissCrack();
       particles.burst(cx, ry - 26, '#f43f5e', 14, 'shard', 170);
       particles.burst(cx, ry - 26, '#94a3b8', 8, 'dust', 100);
-      texts.spawn(cx, ry - 92, 'BOŞA ATEŞ!', '#f43f5e', 1.24);
-      endGame('Boşa ateş ettin');
+      texts.spawn(cx, ry - 92, getCanvasStrings().whiff, '#f43f5e', 1.24);
+      endGame(getCanvasStrings().whiffReason);
       return;
     }
 
@@ -235,7 +238,9 @@ export function createBottleStreakGame(
       texts.spawn(
         cx,
         ry - 96,
-        isGold ? `ALTIN! +${pts}` : `TAM İSABET +${pts}`,
+        isGold
+          ? `${getCanvasStrings().gold} +${pts}`
+          : `${getCanvasStrings().perfect} +${pts}`,
         laserColor,
         isGold ? 1.25 : 1.1
       );
@@ -247,7 +252,7 @@ export function createBottleStreakGame(
       score += pts;
       arcadeAudio.playGlassShatter(1, difficulty.tier);
       particles.burst(best.x, ry - 32, best.hue, 12, 'shard', 210);
-      texts.spawn(cx, ry - 90, `İYİ +${pts}`, '#93c5fd', 0.96);
+      texts.spawn(cx, ry - 90, `${getCanvasStrings().good} +${pts}`, '#93c5fd', 0.96);
     }
 
     callbacks.onScoreChange(score, combo, getMultiplier(combo));
@@ -260,7 +265,7 @@ export function createBottleStreakGame(
     texts.update(dt);
     laserFlash = Math.max(0, laserFlash - dt * 6.5);
 
-    const diffState = difficulty.update(dt, bottlesBroken, phase === 'playing');
+    const diffState = difficulty.update(dt, bottlesBroken, phase === 'playing', score);
     diffFactor = diffState.factor;
     if (diffState.leveledUp) {
       arcadeAudio.playPhaseUp(diffState.tier);
@@ -270,24 +275,24 @@ export function createBottleStreakGame(
     if (phase !== 'playing') return;
     if (hitStop.consume(dt)) return;
 
-    // Turbo wave bursts at tier >= 2
-    if (difficulty.tier >= 2) {
+    // Turbo wave bursts at tier >= 1
+    if (difficulty.tier >= 1) {
       if (turboTimer > 0) {
         turboTimer = Math.max(0, turboTimer - dt);
       } else {
         turboCooldown -= dt;
         if (turboCooldown <= 0) {
-          turboTimer = 2.8;
-          turboCooldown = Math.max(7.5, 11.5 - difficulty.tier * 0.9);
-          texts.spawn(getCrosshairX(), getRailY() - 122, 'TURBO DALGA!', '#f59e0b', 1.15);
+          turboTimer = 2.6;
+          turboCooldown = Math.max(6.5, 9.5 - difficulty.tier * 0.75);
+          texts.spawn(getCrosshairX(), getRailY() - 122, getCanvasStrings().turboWave, '#f59e0b', 1.15);
           arcadeAudio.playWarningTick(0.8);
         }
       }
     }
 
-    baseSpeed = 230 + diffFactor * 330; // ramps cleanly 230 -> 560
+    baseSpeed = (285 + diffFactor * 395) * getSpeedScale(); // ramps briskly with score/progress
     const burstMult = turboTimer > 0 ? 1.24 : 1;
-    const targetSpeed = Math.min(620, baseSpeed * burstMult);
+    const targetSpeed = Math.min(740, baseSpeed * burstMult);
     scrollSpeed += (targetSpeed - scrollSpeed) * Math.min(1, dt * 4.5);
 
     const cx = getCrosshairX();
@@ -301,8 +306,8 @@ export function createBottleStreakGame(
       } else if (t.kind !== 'bomb' && t.x < missCutoff) {
         failKind = 'miss';
         arcadeAudio.playMissCrack();
-        texts.spawn(t.x, getRailY() - 88, 'KAÇIRDIN!', '#f43f5e', 1.22);
-        endGame('Bir şişe kaçtı');
+        texts.spawn(t.x, getRailY() - 88, getCanvasStrings().missedBottle, '#f43f5e', 1.22);
+        endGame(getCanvasStrings().missedBottleReason);
         return;
       }
     }
@@ -365,7 +370,8 @@ export function createBottleStreakGame(
     }
 
     // Shadow on rail
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    const dark = isDarkTheme();
+    ctx.fillStyle = dark ? 'rgba(0,0,0,0.48)' : 'rgba(24,24,27,0.18)';
     ctx.beginPath();
     ctx.ellipse(0, 2, 14, 4.5, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -422,6 +428,7 @@ export function createBottleStreakGame(
     const cx = getCrosshairX();
     const ry = getRailY();
     const offset = shake.getOffset();
+    const dark = isDarkTheme();
     const liveAccent = getEscalatedAccent(ACCENT, difficulty.tier, combo);
 
     ctx.save();
@@ -440,13 +447,13 @@ export function createBottleStreakGame(
     // Progress header pill (X / 100 or Endless)
     const isEndless = bottlesBroken >= 100;
     const progressText = isEndless
-      ? `SONSUZ MOD  •  ${bottlesBroken}`
-      : `${bottlesBroken} / 100 ŞİŞE`;
+      ? getCanvasStrings().endlessMode(bottlesBroken)
+      : getCanvasStrings().bottlesProgress(bottlesBroken);
     ctx.save();
-    const pillY = 38;
-    const barW = Math.min(260, width - 110);
-    ctx.fillStyle = 'rgba(19, 23, 34, 0.85)';
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+    const pillY = height < 420 ? 28 : 38;
+    const barW = Math.max(140, Math.min(240, width - 130));
+    ctx.fillStyle = dark ? 'rgba(19, 22, 31, 0.88)' : 'rgba(255, 255, 255, 0.92)';
+    ctx.strokeStyle = dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(24, 24, 27, 0.14)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.roundRect(cx - barW / 2, pillY - 12, barW, 24, 999);
@@ -454,7 +461,7 @@ export function createBottleStreakGame(
     ctx.stroke();
 
     const pct = isEndless ? 1 : Math.min(1, bottlesBroken / 100);
-    ctx.fillStyle = isEndless ? '#facc15' : liveAccent;
+    ctx.fillStyle = isEndless ? '#eab308' : liveAccent;
     ctx.beginPath();
     ctx.roundRect(cx - barW / 2 + 2, pillY - 10, Math.max(0, (barW - 4) * pct), 20, 999);
     ctx.fill();
@@ -462,17 +469,27 @@ export function createBottleStreakGame(
     ctx.font = '700 11px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = pct > 0.55 ? '#0b0d12' : '#f8fafc';
+    ctx.fillStyle = pct > 0.55 ? '#0b0d12' : dark ? '#f8fafc' : '#18181b';
     ctx.fillText(progressText, cx, pillY + 0.5);
     ctx.restore();
 
-    // Conveyor rail
+    // Conveyor rail (tactile layered surface in both themes)
     const railGrad = ctx.createLinearGradient(0, ry, 0, ry + 26);
-    railGrad.addColorStop(0, '#1e293b');
-    railGrad.addColorStop(1, '#0f172a');
+    if (dark) {
+      railGrad.addColorStop(0, '#1e2433');
+      railGrad.addColorStop(1, '#0e1118');
+    } else {
+      railGrad.addColorStop(0, '#e4e4e7');
+      railGrad.addColorStop(1, '#d4d4d8');
+    }
     ctx.fillStyle = railGrad;
     ctx.fillRect(0, ry, width, 24);
-    ctx.strokeStyle = turboTimer > 0 ? 'rgba(245, 158, 11, 0.7)' : 'rgba(148, 163, 184, 0.28)';
+    ctx.strokeStyle =
+      turboTimer > 0
+        ? 'rgba(245, 158, 11, 0.78)'
+        : dark
+          ? 'rgba(255, 255, 255, 0.18)'
+          : 'rgba(24, 24, 27, 0.18)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(0, ry);
@@ -567,7 +584,7 @@ export function createBottleStreakGame(
     );
 
     if (phase === 'ready') {
-      drawStartPrompt(ctx, width, height, ACCENT, 'LAZERDE VUR', time);
+      drawStartPrompt(ctx, width, height, ACCENT, getCanvasStrings().bottleHint, time);
     }
 
     ctx.restore();
@@ -588,8 +605,12 @@ export function createBottleStreakGame(
     triggerAction,
     restart: reset,
     resize(w: number, h: number) {
+      const oldCx = getCrosshairX();
       width = w;
       height = h;
+      const dx = getCrosshairX() - oldCx;
+      for (const t of targets) t.x += dx;
+      spawnCursor += dx;
       ctx = setupHiDPICanvas(canvas, width, height).ctx;
     },
     destroy() {

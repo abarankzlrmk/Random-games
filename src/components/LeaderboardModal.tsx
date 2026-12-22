@@ -3,6 +3,7 @@ import { Award, Loader2, Medal, RefreshCw, Trophy, Wifi, WifiOff, X } from 'luci
 import type { GameDefinition, GameId, ScoreEntry } from '../types/arcade';
 import { formatRelativeTime, getLeaderboard, getPersonalBest } from '../utils/storage';
 import { fetchLeaderboard, type LeaderboardSource } from '../services/leaderboard';
+import { useLanguage } from '../context/LanguageContext';
 
 interface LeaderboardModalProps {
   games: GameDefinition[];
@@ -19,6 +20,7 @@ export function LeaderboardModal({
   onClose,
   onPlayGame,
 }: LeaderboardModalProps) {
+  const { t, lang } = useLanguage();
   const [selectedId, setSelectedId] = useState<GameId>(initialGameId);
   const [entries, setEntries] = useState<ScoreEntry[]>(() => getLeaderboard(initialGameId));
   const [source, setSource] = useState<LeaderboardSource>('local');
@@ -26,6 +28,7 @@ export function LeaderboardModal({
   const [refreshTick, setRefreshTick] = useState(0);
 
   const selectedGame = games.find((g) => g.id === selectedId) ?? games[0];
+  const selectedText = t.games[selectedGame.id];
 
   const loadBoard = useCallback(async (gameId: GameId, cancelledRef?: { cancelled: boolean }) => {
     setLoading(true);
@@ -38,7 +41,6 @@ export function LeaderboardModal({
 
   useEffect(() => {
     const ref = { cancelled: false };
-    // Immediately display local entries to prevent flash while online request runs
     setEntries(getLeaderboard(selectedId));
     loadBoard(selectedId, ref);
     return () => {
@@ -72,42 +74,39 @@ export function LeaderboardModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-3 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       onClick={onClose}
     >
       <div
-        className="relative flex max-h-[88vh] w-full max-w-2xl flex-col rounded-2xl bg-[#131722] border border-white/10 shadow-2xl overflow-hidden animate-modal-in"
+        role="dialog"
+        aria-modal="true"
+        className="relative flex max-h-[88dvh] w-full max-w-2xl flex-col rounded-2xl bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden animate-modal-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 sm:px-5 py-4">
+        <div className="flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 px-4 sm:px-5 py-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border"
-              style={{
-                backgroundColor: `${selectedGame.accent}1f`,
-                borderColor: `${selectedGame.accent}55`,
-                color: selectedGame.accent,
-              }}
-            >
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-900 dark:text-zinc-100">
               <Trophy className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-lg font-bold text-white">Skor Tablosu</h2>
+                <h2 className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-50">
+                  {t.leaderboard}
+                </h2>
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border ${
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium border ${
                     isOnline
-                      ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
-                      : 'bg-slate-500/15 border-slate-400/25 text-slate-300'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/25 dark:text-emerald-400'
+                      : 'bg-zinc-100 border-zinc-200 text-zinc-600 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-400'
                   }`}
                 >
                   {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-                  <span>{isOnline ? 'Canlı Sıralama' : 'Çevrimdışı / Yerel'}</span>
+                  <span>{isOnline ? t.liveBoard : t.offlineLocal}</span>
                 </span>
               </div>
-              <p className="text-xs text-slate-400 truncate">
-                {selectedGame.title} • {isOnline ? 'Küresel En İyi 15' : 'Yerel En İyi 10'}
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                {selectedText.title} · {isOnline ? t.globalTop15 : t.localTop10}
               </p>
             </div>
           </div>
@@ -115,20 +114,20 @@ export function LeaderboardModal({
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => setRefreshTick((t) => t + 1)}
+              onClick={() => setRefreshTick((tick) => tick + 1)}
               disabled={loading}
-              className="flex items-center gap-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:text-white transition disabled:opacity-50"
-              title="Sıralamayı yenile"
-              aria-label="Yenile"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 px-2.5 sm:px-3 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors disabled:opacity-50"
+              title={t.refresh}
+              aria-label={t.refresh}
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Yenile</span>
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">{t.refresh}</span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white transition"
-              aria-label="Kapat"
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+              aria-label={t.close}
             >
               <X className="w-5 h-5" />
             </button>
@@ -136,7 +135,7 @@ export function LeaderboardModal({
         </div>
 
         {/* Game tabs */}
-        <div className="flex gap-1.5 overflow-x-auto border-b border-white/10 bg-[#0b0d12]/60 px-4 py-2.5">
+        <div className="flex gap-1 overflow-x-auto no-scrollbar border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0c0c0e] px-3 sm:px-4 py-2">
           {games.map((game) => {
             const active = game.id === selectedId;
             return (
@@ -144,66 +143,61 @@ export function LeaderboardModal({
                 key={game.id}
                 type="button"
                 onClick={() => setSelectedId(game.id)}
-                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition border ${
+                className={`shrink-0 min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-medium transition-colors border ${
                   active
-                    ? 'text-white border-white/25 bg-[#1a2030]'
-                    : 'text-slate-400 border-transparent hover:text-slate-200 hover:bg-white/5'
+                    ? 'bg-white dark:bg-zinc-800 border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                    : 'text-zinc-500 dark:text-zinc-400 border-transparent hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-900'
                 }`}
-                style={
-                  active
-                    ? { borderColor: `${game.accent}70`, color: game.accentSecondary }
-                    : undefined
-                }
               >
-                {game.title}
+                {t.games[game.id].title}
               </button>
             );
           })}
         </div>
 
         {/* Player summary strip */}
-        <div className="flex items-center justify-between gap-3 bg-[#0e121b] border-b border-white/5 px-5 py-2.5 text-xs">
-          <div className="flex items-center gap-2 text-slate-300">
-            <Award className="w-4 h-4 text-amber-400" />
+        <div className="flex items-center justify-between gap-3 bg-zinc-50 dark:bg-zinc-900/50 border-b border-zinc-200 dark:border-zinc-800 px-5 py-2.5 text-xs">
+          <div className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400">
+            <Award className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
             <span>
-              En İyi Skorun:{' '}
-              <strong className="font-mono-num text-white">
-                {personalBest.toLocaleString('tr-TR')}
+              {t.yourBest}:{' '}
+              <strong className="font-mono-num text-zinc-900 dark:text-zinc-50">
+                {personalBest.toLocaleString()}
               </strong>
             </span>
           </div>
-          <div className="text-slate-400">
+          <div className="text-zinc-500 dark:text-zinc-400">
             {playerRank >= 0 ? (
-              <span className="font-semibold text-emerald-400">Sıralaman: #{playerRank + 1}</span>
+              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                {t.yourRank(playerRank + 1)}
+              </span>
             ) : (
-              <span>{isOnline ? 'İlk 15’e girmeye çalış' : 'Henüz İlk 10’da değilsin'}</span>
+              <span>{isOnline ? t.tryTop15 : t.notInTop10}</span>
             )}
           </div>
         </div>
 
-        {/* List */}
+        {/* Entries list */}
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1.5">
           {loading && entries.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-slate-400 gap-2">
-              <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
-              <span className="text-xs font-medium">Sıralama yükleniyor…</span>
+            <div className="flex flex-col items-center justify-center py-12 text-zinc-500 gap-2">
+              <Loader2 className="w-5 h-5 animate-spin" />
+              <span className="text-xs font-medium">{t.loadingBoard}</span>
             </div>
           ) : entries.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center gap-2">
-              <Trophy className="w-8 h-8 text-slate-600" />
-              <p className="text-sm font-semibold text-slate-300">
-                Henüz küresel skor yok
+              <Trophy className="w-8 h-8 text-zinc-300 dark:text-zinc-700" />
+              <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
+                {t.emptyBoardTitle}
               </p>
-              <p className="text-xs text-slate-500">
-                İlk rekoru sen kır ve zirveye otur!
-              </p>
+              <p className="text-xs text-zinc-500">{t.emptyBoardSub}</p>
             </div>
           ) : (
             <>
               {loading && (
-                <div className="flex items-center justify-center gap-1.5 pb-1 text-[11px] text-slate-400">
+                <div className="flex items-center justify-center gap-1.5 pb-1 text-[11px] text-zinc-500">
                   <Loader2 className="w-3 h-3 animate-spin" />
-                  <span>Güncelleniyor…</span>
+                  <span>{t.updatingBoard}</span>
                 </div>
               )}
               {entries.map((entry, idx) => {
@@ -215,20 +209,20 @@ export function LeaderboardModal({
 
                 const rankStyle =
                   rank === 1
-                    ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                    ? 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-500/15 dark:border-amber-500/30 dark:text-amber-300'
                     : rank === 2
-                      ? 'bg-slate-300/10 border-slate-300/30 text-slate-200'
+                      ? 'bg-zinc-100 border-zinc-300 text-zinc-700 dark:bg-zinc-700/40 dark:border-zinc-600 dark:text-zinc-200'
                       : rank === 3
-                        ? 'bg-orange-500/15 border-orange-400/35 text-orange-300'
-                        : 'bg-white/5 border-white/10 text-slate-400';
+                        ? 'bg-orange-50 border-orange-200 text-orange-700 dark:bg-orange-500/15 dark:border-orange-500/30 dark:text-orange-300'
+                        : 'bg-zinc-50 border-zinc-200 text-zinc-500 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-400';
 
                 return (
                   <div
                     key={entry.id}
-                    className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 border transition ${
+                    className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 border transition-colors ${
                       isPlayer
-                        ? 'bg-emerald-500/12 border-emerald-400/45 shadow-[inset_0_0_20px_rgba(16,185,129,0.08)]'
-                        : 'bg-[#0e121b]/80 border-white/5'
+                        ? 'bg-emerald-50/70 border-emerald-300 dark:bg-emerald-500/10 dark:border-emerald-500/40'
+                        : 'bg-white dark:bg-[#141417] border-zinc-100 dark:border-zinc-800/80'
                     }`}
                   >
                     <div
@@ -240,27 +234,31 @@ export function LeaderboardModal({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <span
-                          className={`truncate text-sm font-semibold ${
-                            isPlayer ? 'text-emerald-300' : 'text-slate-100'
+                          className={`truncate text-sm font-medium ${
+                            isPlayer
+                              ? 'text-emerald-700 dark:text-emerald-300'
+                              : 'text-zinc-900 dark:text-zinc-100'
                           }`}
                         >
                           {entry.nickname}
                         </span>
                         {isPlayer && (
-                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                            Sen
+                          <span className="rounded bg-emerald-100 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                            {t.youBadge}
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500">
-                        Maks Kombo:{' '}
-                        <span className="font-mono-num text-slate-400">{entry.maxCombo}</span> •{' '}
-                        {formatRelativeTime(entry.timestamp)}
+                      <div className="text-[11px] text-zinc-500">
+                        {t.maxCombo}:{' '}
+                        <span className="font-mono-num text-zinc-600 dark:text-zinc-400">
+                          {entry.maxCombo}
+                        </span>{' '}
+                        · {formatRelativeTime(entry.timestamp, lang)}
                       </div>
                     </div>
 
-                    <div className="font-mono-num text-base font-extrabold text-white">
-                      {entry.score.toLocaleString('tr-TR')}
+                    <div className="font-mono-num text-base font-bold text-zinc-900 dark:text-zinc-50">
+                      {entry.score.toLocaleString()}
                     </div>
                   </div>
                 );
@@ -271,17 +269,16 @@ export function LeaderboardModal({
 
         {/* Footer CTA */}
         {onPlayGame && (
-          <div className="border-t border-white/10 bg-[#0b0d12]/70 px-5 py-3 flex justify-end">
+          <div className="border-t border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0c0c0e] px-4 sm:px-5 py-3 flex justify-end">
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onPlayGame(selectedGame.id);
               }}
-              className="rounded-xl px-5 py-2 text-sm font-display font-bold text-[#0b0d12] transition hover:brightness-110 active:scale-[0.98]"
-              style={{ backgroundColor: selectedGame.accent }}
+              className="min-h-[44px] w-full sm:w-auto rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 px-5 py-2.5 text-sm font-medium transition-colors active:scale-[0.99]"
             >
-              {selectedGame.title} Oyna
+              {t.playGameBtn(selectedText.title)}
             </button>
           </div>
         )}

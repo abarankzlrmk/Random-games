@@ -23,6 +23,8 @@ import { getGameOverCommentary } from '../utils/commentary';
 import { arcadeAudio } from '../utils/audio';
 import { submitScoreOnline } from '../services/leaderboard';
 import { isSupabaseConfigured } from '../lib/supabase';
+import { useLanguage } from '../context/LanguageContext';
+import { ThemeLangControls } from './ThemeLangControls';
 
 interface GameShellProps {
   game: GameDefinition;
@@ -51,6 +53,7 @@ export function GameShell({
   onOpenLeaderboard,
   onToggleMute,
 }: GameShellProps) {
+  const { t, lang } = useLanguage();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const instanceRef = useRef<MiniGameInstance | null>(null);
@@ -68,6 +71,9 @@ export function GameShell({
 
   const nicknameRef = useRef(nickname);
   nicknameRef.current = nickname;
+
+  const langRef = useRef(lang);
+  langRef.current = lang;
 
   const handleRestart = useCallback(() => {
     runIdRef.current += 1;
@@ -108,6 +114,7 @@ export function GameShell({
           topScore: res.topScore,
           isNewPB: res.isNewPB,
           beatRank1: res.beatRank1,
+          lang: langRef.current,
         });
         if (res.beatRank1 || (res.isNewPB && summary.score > 100)) {
           arcadeAudio.playNewRecord();
@@ -159,10 +166,14 @@ export function GameShell({
 
     const ro = new ResizeObserver(applySize);
     ro.observe(container);
+    window.addEventListener('orientationchange', applySize);
+    window.visualViewport?.addEventListener('resize', applySize);
 
     return () => {
       runIdRef.current += 1;
       ro.disconnect();
+      window.removeEventListener('orientationchange', applySize);
+      window.visualViewport?.removeEventListener('resize', applySize);
       instance.destroy();
       instanceRef.current = null;
     };
@@ -196,6 +207,8 @@ export function GameShell({
   }, [handleRestart, onBackToHub]);
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!e.isPrimary) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     if (gameOverRef.current) return;
     instanceRef.current?.triggerAction();
@@ -204,210 +217,225 @@ export function GameShell({
   const surpassedPB = score > 0 && score > personalBest && !gameOver;
 
   return (
-    <div className="flex h-[100dvh] w-full flex-col bg-[#0b0d12] overflow-hidden select-none">
-      {/* Unified Minimal Top Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#131722]/95 px-3 sm:px-5 z-20">
-        {/* Left: Back to hub */}
+    <div className="flex h-[100dvh] w-full flex-col bg-[#F4F4F5] dark:bg-[#0D0F14] text-zinc-900 dark:text-zinc-50 overflow-hidden select-none transition-colors duration-200">
+      {/* Unified Seamless Top Bar matching canvas tone */}
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-200/80 dark:border-white/[0.07] bg-[#F4F4F5]/90 dark:bg-[#0D0F14]/90 backdrop-blur-md px-2.5 sm:px-4 pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 pl-[max(0.625rem,env(safe-area-inset-left))] pr-[max(0.625rem,env(safe-area-inset-right))] min-h-[56px] z-20">
+        {/* Left: Back to Hub */}
         <button
           type="button"
           onClick={onBackToHub}
-          className="flex items-center gap-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-1.5 text-xs sm:text-sm font-semibold text-slate-200 hover:text-white transition"
+          className="flex min-h-[40px] min-w-[40px] sm:min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 px-2 sm:px-3 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors"
+          aria-label={t.backToHub}
+          title={t.backToHub}
         >
           <ArrowLeft className="w-4 h-4" />
-          <span className="hidden xs:inline">Hub'a Dön</span>
+          <span className="hidden md:inline">{t.backToHub}</span>
         </button>
 
         {/* Center: Score + Combo + PB */}
-        <div className="flex items-center gap-2.5 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
           <div className="flex flex-col items-center leading-none">
-            <span className="text-[9px] font-semibold uppercase tracking-widest text-slate-400">
-              Skor
+            <span className="text-[9px] font-medium uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
+              {t.score}
             </span>
-            <span className="font-mono-num text-xl sm:text-2xl font-extrabold text-white">
-              {score.toLocaleString('tr-TR')}
+            <span className="font-mono-num text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-50">
+              {score.toLocaleString()}
+            </span>
+            <span
+              className={`sm:hidden font-mono-num text-[10px] font-semibold mt-0.5 ${
+                surpassedPB ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-400'
+              }`}
+            >
+              {surpassedPB ? t.newRecordShort : t.bestShort((personalBest || 0).toLocaleString())}
             </span>
           </div>
 
           {multiplier >= 2 && (
             <div
-              className={`flex items-center gap-1 rounded-full px-2.5 py-1 font-mono-num text-xs font-extrabold border ${
+              className={`flex items-center gap-1 rounded-full px-2 py-0.5 font-mono-num text-xs font-bold border shrink-0 ${
                 combo >= 5
-                  ? 'animate-fever bg-amber-500/20 border-amber-400 text-amber-300 shadow-[0_0_16px_rgba(250,204,21,0.35)]'
-                  : 'bg-white/10 border-white/20 text-white'
+                  ? 'animate-fever bg-amber-50 border-amber-300 text-amber-700 dark:bg-amber-500/15 dark:border-amber-400/50 dark:text-amber-300'
+                  : 'bg-zinc-100 border-zinc-300 text-zinc-800 dark:bg-zinc-800 dark:border-zinc-700 dark:text-zinc-100'
               }`}
             >
-              <Flame className="w-3.5 h-3.5" />
+              <Flame className="w-3 h-3" />
               <span>x{multiplier}</span>
             </div>
           )}
 
-          <div className="hidden sm:flex flex-col items-center leading-none pl-2 border-l border-white/10">
-            <span className="text-[9px] font-semibold uppercase tracking-widest text-slate-400">
-              {surpassedPB ? 'YENİ REKOR!' : 'Rekorun'}
+          <div className="hidden sm:flex flex-col items-center leading-none pl-3 border-l border-zinc-200 dark:border-zinc-800">
+            <span className="text-[9px] font-medium uppercase tracking-widest text-zinc-500 dark:text-zinc-400">
+              {surpassedPB ? t.newRecordShort : t.best}
             </span>
             <span
-              className={`font-mono-num text-sm font-bold ${
-                surpassedPB ? 'text-amber-300' : 'text-slate-300'
+              className={`font-mono-num text-sm font-semibold ${
+                surpassedPB
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-zinc-700 dark:text-zinc-300'
               }`}
             >
-              {(surpassedPB ? score : personalBest).toLocaleString('tr-TR')}
+              {(surpassedPB ? score : personalBest).toLocaleString()}
             </span>
           </div>
         </div>
 
-        {/* Right: Leaderboard + Mute */}
-        <div className="flex items-center gap-1.5">
+        {/* Right: Lang | Theme | Leaderboard | Mute */}
+        <div className="flex items-center gap-1 shrink-0">
+          <div className="hidden sm:flex">
+            <ThemeLangControls compact />
+          </div>
           <button
             type="button"
             onClick={onOpenLeaderboard}
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-amber-300 transition"
-            title="Skor Tablosu"
-            aria-label="Skor Tablosu"
+            className="flex h-9 w-9 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-amber-600 dark:text-amber-400 transition-colors"
+            title={t.leaderboard}
+            aria-label={t.leaderboard}
           >
             <Trophy className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={onToggleMute}
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white transition"
-            title={muted ? 'Sesi aç' : 'Sesi kapat'}
-            aria-label={muted ? 'Sesi aç' : 'Sesi kapat'}
+            className="flex h-9 w-9 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200/80 dark:hover:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-300 transition-colors"
+            title={muted ? t.unmute : t.mute}
+            aria-label={muted ? t.unmute : t.mute}
           >
-            {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+            {muted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4" />}
           </button>
         </div>
       </header>
 
-      {/* Canvas Playfield */}
-      <div ref={containerRef} className="relative flex-1 w-full overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          onPointerDown={handleCanvasPointerDown}
-          className="block w-full h-full touch-canvas cursor-pointer"
-        />
+      {/* Cohesive Edge-to-Edge Playfield (matches header tone in Light & Dark Mode) */}
+      <div className="relative flex-1 w-full overflow-hidden">
+        <div
+          ref={containerRef}
+          className="relative h-full w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#0D0F14]"
+        >
+          <canvas
+            ref={canvasRef}
+            onPointerDown={handleCanvasPointerDown}
+            className="block w-full h-full touch-canvas cursor-pointer"
+          />
 
-        {/* Game Over Overlay */}
-        {gameOver && (
-          <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/68 backdrop-blur-sm p-4">
-            <div className="w-full max-w-sm rounded-2xl bg-[#131722] border border-white/15 p-6 text-center shadow-2xl animate-modal-in">
-              {/* Record Badge */}
-              {gameOver.result.beatRank1 ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/50 px-3 py-1 text-xs font-bold text-amber-300 mb-3">
-                  <Crown className="w-3.5 h-3.5" />
-                  <span>YENİ #1 LİDER!</span>
-                </div>
-              ) : gameOver.result.isNewPB && gameOver.summary.score > 0 ? (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 px-3 py-1 text-xs font-bold text-emerald-300 mb-3">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>YENİ KİŞİSEL REKOR!</span>
-                </div>
-              ) : (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 border border-rose-400/35 px-3 py-1 text-xs font-bold text-rose-300 mb-3">
-                  <span>{gameOver.summary.reason || 'OYUN BİTTİ'}</span>
-                </div>
-              )}
-
-              {/* Final Score */}
-              <div className="font-mono-num text-5xl font-extrabold text-white tracking-tight">
-                {gameOver.summary.score.toLocaleString('tr-TR')}
-              </div>
-
-              {/* Witty Turkish Commentary */}
-              <p className="mt-3 text-sm leading-relaxed text-slate-300 font-medium">
-                “{gameOver.commentary}”
-              </p>
-
-              {/* Stats Grid */}
-              <div className="mt-5 grid grid-cols-3 gap-2 rounded-xl bg-[#0b0d12]/80 border border-white/5 p-3">
-                <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    Rekor
+          {/* Minimal Game Over Overlay */}
+          {gameOver && (
+            <div className="absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/60 backdrop-blur-[2px] p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <div className="my-auto w-full max-w-sm rounded-2xl bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800 p-5 sm:p-6 text-center shadow-xl animate-modal-in">
+                {/* Status Badge */}
+                {gameOver.result.beatRank1 ? (
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 dark:bg-amber-500/15 dark:border-amber-500/30 dark:text-amber-300 px-3 py-1 text-[11px] font-semibold mb-3">
+                    <Crown className="w-3.5 h-3.5" />
+                    <span>{t.newRank1Badge}</span>
                   </div>
-                  <div className="font-mono-num text-sm font-bold text-amber-300 mt-0.5">
-                    {Math.max(gameOver.result.previousPB, gameOver.summary.score).toLocaleString('tr-TR')}
+                ) : gameOver.result.isNewPB && gameOver.summary.score > 0 ? (
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-300 px-3 py-1 text-[11px] font-semibold mb-3">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{t.newRecordFull}</span>
                   </div>
-                </div>
-                <div className="border-x border-white/10">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    Kombo
+                ) : (
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-300 px-3 py-1 text-[11px] font-semibold mb-3">
+                    <span>{gameOver.summary.reason || t.gameOver}</span>
                   </div>
-                  <div className="font-mono-num text-sm font-bold text-emerald-300 mt-0.5">
-                    {gameOver.summary.maxCombo}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    Sıra
-                  </div>
-                  <div className="font-mono-num text-sm font-bold text-slate-100 mt-0.5">
-                    {gameOver.onlineRank
-                      ? `#${gameOver.onlineRank}`
-                      : gameOver.result.rank
-                        ? `#${gameOver.result.rank}`
-                        : '—'}
-                  </div>
-                </div>
-              </div>
+                )}
 
-              {/* Online Sync Status Chip */}
-              {gameOver.summary.score > 0 && (
-                <div className="mt-3 flex items-center justify-center">
-                  {gameOver.syncState === 'syncing' && (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                      Canlı sıralamaya gönderiliyor…
-                    </span>
-                  )}
-                  {gameOver.syncState === 'online' && (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400">
-                      <Wifi className="w-3.5 h-3.5" />
-                      Canlı Sıralamaya Kaydedildi
-                    </span>
-                  )}
-                  {gameOver.syncState === 'local' && (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-                      <WifiOff className="w-3 h-3" />
-                      Çevrimdışı / Yerel Kayıt
-                    </span>
-                  )}
+                {/* Final Score */}
+                <div className="font-mono-num text-5xl font-bold text-zinc-900 dark:text-zinc-50 tracking-tight">
+                  {gameOver.summary.score.toLocaleString()}
                 </div>
-              )}
 
-              {/* Instant Restart CTA */}
-              <button
-                type="button"
-                onClick={handleRestart}
-                className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl py-3.5 text-sm font-display font-bold text-[#0b0d12] transition hover:brightness-110 active:scale-[0.98] shadow-lg"
-                style={{
-                  backgroundColor: game.accent,
-                  boxShadow: `0 8px 24px -6px ${game.accent}66`,
-                }}
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Tekrar Oyna (Space)</span>
-              </button>
+                {/* Witty Commentary */}
+                <p className="mt-3 text-sm leading-relaxed text-zinc-600 dark:text-zinc-400">
+                  “{gameOver.commentary}”
+                </p>
 
-              <div className="mt-3 flex items-center justify-center gap-3">
+                {/* Stats Grid */}
+                <div className="mt-5 grid grid-cols-3 gap-2 rounded-xl bg-zinc-50 dark:bg-zinc-900/70 border border-zinc-200 dark:border-zinc-800 p-3">
+                  <div>
+                    <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                      {t.best}
+                    </div>
+                    <div className="font-mono-num text-sm font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                      {Math.max(gameOver.result.previousPB, gameOver.summary.score).toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="border-x border-zinc-200 dark:border-zinc-800">
+                    <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                      {t.combo}
+                    </div>
+                    <div className="font-mono-num text-sm font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                      {gameOver.summary.maxCombo}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                      {t.rank}
+                    </div>
+                    <div className="font-mono-num text-sm font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
+                      {gameOver.onlineRank
+                        ? `#${gameOver.onlineRank}`
+                        : gameOver.result.rank
+                          ? `#${gameOver.result.rank}`
+                          : '—'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Online Sync Status */}
+                {gameOver.summary.score > 0 && (
+                  <div className="mt-3 flex items-center justify-center">
+                    {gameOver.syncState === 'syncing' && (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-500">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        {t.syncing}
+                      </span>
+                    )}
+                    {gameOver.syncState === 'online' && (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                        <Wifi className="w-3.5 h-3.5" />
+                        {t.syncedOnline}
+                      </span>
+                    )}
+                    {gameOver.syncState === 'local' && (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-500">
+                        <WifiOff className="w-3 h-3" />
+                        {t.savedOffline}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Instant Restart Button */}
                 <button
                   type="button"
-                  onClick={onOpenLeaderboard}
-                  className="text-xs font-semibold text-amber-300 hover:text-amber-200 transition flex items-center gap-1"
+                  onClick={handleRestart}
+                  className="mt-4 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-sm font-semibold transition-colors active:scale-[0.99]"
                 >
-                  <Trophy className="w-3.5 h-3.5" />
-                  <span>Skor Tablosu</span>
+                  <RotateCcw className="w-4 h-4" />
+                  <span>{t.playAgain}</span>
                 </button>
-                <span className="text-slate-600">•</span>
-                <button
-                  type="button"
-                  onClick={onBackToHub}
-                  className="text-xs font-semibold text-slate-400 hover:text-white transition"
-                >
-                  Hub'a Dön
-                </button>
+
+                <div className="mt-2 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onOpenLeaderboard}
+                    className="min-h-[44px] px-3 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors flex items-center gap-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800/80"
+                  >
+                    <Trophy className="w-3.5 h-3.5" />
+                    <span>{t.leaderboard}</span>
+                  </button>
+                  <span className="text-zinc-300 dark:text-zinc-700">·</span>
+                  <button
+                    type="button"
+                    onClick={onBackToHub}
+                    className="min-h-[44px] px-3 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800/80"
+                  >
+                    {t.backToHub}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );

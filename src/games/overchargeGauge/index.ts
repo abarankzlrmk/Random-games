@@ -13,6 +13,8 @@ import {
   setupHiDPICanvas,
 } from '../../utils/canvasEffects';
 import { DifficultyTracker, getEscalatedAccent } from '../../utils/difficulty';
+import { getCanvasStrings } from '../../i18n/translations';
+import { isDarkTheme } from '../../context/ThemeContext';
 
 const ACCENT = '#3b82f6';
 const START_ANGLE = Math.PI * 0.92; // lower-left
@@ -48,31 +50,56 @@ export function createOverchargeGaugeGame(
 
   let needlePos = 0.1; // 0..1
   let needleDir = 1;
-  let needleSpeed = 0.68; // normalized sweeps per sec
+  let needleSpeed = 0.86; // normalized sweeps per sec
   let sweetCenter = 0.52;
-  let sweetWidth = 0.175;
+  let sweetWidth = 0.17;
   let driftDir = 1;
   let hitFlash = 0;
 
   // Logical core pressure / decay timer so player can't sit idle forever
   let pressure = 0; // 0..1 (reaches 1 -> core overheats & drains 1 stability shield)
-  let redWallGrace = 0; // prevents double-penalizing right after a hit/rebound
+  let armedRedWall = false; // only penalize red wall if player actually skipped the sweet spot on this rightward pass
+  let redWallGrace = 0;
   let warnTickTimer = 0;
 
   const normToAngle = (n: number) => START_ANGLE + n * TOTAL_SWEEP;
 
-  function relocateSweetSpot(): void {
-    sweetWidth = Math.max(0.095, 0.175 - diffFactor * 0.08);
+  const getLayout = () => {
+    const isShort = height < 430;
+    const r = isShort
+      ? Math.max(84, Math.min(132, height * 0.36))
+      : Math.max(96, Math.min(195, Math.min(width - 96, height) * 0.36));
+    const cy = isShort ? height * 0.56 : height * 0.6;
+    const coreR = isShort ? 30 : 44;
+    const pressureR = coreR + 8;
+    const pipY = cy + (isShort ? 58 : 88);
+    return { cx: width / 2, cy, r, coreR, pressureR, pipY, isShort };
+  };
+
+  function relocateSweetSpot(preferAheadOfDir = false): void {
+    sweetWidth = Math.max(0.095, 0.17 - diffFactor * 0.075);
     let next = sweetCenter;
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 20; i++) {
       const cand = 0.13 + Math.random() * 0.58; // safely inside [0.13, 0.71]
-      if (Math.abs(cand - sweetCenter) > 0.16 && Math.abs(cand - needlePos) > 0.22) {
+      const farEnough = Math.abs(cand - sweetCenter) > 0.14 && Math.abs(cand - needlePos) > 0.24;
+      const aheadOk = !preferAheadOfDir || (needleDir < 0 ? cand < needlePos : cand > needlePos);
+      if (farEnough && aheadOk) {
         next = cand;
         break;
       }
     }
+    if (next === sweetCenter) {
+      for (let i = 0; i < 16; i++) {
+        const cand = 0.13 + Math.random() * 0.58;
+        if (Math.abs(cand - needlePos) > 0.22) {
+          next = cand;
+          break;
+        }
+      }
+    }
     sweetCenter = next;
     driftDir = Math.random() > 0.5 ? 1 : -1;
+    armedRedWall = false;
     redWallGrace = 0.35;
   }
 
@@ -86,12 +113,13 @@ export function createOverchargeGaugeGame(
     diffFactor = 0;
     needlePos = 0.08;
     needleDir = 1;
-    needleSpeed = 0.68;
+    needleSpeed = 0.86;
     sweetCenter = 0.52;
-    sweetWidth = 0.175;
+    sweetWidth = 0.17;
     driftDir = 1;
     hitFlash = 0;
     pressure = 0;
+    armedRedWall = false;
     redWallGrace = 0;
     warnTickTimer = 0;
     particles.clear();
@@ -106,8 +134,7 @@ export function createOverchargeGaugeGame(
     phase = 'gameover';
     arcadeAudio.playFail();
     shake.trigger(explode ? 24 : 15);
-    const cx = width / 2;
-    const cy = height * 0.62;
+    const { cx, cy } = getLayout();
     particles.burst(cx, cy, '#ef4444', explode ? 38 : 24, 'shard', explode ? 380 : 260);
     particles.burst(cx, cy, '#f97316', 24, 'spark', 290);
     particles.burst(cx, cy, '#facc15', 1, 'ring', 150);
@@ -115,7 +142,7 @@ export function createOverchargeGaugeGame(
       score,
       maxCombo,
       reason,
-      extraStat: `${hits} Yükleme`,
+      extraStat: getCanvasStrings().gaugeStat(hits),
     });
   }
 
@@ -125,9 +152,7 @@ export function createOverchargeGaugeGame(
     shake.trigger(12);
     arcadeAudio.playMetalClink();
     particles.burst(tipX, tipY, '#f97316', 18, 'spark', 240);
-    const cx = width / 2;
-    const cy = height * 0.62;
-    const r = Math.min(195, Math.min(width, height) * 0.36);
+    const { cx, cy, r } = getLayout();
     texts.spawn(cx, cy - r * 0.56, label, '#fb923c', 1.15);
 
     if (stability <= 0) {
@@ -148,17 +173,15 @@ export function createOverchargeGaugeGame(
       return;
     }
 
-    const cx = width / 2;
-    const cy = height * 0.62;
-    const r = Math.min(195, Math.min(width, height) * 0.36);
+    const { cx, cy, r } = getLayout();
     const ang = normToAngle(needlePos);
     const tipX = cx + Math.cos(ang) * r;
     const tipY = cy + Math.sin(ang) * r;
 
     // 1. Red Overload Zone: instant core explosion!
     if (needlePos >= RED_ZONE_START) {
-      texts.spawn(cx, cy - r * 0.65, 'AŞIRI YÜK PATLAMASI!', '#ef4444', 1.32);
-      endGame('Kırmızı aşırı yük bölgesinde bastın', true);
+      texts.spawn(cx, cy - r * 0.65, getCanvasStrings().redBlast, '#ef4444', 1.32);
+      endGame(getCanvasStrings().redBlastReason, true);
       return;
     }
 
@@ -175,6 +198,9 @@ export function createOverchargeGaugeGame(
       shake.trigger(7.5);
       hitFlash = 1;
       pressure = 0; // vent core pressure completely!
+      armedRedWall = false;
+      // Bounce safely away from the red wall on every sweet-spot hit!
+      needleDir = needlePos > 0.3 ? -1 : 1;
       const mult = getMultiplier(combo);
       const pts = 130 * mult;
       score += pts;
@@ -182,8 +208,8 @@ export function createOverchargeGaugeGame(
       arcadeAudio.playComboChime(combo, difficulty.tier);
       particles.burst(tipX, tipY, '#facc15', 22, 'spark', 300);
       particles.burst(cx, cy, '#38bdf8', 1, 'ring', r * 0.85);
-      texts.spawn(cx, cy - r * 0.58, `TAM İSABET +${pts}`, '#facc15', 1.24);
-      relocateSweetSpot();
+      texts.spawn(cx, cy - r * 0.58, `${getCanvasStrings().perfect} +${pts}`, '#facc15', 1.24);
+      relocateSweetSpot(true);
     } else if (dist <= halfSweet) {
       // 3. Outer Sweet Spot
       hits += 1;
@@ -192,19 +218,28 @@ export function createOverchargeGaugeGame(
       shake.trigger(3.5);
       hitFlash = 0.7;
       pressure = 0; // vent core pressure completely!
+      armedRedWall = false;
+      // Bounce safely away from the red wall on every sweet-spot hit!
+      needleDir = needlePos > 0.3 ? -1 : 1;
       const mult = getMultiplier(combo);
       const pts = 75 * mult;
       score += pts;
       arcadeAudio.playComboChime(combo, difficulty.tier);
       particles.burst(tipX, tipY, '#34d399', 14, 'spark', 210);
-      texts.spawn(cx, cy - r * 0.55, `İYİ +${pts}`, '#34d399', 1.04);
-      relocateSweetSpot();
+      texts.spawn(cx, cy - r * 0.55, `${getCanvasStrings().good} +${pts}`, '#34d399', 1.04);
+      relocateSweetSpot(true);
     } else {
       // 4. Safe / Weak Zone: resets streak, drains 1 shield, vents half pressure
       pressure = Math.max(0, pressure * 0.45);
-      const dead = drainShield('SERİ BOZULDU!', 'Stabilite kalkanları tükendi', tipX, tipY);
+      armedRedWall = false;
+      const dead = drainShield(
+        getCanvasStrings().streakLost,
+        getCanvasStrings().shieldsLostReason,
+        tipX,
+        tipY
+      );
       if (dead) return;
-      relocateSweetSpot();
+      relocateSweetSpot(false);
     }
 
     callbacks.onScoreChange(score, combo, getMultiplier(combo));
@@ -218,7 +253,7 @@ export function createOverchargeGaugeGame(
     hitFlash = Math.max(0, hitFlash - dt * 4.5);
     redWallGrace = Math.max(0, redWallGrace - dt);
 
-    const diffState = difficulty.update(dt, hits, phase === 'playing');
+    const diffState = difficulty.update(dt, hits, phase === 'playing', score);
     diffFactor = diffState.factor;
     if (diffState.leveledUp) {
       arcadeAudio.playPhaseUp(diffState.tier);
@@ -235,14 +270,19 @@ export function createOverchargeGaugeGame(
     if (phase === 'gameover') return;
     if (hitStop.consume(dt)) return;
 
-    // Escalate needle swing speed sharply (0.68 -> 1.72 sweeps/s)
-    needleSpeed = Math.min(1.72, 0.68 + diffFactor * 1.04);
-    const factor = phase === 'ready' ? 0.55 : 1;
+    // Escalate needle swing speed briskly (0.86 -> 1.95 sweeps/s)
+    needleSpeed = Math.min(1.95, 0.86 + diffFactor * 1.09);
+    const factor = phase === 'ready' ? 0.58 : 1;
     needlePos += needleDir * needleSpeed * factor * dt;
 
-    // Gentle sweet-spot drift at tier >= 2
-    if (phase === 'playing' && difficulty.tier >= 2) {
-      const driftSpeed = 0.08 + (difficulty.tier - 2) * 0.05;
+    // Only arm red-wall penalty once the needle actually sweeps rightward PAST the sweet spot
+    if (phase === 'playing' && needleDir > 0 && needlePos > sweetCenter + sweetWidth / 2 + 0.03) {
+      armedRedWall = true;
+    }
+
+    // Gentle sweet-spot drift starts earlier (tier >= 1)
+    if (phase === 'playing' && difficulty.tier >= 1) {
+      const driftSpeed = 0.07 + (difficulty.tier - 1) * 0.04;
       sweetCenter += driftDir * driftSpeed * dt;
       const minC = 0.12 + sweetWidth / 2;
       const maxC = RED_ZONE_START - 0.04 - sweetWidth / 2;
@@ -257,7 +297,7 @@ export function createOverchargeGaugeGame(
 
     // Core Pressure buildup during active play (prevents stalling forever)
     if (phase === 'playing') {
-      const pressureRate = 0.21 + diffFactor * 0.23; // ~4.8s at Tier 0 -> ~2.3s at Tier 4
+      const pressureRate = 0.24 + diffFactor * 0.28;
       pressure = Math.min(1, pressure + pressureRate * dt);
 
       if (pressure >= 0.72) {
@@ -269,41 +309,50 @@ export function createOverchargeGaugeGame(
       }
 
       if (pressure >= 1) {
-        const cx = width / 2;
-        const cy = height * 0.62;
+        const { cx, cy } = getLayout();
         pressure = 0.25;
-        const dead = drainShield('AŞIRI ISINMA!', 'Basınç limiti aşıldı, çekirdek patladı', cx, cy);
+        const dead = drainShield(
+          getCanvasStrings().overheat,
+          getCanvasStrings().overheatReason,
+          cx,
+          cy
+        );
         if (dead) return;
       }
     }
 
-    // Red limit wall slam penalty (letting the needle slam past the red limit!)
+    // Red limit wall slam penalty (ONLY if player skipped the sweet spot on this rightward pass)
     if (needlePos >= 1) {
       needlePos = 1;
       needleDir = -1;
-      if (phase === 'playing' && redWallGrace <= 0) {
+      if (phase === 'playing' && armedRedWall && redWallGrace <= 0) {
+        armedRedWall = false;
         redWallGrace = 0.55;
         pressure = Math.min(0.95, pressure + 0.25);
-        const cx = width / 2;
-        const cy = height * 0.62;
-        const r = Math.min(195, Math.min(width, height) * 0.36);
+        const { cx, cy, r } = getLayout();
         const ang = normToAngle(1);
         const tipX = cx + Math.cos(ang) * r;
         const tipY = cy + Math.sin(ang) * r;
-        const dead = drainShield('AŞIRI BASINÇ!', 'İbre kırmızı duvarda patladı', tipX, tipY);
+        const dead = drainShield(
+          getCanvasStrings().overpressure,
+          getCanvasStrings().redWallReason,
+          tipX,
+          tipY
+        );
         if (dead) return;
       }
+      armedRedWall = false;
     } else if (needlePos <= 0) {
       needlePos = 0;
       needleDir = 1;
+      armedRedWall = false;
     }
   }
 
   function render(): void {
-    const cx = width / 2;
-    const cy = height * 0.62;
-    const r = Math.min(195, Math.min(width, height) * 0.36);
+    const { cx, cy, r, coreR, pressureR, pipY, isShort } = getLayout();
     const offset = shake.getOffset();
+    const dark = isDarkTheme();
     const liveAccent = getEscalatedAccent(ACCENT, difficulty.tier, combo);
 
     ctx.save();
@@ -320,7 +369,7 @@ export function createOverchargeGaugeGame(
     ctx.translate(offset.x, offset.y);
 
     // Base Safe/Weak arc track
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+    ctx.strokeStyle = dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(24, 24, 27, 0.13)';
     ctx.lineWidth = 30;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -365,7 +414,7 @@ export function createOverchargeGaugeGame(
     ctx.restore();
 
     // Tick marks along outer rim
-    ctx.strokeStyle = 'rgba(248, 250, 252, 0.28)';
+    ctx.strokeStyle = dark ? 'rgba(248, 250, 252, 0.25)' : 'rgba(24, 24, 27, 0.22)';
     ctx.lineWidth = 2;
     for (let i = 0; i <= 20; i++) {
       const a = normToAngle(i / 20);
@@ -378,7 +427,7 @@ export function createOverchargeGaugeGame(
     }
 
     // Center core reactor + live Pressure Decay Ring
-    const coreGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 50);
+    const coreGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, coreR + 6);
     coreGrad.addColorStop(
       0,
       hitFlash > 0.2
@@ -387,17 +436,17 @@ export function createOverchargeGaugeGame(
           ? '#ef4444'
           : hexToRgba(liveAccent, 0.9)
     );
-    coreGrad.addColorStop(1, '#0f172a');
+    coreGrad.addColorStop(1, dark ? '#0d0f14' : '#18181b');
     ctx.fillStyle = coreGrad;
     ctx.beginPath();
-    ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+    ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
     ctx.fill();
 
     // Pressure ring background track
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
-    ctx.lineWidth = 6;
+    ctx.strokeStyle = dark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(24, 24, 27, 0.15)';
+    ctx.lineWidth = isShort ? 5 : 6;
     ctx.beginPath();
-    ctx.arc(cx, cy, 52, 0, Math.PI * 2);
+    ctx.arc(cx, cy, pressureR, 0, Math.PI * 2);
     ctx.stroke();
 
     // Active pressure fill ring
@@ -405,51 +454,54 @@ export function createOverchargeGaugeGame(
       const pColor = pressure > 0.75 ? '#ef4444' : pressure > 0.48 ? '#f59e0b' : '#38bdf8';
       ctx.save();
       ctx.strokeStyle = pColor;
-      ctx.lineWidth = 6;
+      ctx.lineWidth = isShort ? 5 : 6;
       ctx.lineCap = 'round';
       ctx.shadowColor = pColor;
       ctx.shadowBlur = pressure > 0.75 ? 16 : 8;
       ctx.beginPath();
-      ctx.arc(cx, cy, 52, -Math.PI / 2, -Math.PI / 2 + pressure * Math.PI * 2);
+      ctx.arc(cx, cy, pressureR, -Math.PI / 2, -Math.PI / 2 + pressure * Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
     // Pressure % text inside core
     ctx.save();
-    ctx.font = '800 13px "JetBrains Mono", monospace';
+    ctx.font = `800 ${isShort ? 11 : 13}px "JetBrains Mono", monospace`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = pressure > 0.75 ? '#fecaca' : '#f8fafc';
-    ctx.fillText(`${Math.round(pressure * 100)}%`, cx, cy + 24);
+    ctx.fillText(`${Math.round(pressure * 100)}%`, cx, cy + (isShort ? 16 : 24));
     ctx.restore();
 
     // Stability shield pips under core
     for (let i = 0; i < 3; i++) {
-      const px = cx + (i - 1) * 32;
-      const py = cy + 88;
+      const px = cx + (i - 1) * (isShort ? 26 : 32);
       const active = i < stability;
-      ctx.fillStyle = active ? '#38bdf8' : 'rgba(148, 163, 184, 0.2)';
+      ctx.fillStyle = active
+        ? '#0ea5e9'
+        : dark
+          ? 'rgba(255, 255, 255, 0.16)'
+          : 'rgba(24, 24, 27, 0.16)';
       ctx.shadowColor = active ? '#38bdf8' : 'transparent';
       ctx.shadowBlur = active ? 10 : 0;
       ctx.beginPath();
-      ctx.roundRect(px - 11, py - 4.5, 22, 9, 999);
+      ctx.roundRect(px - (isShort ? 9 : 11), pipY - 4.5, isShort ? 18 : 22, 9, 999);
       ctx.fill();
     }
     ctx.shadowBlur = 0;
 
     ctx.font = '700 10px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
-    ctx.fillText('BASINÇ & KALKAN', cx, cy + 108);
+    ctx.fillStyle = dark ? 'rgba(212, 212, 216, 0.78)' : 'rgba(82, 82, 91, 0.88)';
+    ctx.fillText(getCanvasStrings().pressureShieldLabel, cx, pipY + 18);
 
     // Needle
     const ang = normToAngle(needlePos);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(ang);
-    ctx.fillStyle = needlePos >= RED_ZONE_START ? '#ef4444' : '#f8fafc';
-    ctx.shadowColor = needlePos >= RED_ZONE_START ? '#ef4444' : '#38bdf8';
+    ctx.fillStyle = needlePos >= RED_ZONE_START ? '#ef4444' : dark ? '#fafafa' : '#18181b';
+    ctx.shadowColor = needlePos >= RED_ZONE_START ? '#ef4444' : dark ? '#38bdf8' : 'rgba(24,24,27,0.3)';
     ctx.shadowBlur = 16;
     ctx.beginPath();
     ctx.moveTo(0, -6);
@@ -461,20 +513,20 @@ export function createOverchargeGaugeGame(
     ctx.restore();
 
     // Center cap
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = dark ? '#fafafa' : '#18181b';
     ctx.beginPath();
     ctx.arc(cx, cy, 10, 0, Math.PI * 2);
     ctx.fill();
 
-    // Danger label (clamped so it never clips on narrow screens)
+    // Danger label (clamped so it never clips on narrow or short screens)
     ctx.save();
     ctx.font = '700 10px "JetBrains Mono", monospace';
-    ctx.fillStyle = '#f87171';
+    ctx.fillStyle = dark ? '#f87171' : '#dc2626';
     ctx.textAlign = 'center';
     const dAng = normToAngle(0.92);
-    const labelX = Math.min(width - 36, Math.max(36, cx + Math.cos(dAng) * (r + 36)));
-    const labelY = cy + Math.sin(dAng) * (r + 36) + 22;
-    ctx.fillText('AŞIRI YÜK', labelX, labelY);
+    const labelX = Math.min(width - 38, Math.max(38, cx + Math.cos(dAng) * (r + (isShort ? 26 : 36))));
+    const labelY = Math.min(height - (isShort ? 44 : 64), cy + Math.sin(dAng) * (r + 36) + 22);
+    ctx.fillText(getCanvasStrings().dangerLabel, labelX, labelY);
     ctx.restore();
 
     particles.draw(ctx);
@@ -491,7 +543,7 @@ export function createOverchargeGaugeGame(
     );
 
     if (phase === 'ready') {
-      drawStartPrompt(ctx, width, height, ACCENT, 'BASINÇ DOLMADAN YEŞİLDE DURDUR', time);
+      drawStartPrompt(ctx, width, height, ACCENT, getCanvasStrings().gaugeHint, time);
     }
 
     ctx.restore();

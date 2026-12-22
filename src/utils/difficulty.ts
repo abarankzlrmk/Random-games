@@ -1,3 +1,5 @@
+import { getCurrentLang, TRANSLATIONS } from '../i18n/translations';
+
 export const PHASE_LABELS = [
   '',
   'HIZLANIYOR!',
@@ -7,27 +9,33 @@ export const PHASE_LABELS = [
 ] as const;
 
 export const PHASE_THRESHOLDS = [
-  { progress: 10, elapsed: 15 },
-  { progress: 20, elapsed: 32 },
-  { progress: 35, elapsed: 52 },
-  { progress: 50, elapsed: 75 },
+  { progress: 6, score: 600, elapsed: 10 },
+  { progress: 13, score: 1800, elapsed: 22 },
+  { progress: 22, score: 3800, elapsed: 38 },
+  { progress: 34, score: 6500, elapsed: 56 },
 ] as const;
 
 /**
- * Returns a smooth 0..1 difficulty escalation factor combining player progress
- * (bottles broken, gates passed, layers stacked, etc.) and survival time,
- * with subtle step bumps around milestone thresholds so pacing feels alive.
+ * Returns a lively 0..1 difficulty escalation factor combining player progress,
+ * score, and survival time — with crisp step bumps at milestone thresholds.
  */
-export function getDifficultyFactor(progress: number, timeElapsed: number): number {
-  const progPart = Math.min(1, progress / 55);
-  const timePart = Math.min(1, timeElapsed / 80);
-  const base = Math.max(progPart, timePart * 0.85) * 0.72 + Math.min(progPart, timePart) * 0.28;
+export function getDifficultyFactor(
+  progress: number,
+  timeElapsed: number,
+  score = 0
+): number {
+  const progPart = Math.min(1, progress / 36);
+  const scorePart = Math.min(1, score / 7500);
+  const timePart = Math.min(1, timeElapsed / 60);
 
-  // Noticeable step bumps every ~10 points or ~15 seconds
+  const peak = Math.max(progPart, scorePart, timePart * 0.85);
+  const avg = (progPart + scorePart + timePart) / 3;
+  const base = Math.pow(peak * 0.76 + avg * 0.24, 0.88);
+
   let bumps = 0;
   for (const t of PHASE_THRESHOLDS) {
-    if (progress >= t.progress || timeElapsed >= t.elapsed) {
-      bumps += 0.04;
+    if (progress >= t.progress || score >= t.score || timeElapsed >= t.elapsed) {
+      bumps += 0.05;
     }
   }
 
@@ -96,7 +104,12 @@ export class DifficultyTracker {
     this.bannerTimer = 0;
   }
 
-  public update(dt: number, progress: number, isPlaying: boolean): DifficultyUpdateResult {
+  public update(
+    dt: number,
+    progress: number,
+    isPlaying: boolean,
+    score = 0
+  ): DifficultyUpdateResult {
     this.phaseFlash = Math.max(0, this.phaseFlash - dt * 1.85);
     this.bannerTimer = Math.max(0, this.bannerTimer - dt);
 
@@ -107,7 +120,7 @@ export class DifficultyTracker {
     let nextTier = 0;
     for (let i = 0; i < PHASE_THRESHOLDS.length; i++) {
       const th = PHASE_THRESHOLDS[i];
-      if (progress >= th.progress || this.elapsed >= th.elapsed) {
+      if (progress >= th.progress || score >= th.score || this.elapsed >= th.elapsed) {
         nextTier = i + 1;
       }
     }
@@ -117,14 +130,15 @@ export class DifficultyTracker {
     if (isPlaying && nextTier > this.tier) {
       this.tier = nextTier;
       this.phaseFlash = 1;
-      this.bannerText = PHASE_LABELS[Math.min(nextTier, PHASE_LABELS.length - 1)];
+      const labels = TRANSLATIONS[getCurrentLang()].phaseLabels;
+      this.bannerText = labels[Math.min(nextTier, labels.length - 1)];
       this.bannerTimer = 1.45;
       leveledUp = true;
       label = this.bannerText;
     }
 
     return {
-      factor: getDifficultyFactor(progress, this.elapsed),
+      factor: getDifficultyFactor(progress, this.elapsed, score),
       tier: this.tier,
       leveledUp,
       label,

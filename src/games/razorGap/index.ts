@@ -13,6 +13,8 @@ import {
   setupHiDPICanvas,
 } from '../../utils/canvasEffects';
 import { DifficultyTracker, getEscalatedAccent } from '../../utils/difficulty';
+import { getCanvasStrings } from '../../i18n/translations';
+import { isDarkTheme } from '../../context/ThemeContext';
 
 interface Gate {
   x: number;
@@ -61,7 +63,8 @@ export function createRazorGapGame(
   let gates: Gate[] = [];
   let speedLines: { x: number; y: number; len: number; speed: number }[] = [];
 
-  const getCenterY = () => height * 0.54;
+  const getCenterY = () => (height < 420 ? height * 0.49 : height * 0.54);
+  const getSpeedScale = () => Math.min(1, Math.max(0.78, width / 480));
   const ORB_VISUAL_RADIUS = 13;
   const ORB_HIT_RADIUS = 10; // Forgiving hitbox so invisible pixels never kill the player
 
@@ -86,31 +89,31 @@ export function createRazorGapGame(
   }
 
   function makeGate(atX: number, phaseVal: number, isPairMember = false): Gate {
-    // Guaranteed passable floor of 62px (vs forgiving orb diameter 20px)
-    const maxGap = Math.max(62, 114 - diffFactor * 44);
+    // Guaranteed passable floor of 56px (vs forgiving orb diameter 20px)
+    const maxGap = Math.max(56, 108 - diffFactor * 48);
     const oscAmp =
-      !isPairMember && difficulty.tier >= 2
-        ? Math.min(20, (maxGap - 38) * 0.36)
+      !isPairMember && difficulty.tier >= 1
+        ? Math.min(22, (maxGap - 36) * 0.38)
         : 0;
     return {
       x: atX,
       phase: phaseVal,
-      speed: 2.3 + diffFactor * 2.5 + Math.random() * 0.45,
+      speed: 2.8 + diffFactor * 2.9 + Math.random() * 0.45,
       gapMin: 6,
       gapMax: maxGap,
       offsetAmp: Math.max(0, oscAmp),
-      offsetSpeed: 1.8 + diffFactor * 1.1,
+      offsetSpeed: 2.1 + diffFactor * 1.25,
       offsetPhase: Math.random() * Math.PI * 2,
       passed: false,
     };
   }
 
   function spawnNextGates(lastX: number): void {
-    const baseSpacing = Math.max(225, 295 - diffFactor * 55);
-    const firstX = Math.max(width + 110, lastX + baseSpacing + Math.random() * 55);
+    const baseSpacing = Math.max(210, 275 - diffFactor * 58);
+    const firstX = Math.max(width + 110, lastX + baseSpacing + Math.random() * 50);
 
-    // At tier >= 3 occasionally spawn a synchronized double-gate rhythm pair
-    if (difficulty.tier >= 3 && Math.random() < 0.3) {
+    // At tier >= 2 occasionally spawn a synchronized double-gate rhythm pair
+    if (difficulty.tier >= 2 && Math.random() < 0.35) {
       const p0 = Math.random() * Math.PI * 2;
       const g1 = makeGate(firstX, p0, true);
       const g2 = makeGate(firstX + 195, p0 + Math.PI * 0.38, true);
@@ -132,7 +135,7 @@ export function createRazorGapGame(
     orbTrail = [];
     dashTimer = 0;
     dashCooldown = 0;
-    scrollSpeed = 220;
+    scrollSpeed = 275;
     gates = [];
     particles.clear();
     texts.clear();
@@ -159,7 +162,7 @@ export function createRazorGapGame(
       score,
       maxCombo,
       reason,
-      extraStat: `${gatesCleared} Geçit`,
+      extraStat: getCanvasStrings().gapStat(gatesCleared),
     });
   }
 
@@ -196,8 +199,8 @@ export function createRazorGapGame(
     const hitR = dashTimer > 0 ? ORB_HIT_RADIUS - 1 : ORB_HIT_RADIUS;
 
     if (minClearance < hitR) {
-      texts.spawn(g.x, cy - 64, 'EZİLDİN!', '#ef4444', 1.3);
-      endGame('Kapı kapanırken yakalandın');
+      texts.spawn(g.x, cy - 64, getCanvasStrings().crushed, '#ef4444', 1.3);
+      endGame(getCanvasStrings().crushedReason);
       return;
     }
 
@@ -220,7 +223,7 @@ export function createRazorGapGame(
       particles.burst(g.x, botJawY - 4, '#facc15', 14, 'spark', 280);
       particles.burst(g.x, cy, '#f97316', 10, 'shard', 220);
       particles.burst(g.x, cy, '#facc15', 1, 'ring', 76);
-      texts.spawn(g.x, cy - 72, `KIL PAYI! +${pts}`, '#facc15', 1.25);
+      texts.spawn(g.x, cy - 72, `${getCanvasStrings().closeCall} +${pts}`, '#facc15', 1.25);
     } else if (isCenterPeak) {
       combo += 1;
       maxCombo = Math.max(maxCombo, combo);
@@ -231,7 +234,7 @@ export function createRazorGapGame(
       arcadeAudio.playComboChime(combo, difficulty.tier);
       particles.burst(g.x, cy, '#22d3ee', 18, 'spark', 240);
       particles.burst(g.x, cy, '#facc15', 1, 'ring', 60);
-      texts.spawn(g.x, cy - 68, `TAM İSABET +${pts}`, '#34d399', 1.1);
+      texts.spawn(g.x, cy - 68, `${getCanvasStrings().perfect} +${pts}`, '#34d399', 1.1);
     } else {
       combo += 1;
       maxCombo = Math.max(maxCombo, combo);
@@ -240,7 +243,7 @@ export function createRazorGapGame(
       score += pts;
       arcadeAudio.playComboChime(Math.max(1, combo - 1), difficulty.tier);
       particles.burst(g.x, cy, ACCENT, 12, 'spark', 180);
-      texts.spawn(g.x, cy - 62, `İYİ +${pts}`, '#7dd3fc', 0.96);
+      texts.spawn(g.x, cy - 62, `${getCanvasStrings().good} +${pts}`, '#7dd3fc', 0.96);
     }
 
     callbacks.onScoreChange(score, combo, getMultiplier(combo));
@@ -252,7 +255,7 @@ export function createRazorGapGame(
     particles.update(dt);
     texts.update(dt);
 
-    const diffState = difficulty.update(dt, gatesCleared, phase === 'playing');
+    const diffState = difficulty.update(dt, gatesCleared, phase === 'playing', score);
     diffFactor = diffState.factor;
     if (diffState.leveledUp) {
       arcadeAudio.playPhaseUp(diffState.tier);
@@ -282,8 +285,8 @@ export function createRazorGapGame(
     dashTimer = Math.max(0, dashTimer - dt);
     dashCooldown = Math.max(0, dashCooldown - dt);
 
-    const targetScroll = Math.min(490, 220 + diffFactor * 270);
-    scrollSpeed += (targetScroll - scrollSpeed) * Math.min(1, dt * 5);
+    const targetScroll = Math.min(600, (275 + diffFactor * 325) * getSpeedScale());
+    scrollSpeed += (targetScroll - scrollSpeed) * Math.min(1, dt * 5.2);
     const effectiveSpeed = dashTimer > 0 ? scrollSpeed * 3.1 : scrollSpeed;
 
     orbX = width * 0.24 + (dashTimer > 0 ? 18 : 0);
@@ -319,6 +322,7 @@ export function createRazorGapGame(
   function render(): void {
     const cy = getCenterY();
     const offset = shake.getOffset();
+    const dark = isDarkTheme();
     const liveAccent = getEscalatedAccent(ACCENT, difficulty.tier, combo);
 
     ctx.save();
@@ -384,9 +388,15 @@ export function createRazorGapGame(
       const gateW = 24;
 
       const topGrad = ctx.createLinearGradient(g.x - gateW / 2, 0, g.x + gateW / 2, 0);
-      topGrad.addColorStop(0, '#0f172a');
-      topGrad.addColorStop(0.5, '#1e293b');
-      topGrad.addColorStop(1, '#0f172a');
+      if (dark) {
+        topGrad.addColorStop(0, '#0f141e');
+        topGrad.addColorStop(0.5, '#1e2636');
+        topGrad.addColorStop(1, '#0f141e');
+      } else {
+        topGrad.addColorStop(0, '#d4d4d8');
+        topGrad.addColorStop(0.5, '#e4e4e7');
+        topGrad.addColorStop(1, '#d4d4d8');
+      }
 
       // Upper jaw
       ctx.fillStyle = topGrad;
@@ -461,7 +471,7 @@ export function createRazorGapGame(
     );
 
     if (phase === 'ready') {
-      drawStartPrompt(ctx, width, height, ACCENT, 'GEÇİT AÇILINCA ATIL', time);
+      drawStartPrompt(ctx, width, height, ACCENT, getCanvasStrings().gapHint, time);
     }
 
     ctx.restore();
@@ -482,10 +492,14 @@ export function createRazorGapGame(
     triggerAction,
     restart: reset,
     resize(w: number, h: number) {
+      const oldOrbX = orbX;
       width = w;
       height = h;
-      ctx = setupHiDPICanvas(canvas, width, height).ctx;
       orbX = width * 0.24;
+      const dx = orbX - oldOrbX;
+      for (const g of gates) g.x += dx;
+      for (const tr of orbTrail) tr.x += dx;
+      ctx = setupHiDPICanvas(canvas, width, height).ctx;
     },
     destroy() {
       cancelAnimationFrame(rafId);

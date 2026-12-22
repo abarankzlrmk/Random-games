@@ -13,6 +13,8 @@ import {
   setupHiDPICanvas,
 } from '../../utils/canvasEffects';
 import { DifficultyTracker, getEscalatedAccent } from '../../utils/difficulty';
+import { getCanvasStrings } from '../../i18n/translations';
+import { isDarkTheme } from '../../context/ThemeContext';
 
 const ACCENT = '#a855f7';
 
@@ -56,15 +58,16 @@ export function createPulseLockGame(
 
   let needleAngle = -Math.PI / 2;
   let direction = 1;
-  let angularSpeed = 2.35;
+  let angularSpeed = 2.9;
   let targetAngle = Math.PI * 0.15;
-  let targetSpan = 0.92; // radians (~53 deg)
+  let targetSpan = 0.86; // radians (~49 deg)
   let ringPulse = 0;
   let spinAccum = 0; // tracks how long player waits on current ring
   let feintTimer = 0;
   let trail: number[] = [];
 
-  const getRadius = () => Math.max(82, Math.min(138, Math.min(width, height) * 0.27));
+  const getCenterY = () => (height < 420 ? height * 0.45 : height * 0.49);
+  const getRadius = () => Math.max(66, Math.min(138, Math.min(width, height) * 0.265));
   const getNeedleHalfAngle = () => 4.5 / getRadius(); // exact rendered needle thickness (9px / 2)
   const getCoreHalfAngle = () =>
     Math.max(0.07, (targetSpan / 2) * (difficulty.tier >= 3 ? 0.2 : 0.25));
@@ -80,9 +83,9 @@ export function createPulseLockGame(
       }
     }
     targetAngle = next;
-    // Shrink smoothly with a fair floor of ~22 deg (0.38 rad)
-    targetSpan = Math.max(0.38, 0.92 - diffFactor * 0.52);
-    angularSpeed = Math.min(5.7, 2.35 + diffFactor * 3.15);
+    // Shrink smoothly with a fair floor of ~19.5 deg (0.34 rad)
+    targetSpan = Math.max(0.34, 0.86 - diffFactor * 0.52);
+    angularSpeed = Math.min(6.6, 2.9 + diffFactor * 3.55);
     direction *= -1;
     spinAccum = 0;
     feintTimer = 0;
@@ -98,9 +101,9 @@ export function createPulseLockGame(
     diffFactor = 0;
     needleAngle = -Math.PI / 2;
     direction = 1;
-    angularSpeed = 2.35;
+    angularSpeed = 2.9;
     targetAngle = Math.PI * 0.15;
-    targetSpan = 0.92;
+    targetSpan = 0.86;
     ringPulse = 0;
     spinAccum = 0;
     feintTimer = 0;
@@ -118,7 +121,7 @@ export function createPulseLockGame(
     arcadeAudio.playFail();
     shake.trigger(15);
     const cx = width / 2;
-    const cy = height / 2;
+    const cy = getCenterY();
     const r = getRadius();
     const nx = cx + Math.cos(needleAngle) * r;
     const ny = cy + Math.sin(needleAngle) * r;
@@ -127,7 +130,7 @@ export function createPulseLockGame(
       score,
       maxCombo,
       reason,
-      extraStat: `${locksCleared} Kilit`,
+      extraStat: getCanvasStrings().pulseStat(locksCleared),
     });
   }
 
@@ -151,15 +154,15 @@ export function createPulseLockGame(
     const perfectHalf = halfSpan * 0.56 + needleHalfAng * 0.4;
 
     const cx = width / 2;
-    const cy = height / 2;
+    const cy = getCenterY();
     const r = getRadius();
     const hitX = cx + Math.cos(needleAngle) * r;
     const hitY = cy + Math.sin(needleAngle) * r;
 
     if (diff > hitHalfSpan) {
       arcadeAudio.playMissCrack();
-      texts.spawn(cx, cy - r - 28, 'KAÇTI!', '#f43f5e', 1.25);
-      endGame('Hedef yayın dışında bastın');
+      texts.spawn(cx, cy - r - 28, getCanvasStrings().miss, '#f43f5e', 1.25);
+      endGame(getCanvasStrings().pulseMissReason);
       return;
     }
 
@@ -177,7 +180,7 @@ export function createPulseLockGame(
       arcadeAudio.playCritical();
       particles.burst(hitX, hitY, '#facc15', 26, 'spark', 320);
       particles.burst(cx, cy, '#facc15', 1, 'ring', r + 42);
-      texts.spawn(cx, cy - r * 0.56, `KRİTİK x3!`, '#facc15', 1.28);
+      texts.spawn(cx, cy - r * 0.56, getCanvasStrings().crit3, '#facc15', 1.28);
       texts.spawn(cx, cy - r * 0.3, `+${pts}`, '#f8fafc', 0.98);
     } else if (diff <= perfectHalf) {
       combo += 1;
@@ -190,7 +193,7 @@ export function createPulseLockGame(
       arcadeAudio.playComboChime(combo, difficulty.tier);
       particles.burst(hitX, hitY, getEscalatedAccent(ACCENT, difficulty.tier, combo), 18, 'shard', 240);
       particles.burst(cx, cy, getEscalatedAccent(ACCENT, difficulty.tier, combo), 1, 'ring', r + 24);
-      texts.spawn(cx, cy - r * 0.45, `TAM İSABET +${pts}`, '#d8b4fe', 1.1);
+      texts.spawn(cx, cy - r * 0.45, `${getCanvasStrings().perfect} +${pts}`, '#d8b4fe', 1.1);
     } else {
       combo += 1;
       maxCombo = Math.max(maxCombo, combo);
@@ -200,7 +203,7 @@ export function createPulseLockGame(
       arcadeAudio.playTick();
       arcadeAudio.playComboChime(Math.max(1, combo - 1), difficulty.tier);
       particles.burst(hitX, hitY, '#38bdf8', 10, 'spark', 180);
-      texts.spawn(cx, cy - r * 0.45, `İYİ +${pts}`, '#7dd3fc', 0.96);
+      texts.spawn(cx, cy - r * 0.45, `${getCanvasStrings().good} +${pts}`, '#7dd3fc', 0.96);
     }
 
     spawnNextTarget();
@@ -215,7 +218,7 @@ export function createPulseLockGame(
     ringPulse = Math.max(0, ringPulse - dt * 4.5);
     feintTimer = Math.max(0, feintTimer - dt);
 
-    const diffState = difficulty.update(dt, locksCleared, phase === 'playing');
+    const diffState = difficulty.update(dt, locksCleared, phase === 'playing', score);
     diffFactor = diffState.factor;
     if (diffState.leveledUp) {
       arcadeAudio.playPhaseUp(diffState.tier);
@@ -232,11 +235,11 @@ export function createPulseLockGame(
     if (phase === 'gameover') return;
     if (hitStop.consume(dt)) return;
 
-    const speedFactor = phase === 'ready' ? 0.55 : 1;
-    // Slight impatience ramp if player hesitates > 1.2 full revolutions at tier >= 3
+    const speedFactor = phase === 'ready' ? 0.58 : 1;
+    // Slight impatience ramp if player hesitates > 1.1 full revolutions at tier >= 2
     const hesitationBoost =
-      phase === 'playing' && difficulty.tier >= 3 && spinAccum > Math.PI * 2.4
-        ? Math.min(1.22, 1 + (spinAccum - Math.PI * 2.4) * 0.04)
+      phase === 'playing' && difficulty.tier >= 2 && spinAccum > Math.PI * 2.2
+        ? Math.min(1.26, 1 + (spinAccum - Math.PI * 2.2) * 0.05)
         : 1;
 
     const step = direction * angularSpeed * speedFactor * hesitationBoost * dt;
@@ -245,11 +248,11 @@ export function createPulseLockGame(
       spinAccum += Math.abs(step);
     }
 
-    // Occasional subtle reverse feint when lingering too long on tier >= 2
+    // Occasional subtle reverse feint when lingering too long on tier >= 1
     if (
       phase === 'playing' &&
-      difficulty.tier >= 2 &&
-      spinAccum > Math.PI * 3.1 &&
+      difficulty.tier >= 1 &&
+      spinAccum > Math.PI * 2.3 &&
       feintTimer <= 0 &&
       shortestAngleDiff(needleAngle, targetAngle) > 1.35
     ) {
@@ -266,9 +269,10 @@ export function createPulseLockGame(
 
   function render(): void {
     const cx = width / 2;
-    const cy = height / 2;
+    const cy = getCenterY();
     const r = getRadius() + ringPulse * 10;
     const offset = shake.getOffset();
+    const dark = isDarkTheme();
     const liveAccent = getEscalatedAccent(ACCENT, difficulty.tier, combo);
 
     ctx.save();
@@ -285,14 +289,19 @@ export function createPulseLockGame(
     ctx.translate(offset.x, offset.y);
 
     // Base ring track
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+    ctx.strokeStyle = dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(24, 24, 27, 0.12)';
     ctx.lineWidth = 22;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.stroke();
 
     // Inner subtle ring
-    ctx.strokeStyle = feintTimer > 0 ? 'rgba(250, 204, 21, 0.45)' : 'rgba(148, 163, 184, 0.12)';
+    ctx.strokeStyle =
+      feintTimer > 0
+        ? 'rgba(250, 204, 21, 0.55)'
+        : dark
+          ? 'rgba(255, 255, 255, 0.08)'
+          : 'rgba(24, 24, 27, 0.1)';
     ctx.lineWidth = feintTimer > 0 ? 2.5 : 1.5;
     ctx.beginPath();
     ctx.arc(cx, cy, r - 24, 0, Math.PI * 2);
@@ -327,7 +336,7 @@ export function createPulseLockGame(
       const t = i / trail.length;
       const a = trail[i];
       ctx.save();
-      ctx.fillStyle = hexToRgba('#f8fafc', t * 0.35);
+      ctx.fillStyle = dark ? hexToRgba('#f8fafc', t * 0.35) : hexToRgba('#18181b', t * 0.25);
       ctx.beginPath();
       ctx.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 4 + t * 5, 0, Math.PI * 2);
       ctx.fill();
@@ -339,11 +348,20 @@ export function createPulseLockGame(
     ctx.font = '800 44px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = dark ? '#fafafa' : '#18181b';
     ctx.fillText(String(locksCleared), cx, cy - 4);
     ctx.font = '700 11px "Inter", sans-serif';
-    ctx.fillStyle = feintTimer > 0 ? '#facc15' : 'rgba(148, 163, 184, 0.72)';
-    ctx.fillText(direction > 0 ? 'SAAT YÖNÜ →' : '← TERS YÖN', cx, cy + 28);
+    ctx.fillStyle =
+      feintTimer > 0
+        ? '#eab308'
+        : dark
+          ? 'rgba(212, 212, 216, 0.72)'
+          : 'rgba(82, 82, 91, 0.85)';
+    ctx.fillText(
+      direction > 0 ? getCanvasStrings().cwDir : getCanvasStrings().ccwDir,
+      cx,
+      cy + 28
+    );
     ctx.restore();
 
     // Orbiting needle (9px thick -> exact half-angle used in collision)
@@ -352,9 +370,9 @@ export function createPulseLockGame(
     ctx.save();
     ctx.translate(nx, ny);
     ctx.rotate(needleAngle);
-    ctx.fillStyle = '#f8fafc';
-    ctx.shadowColor = '#f8fafc';
-    ctx.shadowBlur = 16;
+    ctx.fillStyle = dark ? '#fafafa' : '#18181b';
+    ctx.shadowColor = dark ? '#fafafa' : 'rgba(24,24,27,0.35)';
+    ctx.shadowBlur = dark ? 14 : 6;
     ctx.beginPath();
     ctx.roundRect(-18, -4.5, 36, 9, 999);
     ctx.fill();
@@ -374,7 +392,7 @@ export function createPulseLockGame(
     );
 
     if (phase === 'ready') {
-      drawStartPrompt(ctx, width, height, ACCENT, 'SARI ÇEKİRDEKTE BAS', time);
+      drawStartPrompt(ctx, width, height, ACCENT, getCanvasStrings().pulseHint, time);
     }
 
     ctx.restore();

@@ -1,26 +1,46 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --font-sans: "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --color-arcade-bg: #0b0d12;
-  --color-arcade-surface: #131722;
-  --color-arcade-elevated: #1a2030;
-  --color-arcade-border: rgba(148, 163, 184, 0.14);
 }
 
 @layer base {
-  html,
-  body,
-  #root {
-    min-height: 100%;
-    background-color: #0b0d12;
+  html {
+    background-color: #D8DCE2;
     font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
   }
 
-  button {
+  html.dark {
+    background-color: #09090b;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: #D8DCE2;
+    color: #18181b;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+
+  html.dark body {
+    background-color: #09090b;
+    color: #fafafa;
+  }
+
+  #root {
+    min-height: 100dvh;
+  }
+
+  button,
+  a {
     cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -33,39 +53,39 @@
   font-variant-numeric: tabular-nums;
 }
 
-.arcade-grid-bg {
-  background-image:
-    radial-gradient(circle at 20% 0%, rgba(16, 185, 129, 0.08), transparent 42%),
-    radial-gradient(circle at 80% 10%, rgba(56, 189, 248, 0.07), transparent 40%),
-    linear-gradient(rgba(148, 163, 184, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 163, 184, 0.035) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
-}
-
 .touch-canvas {
-  touch-action: manipulation;
+  touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Custom thin scrollbar */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Custom thin neutral scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0b0d12;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: rgba(113, 113, 122, 0.35);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.45);
+  background: rgba(113, 113, 122, 0.55);
 }
 
-/* Card preview animations */
+/* Card preview animations (kept strictly inside recessed dark canvas previews) */
 @keyframes previewScrollLeft {
   0% { transform: translateX(130px); }
   100% { transform: translateX(-110px); }
@@ -104,17 +124,17 @@
 }
 
 @keyframes feverPulse {
-  0%, 100% { transform: scale(1); filter: brightness(1); }
-  50% { transform: scale(1.06); filter: brightness(1.22); }
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
 }
 
 @keyframes modalIn {
-  0% { opacity: 0; transform: scale(0.95) translateY(8px); }
+  0% { opacity: 0; transform: scale(0.97) translateY(6px); }
   100% { opacity: 1; transform: scale(1) translateY(0); }
 }
 
 .animate-modal-in {
-  animation: modalIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: modalIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-fever {

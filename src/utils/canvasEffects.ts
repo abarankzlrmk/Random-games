@@ -1,4 +1,6 @@
 import { getEscalatedAccent } from './difficulty';
+import { getCurrentLang, TRANSLATIONS } from '../i18n/translations';
+import { isDarkTheme } from '../context/ThemeContext';
 
 export type ParticleKind = 'shard' | 'spark' | 'confetti' | 'ring' | 'dust';
 
@@ -33,7 +35,7 @@ export function setupHiDPICanvas(
   width: number,
   height: number
 ): { ctx: CanvasRenderingContext2D; dpr: number } {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const w = Math.max(1, Math.floor(width));
   const h = Math.max(1, Math.floor(height));
   if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
@@ -214,6 +216,7 @@ export class FloatingTextSystem {
   }
 
   public draw(ctx: CanvasRenderingContext2D): void {
+    const dark = isDarkTheme();
     for (const f of this.items) {
       const progress = 1 - f.life / f.maxLife;
       const alpha = progress < 0.7 ? 1 : Math.max(0, (1 - progress) / 0.3);
@@ -225,13 +228,12 @@ export class FloatingTextSystem {
       ctx.font = '800 18px "Space Grotesk", "Inter", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.shadowColor = f.color;
-      ctx.shadowBlur = 12;
-      ctx.fillStyle = '#0b0d12';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = 'rgba(11,13,18,0.85)';
+      ctx.shadowColor = dark ? f.color : 'rgba(0,0,0,0.12)';
+      ctx.shadowBlur = dark ? 12 : 4;
+      ctx.lineWidth = dark ? 4 : 3.5;
+      ctx.strokeStyle = dark ? 'rgba(9,11,16,0.88)' : 'rgba(255,255,255,0.92)';
       ctx.strokeText(f.text, 0, 0);
-      ctx.fillStyle = f.color;
+      ctx.fillStyle = dark ? f.color : f.color;
       ctx.fillText(f.text, 0, 0);
       ctx.restore();
     }
@@ -288,21 +290,41 @@ export function drawFeverBackground(
   tier = 0,
   phaseFlash = 0
 ): void {
-  ctx.fillStyle = '#0b0d12';
-  ctx.fillRect(0, 0, w, h);
-
+  const dark = isDarkTheme();
   const liveAccent = getEscalatedAccent(accentHex, tier, combo);
 
-  // Subtle scrolling matte grid — accelerates with difficulty tier & combo
+  // Base radial studio/charcoal depth gradient
+  const bgGrad = ctx.createRadialGradient(
+    w / 2,
+    h * 0.46,
+    Math.min(w, h) * 0.08,
+    w / 2,
+    h * 0.5,
+    Math.max(w, h) * 0.78
+  );
+  if (dark) {
+    bgGrad.addColorStop(0, '#13161f');
+    bgGrad.addColorStop(0.55, '#0D0F14');
+    bgGrad.addColorStop(1, '#07080B');
+  } else {
+    bgGrad.addColorStop(0, '#FFFFFF');
+    bgGrad.addColorStop(0.55, '#F4F4F5');
+    bgGrad.addColorStop(1, '#E4E4E7');
+  }
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle scrolling geometric grid — accelerates with difficulty tier & combo
   ctx.save();
-  const gridSpeed = 14 + tier * 20 + Math.min(combo, 10) * 3.5;
-  const step = 44;
-  const scrollX = (time * gridSpeed * 0.65) % step;
+  const gridSpeed = 12 + tier * 18 + Math.min(combo, 10) * 3.5;
+  const step = 48;
+  const scrollX = (time * gridSpeed * 0.6) % step;
   const scrollY = (time * gridSpeed) % step;
-  ctx.strokeStyle =
-    tier >= 3
-      ? 'rgba(245, 158, 11, 0.05)'
-      : 'rgba(148, 163, 184, 0.038)';
+  ctx.strokeStyle = dark
+    ? tier >= 3
+      ? 'rgba(245, 158, 11, 0.045)'
+      : 'rgba(255, 255, 255, 0.028)'
+    : 'rgba(24, 24, 27, 0.042)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (let x = -step; x < w + step; x += step) {
@@ -318,10 +340,30 @@ export function drawFeverBackground(
   ctx.stroke();
   ctx.restore();
 
-  // Dynamic ambient radial glow that intensifies at combo >= 5 or higher tier
+  // Gentle drifting ambient motes reacting to speed/combo
+  ctx.save();
+  const moteCount = Math.min(20, 12 + tier * 2);
+  const moteSpeed = 0.25 + tier * 0.14 + Math.min(combo, 10) * 0.03;
+  for (let i = 0; i < moteCount; i++) {
+    const seed = i * 97.31;
+    const mx = (((Math.sin(seed) * 0.5 + 0.5) * w) + time * 14 * moteSpeed * (i % 2 === 0 ? 1 : -0.7) + w * 4) % w;
+    const my = (((Math.cos(seed * 1.3) * 0.5 + 0.5) * h) - time * (18 + (i % 5) * 6) * moteSpeed + h * 8) % h;
+    const mr = 1.2 + (i % 3) * 0.85;
+    ctx.fillStyle = dark
+      ? hexToRgba(liveAccent, 0.1 + (i % 3) * 0.04)
+      : hexToRgba(liveAccent, 0.12 + (i % 3) * 0.03);
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Dynamic ambient radial spotlight behind focal play area
   const fever = Math.min(1, Math.max(0, (combo - 3) / 6) + tier * 0.14);
   const pulse = fever > 0 ? 0.5 + 0.5 * Math.sin(time * (4.8 + tier * 0.9)) : 0;
-  const alpha = 0.08 + fever * (0.14 + pulse * 0.06);
+  const spotAlpha = dark
+    ? 0.075 + fever * (0.12 + pulse * 0.05)
+    : 0.05 + fever * (0.08 + pulse * 0.03);
 
   const grad = ctx.createRadialGradient(
     w / 2,
@@ -329,16 +371,19 @@ export function drawFeverBackground(
     20,
     w / 2,
     h / 2,
-    Math.max(w, h) * 0.58
+    Math.max(w, h) * 0.56
   );
-  grad.addColorStop(0, hexToRgba(liveAccent, Math.min(0.32, alpha)));
-  grad.addColorStop(1, 'rgba(11, 13, 18, 0)');
+  grad.addColorStop(0, hexToRgba(liveAccent, Math.min(dark ? 0.28 : 0.16, spotAlpha)));
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
   // Subtle edge vignette pulse at high combos or tier >= 2
   if (combo >= 5 || tier >= 2) {
-    const edgeIntensity = Math.min(0.24, (combo >= 5 ? 0.09 : 0) + tier * 0.035 + pulse * 0.05);
+    const edgeIntensity = Math.min(
+      dark ? 0.22 : 0.12,
+      (combo >= 5 ? 0.08 : 0) + tier * 0.03 + pulse * 0.04
+    );
     const vig = ctx.createRadialGradient(
       w / 2,
       h / 2,
@@ -347,7 +392,7 @@ export function drawFeverBackground(
       h / 2,
       Math.max(w, h) * 0.68
     );
-    vig.addColorStop(0, 'rgba(11, 13, 18, 0)');
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
     vig.addColorStop(1, hexToRgba(liveAccent, edgeIntensity));
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, w, h);
@@ -355,7 +400,7 @@ export function drawFeverBackground(
 
   // Brief celebratory flash wash on phase level-up
   if (phaseFlash > 0.01) {
-    ctx.fillStyle = hexToRgba(liveAccent, phaseFlash * 0.16);
+    ctx.fillStyle = hexToRgba(liveAccent, phaseFlash * (dark ? 0.16 : 0.1));
     ctx.fillRect(0, 0, w, h);
   }
 }
@@ -369,17 +414,18 @@ export function drawTierHud(
   bannerText: string,
   bannerAlpha: number
 ): void {
+  const dark = isDarkTheme();
   const liveAccent = getEscalatedAccent(accentHex, tier, 0);
 
   if (tier >= 1) {
     ctx.save();
-    const text = `FAZ ${tier + 1}`;
+    const text = TRANSLATIONS[getCurrentLang()].phaseBadge(tier + 1);
     ctx.font = '800 10px "JetBrains Mono", monospace';
     const tw = ctx.measureText(text).width;
     const pw = tw + 18;
     const px = w - pw - 16;
     const py = 14;
-    ctx.fillStyle = 'rgba(19, 23, 34, 0.88)';
+    ctx.fillStyle = dark ? 'rgba(17, 17, 22, 0.88)' : 'rgba(255, 255, 255, 0.92)';
     ctx.strokeStyle = hexToRgba(liveAccent, 0.65);
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -398,7 +444,7 @@ export function drawTierHud(
     ctx.save();
     ctx.globalAlpha = bannerAlpha;
     const cx = w / 2;
-    const cy = Math.max(82, h * 0.17);
+    const cy = h < 420 ? Math.max(48, h * 0.14) : Math.max(82, h * 0.17);
     const scale = 0.94 + bannerAlpha * 0.1;
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
@@ -406,18 +452,18 @@ export function drawTierHud(
     ctx.font = '800 16px "Space Grotesk", "Inter", sans-serif';
     const tw = ctx.measureText(bannerText).width;
     const pw = Math.min(w - 32, tw + 34);
-    ctx.fillStyle = 'rgba(11, 13, 18, 0.9)';
+    ctx.fillStyle = dark ? 'rgba(13, 15, 20, 0.92)' : 'rgba(255, 255, 255, 0.95)';
     ctx.strokeStyle = liveAccent;
     ctx.lineWidth = 1.8;
-    ctx.shadowColor = liveAccent;
-    ctx.shadowBlur = 18;
+    ctx.shadowColor = dark ? liveAccent : 'rgba(0,0,0,0.12)';
+    ctx.shadowBlur = dark ? 16 : 10;
     ctx.beginPath();
     ctx.roundRect(-pw / 2, -16, pw, 32, 999);
     ctx.fill();
     ctx.stroke();
 
     ctx.shadowBlur = 0;
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = dark ? '#fafafa' : '#18181b';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(bannerText, 0, 0.5);
@@ -433,26 +479,27 @@ export function drawStartPrompt(
   shortHint: string,
   time: number
 ): void {
-  const pulse = 0.65 + 0.35 * Math.sin(time * 4.5);
+  const dark = isDarkTheme();
+  const pulse = 0.72 + 0.28 * Math.sin(time * 4.5);
   ctx.save();
   ctx.globalAlpha = pulse;
   const fontSize = w < 480 ? 11 : 13;
   ctx.font = `700 ${fontSize}px "JetBrains Mono", monospace`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const y = h - 40;
-  const text = `${shortHint}  •  DOKUN / SPACE`;
+  const y = h < 420 ? h - 22 : h - 38;
+  const text = `${shortHint}  •  ${TRANSLATIONS[getCurrentLang()].tapSpace}`;
   const metrics = ctx.measureText(text);
   const pillW = Math.min(w - 24, metrics.width + 28);
-  ctx.fillStyle = 'rgba(19, 23, 34, 0.88)';
-  ctx.strokeStyle = hexToRgba(accentHex, 0.5);
+  ctx.fillStyle = dark ? 'rgba(19, 22, 31, 0.88)' : 'rgba(255, 255, 255, 0.94)';
+  ctx.strokeStyle = hexToRgba(accentHex, dark ? 0.5 : 0.45);
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.roundRect(w / 2 - pillW / 2, y - 16, pillW, 32, 999);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = dark ? '#f8fafc' : '#18181b';
   ctx.fillText(text, w / 2, y + 0.5, pillW - 18);
   ctx.restore();
 }

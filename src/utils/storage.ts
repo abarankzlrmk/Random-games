@@ -22,7 +22,7 @@ export function getProfile(): PlayerProfile {
     if (!raw) return { ...DEFAULT_PROFILE };
     const parsed = JSON.parse(raw) as Partial<PlayerProfile>;
     return {
-      nickname: typeof parsed.nickname === 'string' ? parsed.nickname.trim().slice(0, 18) : '',
+      nickname: typeof parsed.nickname === 'string' ? parsed.nickname.trim().slice(0, 14) : '',
       muted: Boolean(parsed.muted),
     };
   } catch {
@@ -32,7 +32,7 @@ export function getProfile(): PlayerProfile {
 
 export function saveProfile(profile: PlayerProfile): PlayerProfile {
   const clean: PlayerProfile = {
-    nickname: profile.nickname.trim().slice(0, 18),
+    nickname: profile.nickname.trim().slice(0, 14),
     muted: Boolean(profile.muted),
   };
   try {
@@ -125,7 +125,7 @@ export function recordScore(
   score: number,
   maxCombo: number
 ): RecordScoreResult {
-  const cleanNick = (nickname.trim() || 'Oyuncu').slice(0, 18);
+  const cleanNick = (nickname.trim() || 'Oyuncu').slice(0, 14);
   const store = readScoreStore();
   const existing = store[gameId] ? [...store[gameId]!] : [];
 
@@ -169,21 +169,36 @@ export function recordScore(
   };
 }
 
+import { getCurrentLang, TRANSLATIONS, type Lang, type RankKey } from '../i18n/translations';
+
 export function getTotalArcadeRating(
   gameIds: GameId[],
   nickname: string
-): { total: number; rankTitle: string; nextThreshold: number | null } {
+): { total: number; rankKey: RankKey; rankTitle: string; nextThreshold: number | null } {
   const total = gameIds.reduce((sum, id) => sum + getPersonalBest(id, nickname), 0);
+  const lang = getCurrentLang();
+  const ranks = TRANSLATIONS[lang].ranks;
 
-  if (total >= 18000) return { total, rankTitle: 'Arcade Efsanesi', nextThreshold: null };
-  if (total >= 12000) return { total, rankTitle: 'Refleks Ustası', nextThreshold: 18000 };
-  if (total >= 6500) return { total, rankTitle: 'Keskin Göz', nextThreshold: 12000 };
-  if (total >= 2500) return { total, rankTitle: 'Hızlı Parmak', nextThreshold: 6500 };
-  return { total, rankTitle: 'Çaylak', nextThreshold: 2500 };
+  if (total >= 18000) return { total, rankKey: 'legend', rankTitle: ranks.legend, nextThreshold: null };
+  if (total >= 12000) return { total, rankKey: 'master', rankTitle: ranks.master, nextThreshold: 18000 };
+  if (total >= 6500) return { total, rankKey: 'sharp', rankTitle: ranks.sharp, nextThreshold: 12000 };
+  if (total >= 2500) return { total, rankKey: 'quick', rankTitle: ranks.quick, nextThreshold: 6500 };
+  return { total, rankKey: 'rookie', rankTitle: ranks.rookie, nextThreshold: 2500 };
 }
 
-export function formatRelativeTime(timestamp: number): string {
+export function formatRelativeTime(timestamp: number, lang: Lang = getCurrentLang()): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  if (lang === 'en') {
+    if (diffSec < 45) return 'Just now';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+    const diffDay = Math.floor(diffHr / 24);
+    if (diffDay < 30) return `${diffDay}d ago`;
+    const diffMonth = Math.floor(diffDay / 30);
+    return `${diffMonth}mo ago`;
+  }
   if (diffSec < 45) return 'Az önce';
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin} dk önce`;

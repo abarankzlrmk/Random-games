@@ -13,9 +13,12 @@ import {
   setupHiDPICanvas,
 } from '../../utils/canvasEffects';
 import { DifficultyTracker, getEscalatedAccent } from '../../utils/difficulty';
+import { getCanvasStrings } from '../../i18n/translations';
+import { isDarkTheme } from '../../context/ThemeContext';
 
 interface StuckBlade {
   angle: number; // angle relative to disc rotation
+  isObstacle?: boolean;
 }
 
 interface BonusCrystal {
@@ -80,34 +83,82 @@ export function createBladeOrbitGame(
   let flying: FlyingBlade | null = null;
   let deflectBlade: { x: number; y: number; vx: number; vy: number; rot: number } | null = null;
 
-  const getDiscCenter = () => ({ x: width / 2, y: Math.max(155, height * 0.37) });
-  const getDiscRadius = () => Math.max(60, Math.min(82, Math.min(width, height) * 0.145));
-  const getLaunchY = () => height - 88;
+  const getDiscRadius = () => Math.max(46, Math.min(82, Math.min(width, height) * 0.145));
+  const getDiscCenter = () => {
+    const r = getDiscRadius();
+    return {
+      x: width / 2,
+      y: height < 440 ? Math.max(r + 42, height * 0.34) : Math.max(155, height * 0.37),
+    };
+  };
+  const getLaunchY = () => {
+    const r = getDiscRadius();
+    const { y: cy } = getDiscCenter();
+    const preferred = height < 440 ? height - 42 : height - 88;
+    // Always keep the waiting blade clear of the stuck blades at the bottom of the disc
+    return Math.max(preferred, cy + r + BLADE_TIP_LEN + 26);
+  };
   // Exact radial clearance derived from guard width (~18px) and disc radius so visuals never overlap safely
   const getMinBladeAngle = () => Math.max(0.24, 17 / getDiscRadius());
 
   function setupStage(stageNum: number): void {
     stage = stageNum;
     const minAngle = getMinBladeAngle();
-    const maxTotalBlades = Math.max(10, Math.floor((Math.PI * 2) / minAngle) - 4);
+    const maxTotalBlades = Math.max(12, Math.floor((Math.PI * 2) / minAngle) - 3);
 
-    // Pre-stuck blades increase cleanly while guaranteeing every stage is solvable
-    const preCount = Math.min(7, Math.max(1, Math.floor((stageNum - 1) * 0.95)));
-    bladesLeft = Math.min(maxTotalBlades - preCount, 6 + Math.floor(stageNum * 0.85));
+    // Real pre-stuck obstacle patterns right from Stage 1 (no more blind Space spamming!)
+    const preCount = Math.min(8, Math.min(maxTotalBlades - 7, 2 + stageNum));
+    bladesLeft = Math.min(maxTotalBlades - preCount, 6 + Math.floor(stageNum * 0.8));
 
-    baseSpeed = Math.min(3.55, 1.55 + stageNum * 0.18 + diffFactor * 0.45);
+    baseSpeed = Math.min(4.4, 2.1 + stageNum * 0.24 + diffFactor * 0.65);
     currentSpeed = baseSpeed * (stageNum % 2 === 0 ? -1 : 1);
     targetSpeed = currentSpeed;
-    patternTimer = Math.max(1.1, 2.2 - stageNum * 0.08 + Math.random() * 0.9);
+    patternTimer = Math.max(0.75, 1.85 - stageNum * 0.1 + Math.random() * 0.5);
     reverseWarningTimer = 0;
     pendingReverseSpeed = 0;
     stuck = [];
     crystals = [];
     flying = null;
 
-    for (let i = 0; i < preCount; i++) {
-      const angle = (Math.PI * 2 * i) / preCount + 0.3;
-      stuck.push({ angle });
+    // Asymmetric clusters (tight pairs + spaced singles) so player must time gaps
+    const baseOffset = Math.random() * Math.PI * 2;
+    if (stageNum === 1 && preCount === 3) {
+      stuck.push(
+        { angle: baseOffset, isObstacle: true },
+        { angle: baseOffset + minAngle + 0.16, isObstacle: true },
+        { angle: baseOffset + Math.PI, isObstacle: true }
+      );
+    } else {
+      let placed = 0;
+      let cursor = baseOffset;
+      while (placed < preCount) {
+        if (stuck.every((s) => angleDist(s.angle, cursor) >= minAngle + 0.08)) {
+          stuck.push({ angle: cursor, isObstacle: true });
+          placed += 1;
+          // Alternate tight pairs and wider gaps for rhythmic challenge
+          const step =
+            placed % 2 === 1 && preCount >= 4
+              ? minAngle + 0.16 + Math.random() * 0.1
+              : (Math.PI * 2) / Math.max(3, Math.ceil(preCount * 0.62));
+          cursor += step;
+        } else {
+          cursor += 0.24;
+        }
+        if (cursor > baseOffset + Math.PI * 4) break;
+      }
+      // Guarantee requested count even on tight disc sizes
+      while (stuck.length < preCount) {
+        let added = false;
+        for (let attempt = 0; attempt < 24; attempt++) {
+          const a = Math.random() * Math.PI * 2;
+          if (stuck.every((s) => angleDist(s.angle, a) >= minAngle + 0.08)) {
+            stuck.push({ angle: a, isObstacle: true });
+            added = true;
+            break;
+          }
+        }
+        if (!added) break;
+      }
     }
 
     // Spawn 1-2 glowing bonus crystals on open arcs
@@ -155,7 +206,7 @@ export function createBladeOrbitGame(
       score,
       maxCombo,
       reason,
-      extraStat: `Aşama ${stage}`,
+      extraStat: getCanvasStrings().bladeStat(stage),
     });
   }
 
@@ -197,8 +248,8 @@ export function createBladeOrbitGame(
       };
       particles.burst(cx, cy + r + 8, '#facc15', 22, 'spark', 320);
       particles.burst(cx, cy + r + 8, '#f43f5e', 14, 'shard', 240);
-      texts.spawn(cx, cy + r + 48, 'ÇARPTI!', '#f43f5e', 1.3);
-      endGame('Başka bir bıçağa çarptın');
+      texts.spawn(cx, cy + r + 48, getCanvasStrings().bladeHit, '#f43f5e', 1.3);
+      endGame(getCanvasStrings().bladeHitReason);
       return;
     }
 
@@ -211,7 +262,7 @@ export function createBladeOrbitGame(
         const cX = cx + Math.cos(c.angle + discAngle) * (r + 16);
         const cY = cy + Math.sin(c.angle + discAngle) * (r + 16);
         particles.burst(cX, cY, '#22d3ee', 20, 'spark', 260);
-        texts.spawn(cX, cY - 22, 'KRİSTAL +120!', '#22d3ee', 1.15);
+        texts.spawn(cX, cY - 22, getCanvasStrings().crystalBonus, '#22d3ee', 1.15);
         arcadeAudio.playCritical();
       }
     }
@@ -244,7 +295,7 @@ export function createBladeOrbitGame(
       particles.burst(cx, cy, '#facc15', 26, 'confetti', 340);
       particles.burst(cx, cy, '#22d3ee', 20, 'confetti', 300);
       particles.burst(cx, cy, ACCENT, 1, 'ring', r + 75);
-      texts.spawn(cx, cy - r - 28, `AŞAMA ${stage} TEMİZ! +${stageBonus}`, '#facc15', 1.25);
+      texts.spawn(cx, cy - r - 28, getCanvasStrings().stageClear(stage, stageBonus), '#facc15', 1.25);
       setupStage(stage + 1);
     }
 
@@ -259,7 +310,7 @@ export function createBladeOrbitGame(
     discBounce = Math.max(0, discBounce - dt * 52);
     stageFlash = Math.max(0, stageFlash - dt * 2.5);
 
-    const diffState = difficulty.update(dt, totalStuck, phase === 'playing');
+    const diffState = difficulty.update(dt, totalStuck, phase === 'playing', score);
     diffFactor = diffState.factor;
     if (diffState.leveledUp) {
       arcadeAudio.playPhaseUp(diffState.tier);
@@ -277,33 +328,32 @@ export function createBladeOrbitGame(
     if (phase === 'gameover') return;
     if (hitStop.consume(dt)) return;
 
-    // Telegraphed spin patterns: brake -> reverse jerk, irregular turbo bursts
+    // Telegraphed spin patterns starting right from Stage 1
     if (phase === 'playing') {
       if (reverseWarningTimer > 0) {
         reverseWarningTimer -= dt;
-        // Brief deceleration telegraph before snapping to reverse speed
-        currentSpeed *= Math.pow(0.25, dt * 4);
+        currentSpeed *= Math.pow(0.22, dt * 4);
         if (reverseWarningTimer <= 0) {
           targetSpeed = pendingReverseSpeed;
-          currentSpeed = pendingReverseSpeed * 0.72;
+          currentSpeed = pendingReverseSpeed * 0.78;
         }
       } else {
         patternTimer -= dt;
         if (patternTimer <= 0) {
-          const liveBase = Math.min(3.85, baseSpeed + diffFactor * 0.55);
+          const liveBase = Math.min(4.6, baseSpeed + diffFactor * 0.75);
           const roll = Math.random();
-          if (roll < 0.36 && (stage >= 2 || difficulty.tier >= 1)) {
-            reverseWarningTimer = 0.25;
+          if (roll < 0.38) {
+            reverseWarningTimer = 0.22;
             pendingReverseSpeed =
-              -Math.sign(targetSpeed || 1) * liveBase * (0.95 + Math.random() * 0.42);
-            arcadeAudio.playWarningTick(0.5);
-          } else if (roll < 0.68) {
+              -Math.sign(targetSpeed || 1) * liveBase * (0.98 + Math.random() * 0.42);
+            arcadeAudio.playWarningTick(0.55);
+          } else if (roll < 0.72) {
             targetSpeed =
               Math.sign(targetSpeed || 1) * liveBase * (1.28 + Math.random() * 0.42);
           } else {
-            targetSpeed = Math.sign(targetSpeed || 1) * liveBase * 0.58;
+            targetSpeed = Math.sign(targetSpeed || 1) * liveBase * 0.62;
           }
-          patternTimer = Math.max(0.85, 2.2 - stage * 0.11 + Math.random() * 0.95);
+          patternTimer = Math.max(0.75, 1.9 - stage * 0.12 + Math.random() * 0.65);
         }
       }
     }
@@ -323,10 +373,14 @@ export function createBladeOrbitGame(
     }
   }
 
-  function drawBladeShape(ctxLocal: CanvasRenderingContext2D, len = BLADE_TIP_LEN): void {
+  function drawBladeShape(
+    ctxLocal: CanvasRenderingContext2D,
+    len = BLADE_TIP_LEN,
+    isObstacle = false
+  ): void {
     // Handle extends outward (+y)
-    ctxLocal.fillStyle = '#334155';
-    ctxLocal.strokeStyle = '#94a3b8';
+    ctxLocal.fillStyle = isObstacle ? '#451a03' : '#334155';
+    ctxLocal.strokeStyle = isObstacle ? '#f59e0b' : '#94a3b8';
     ctxLocal.lineWidth = 1.2;
     ctxLocal.beginPath();
     ctxLocal.roundRect(-4, 0, 8, 22, 3);
@@ -334,11 +388,12 @@ export function createBladeOrbitGame(
     ctxLocal.stroke();
 
     // Guard sits flush at y = 0 (disc rim)
-    ctxLocal.fillStyle = ACCENT;
+    ctxLocal.fillStyle = isObstacle ? '#f59e0b' : ACCENT;
     ctxLocal.fillRect(-9, -2, 18, 4.5);
 
     // Steel blade tip points into the disc (-y)
-    ctxLocal.fillStyle = '#f8fafc';
+    const dark = isDarkTheme();
+    ctxLocal.fillStyle = isObstacle ? '#fde68a' : dark ? '#f4f4f5' : '#27272a';
     ctxLocal.beginPath();
     ctxLocal.moveTo(-4, -2);
     ctxLocal.lineTo(0, -len);
@@ -352,6 +407,7 @@ export function createBladeOrbitGame(
     const cy = cyBase - discBounce;
     const r = getDiscRadius();
     const offset = shake.getOffset();
+    const dark = isDarkTheme();
     const liveAccent = getEscalatedAccent(ACCENT, difficulty.tier, combo);
 
     ctx.save();
@@ -367,22 +423,26 @@ export function createBladeOrbitGame(
     );
     ctx.translate(offset.x, offset.y);
 
-    // Left-side blades remaining pips
+    // Left-side blades remaining pips (compact on short landscape screens)
     ctx.save();
+    const pipSpacing = height < 440 ? 11 : 16;
+    const pipBottom = height < 440 ? height - 22 : height - 42;
     for (let i = 0; i < bladesLeft; i++) {
-      const py = height - 42 - i * 16;
-      const px = 34;
-      ctx.fillStyle = i === 0 ? liveAccent : 'rgba(248, 250, 252, 0.45)';
+      const py = pipBottom - i * pipSpacing;
+      const px = width < 400 ? 24 : 34;
+      if (py < 74) break;
+      ctx.fillStyle =
+        i === 0 ? liveAccent : dark ? 'rgba(248, 250, 252, 0.42)' : 'rgba(24, 24, 27, 0.25)';
       ctx.beginPath();
-      ctx.roundRect(px - 11, py - 2.5, 22, 5, 999);
+      ctx.roundRect(px - 10, py - 2.5, 20, 5, 999);
       ctx.fill();
     }
     ctx.font = '700 11px "JetBrains Mono", monospace';
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.65)';
+    ctx.fillStyle = dark ? 'rgba(244, 244, 245, 0.72)' : 'rgba(24, 24, 27, 0.75)';
     ctx.textAlign = 'left';
-    ctx.fillText(`AŞAMA ${stage}`, 22, 38);
+    ctx.fillText(getCanvasStrings().stageLabel(stage), 22, 38);
     ctx.fillStyle = liveAccent;
-    ctx.fillText(`KALAN: ${bladesLeft}`, 22, 56);
+    ctx.fillText(getCanvasStrings().leftLabel(bladesLeft), 22, 56);
     ctx.restore();
 
     // Reverse telegraph ring pulse around the disc
@@ -403,7 +463,7 @@ export function createBladeOrbitGame(
       ctx.save();
       ctx.translate(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
       ctx.rotate(a - Math.PI / 2);
-      drawBladeShape(ctx, BLADE_TIP_LEN);
+      drawBladeShape(ctx, BLADE_TIP_LEN, Boolean(s.isObstacle));
       ctx.restore();
     }
 
@@ -434,18 +494,18 @@ export function createBladeOrbitGame(
     ctx.translate(cx, cy);
     ctx.rotate(discAngle);
 
-    ctx.fillStyle = '#1e293b';
+    ctx.fillStyle = dark ? '#181c26' : '#f4f4f5';
     ctx.strokeStyle = stageFlash > 0.2 ? '#facc15' : liveAccent;
     ctx.lineWidth = 5;
-    ctx.shadowColor = liveAccent;
-    ctx.shadowBlur = 16;
+    ctx.shadowColor = dark ? liveAccent : 'rgba(0,0,0,0.14)';
+    ctx.shadowBlur = dark ? 16 : 12;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    ctx.strokeStyle = 'rgba(248, 250, 252, 0.1)';
+    ctx.strokeStyle = dark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(24, 24, 27, 0.1)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
@@ -463,7 +523,7 @@ export function createBladeOrbitGame(
       ctx.stroke();
     }
 
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = dark ? '#0d0f14' : '#18181b';
     ctx.beginPath();
     ctx.arc(0, 0, 22, 0, Math.PI * 2);
     ctx.fill();
@@ -474,7 +534,7 @@ export function createBladeOrbitGame(
     ctx.font = '800 18px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = reverseWarningTimer > 0 ? '#facc15' : '#f8fafc';
+    ctx.fillStyle = reverseWarningTimer > 0 ? '#facc15' : '#fafafa';
     ctx.fillText(reverseWarningTimer > 0 ? '↺' : String(totalStuck), cx, cy + 1);
     ctx.restore();
 
@@ -517,7 +577,7 @@ export function createBladeOrbitGame(
     );
 
     if (phase === 'ready') {
-      drawStartPrompt(ctx, width, height, ACCENT, 'BOŞ ALANA BIÇAK FIRLAT', time);
+      drawStartPrompt(ctx, width, height, ACCENT, getCanvasStrings().bladeHint, time);
     }
 
     ctx.restore();

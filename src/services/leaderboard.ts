@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase';
+import { isLocalTestMode, supabase } from '../lib/supabase';
 import type { GameId, ScoreEntry } from '../types/arcade';
 import { getLeaderboard, getTopScore } from '../utils/storage';
 
@@ -83,7 +83,7 @@ export async function fetchLeaderboard(
   gameId: GameId,
   limit = 15
 ): Promise<LeaderboardFetchResult> {
-  if (!supabase || !VALID_GAME_IDS.has(gameId)) {
+  if (isLocalTestMode || !supabase || !VALID_GAME_IDS.has(gameId)) {
     return { entries: getLeaderboard(gameId), source: 'local' };
   }
 
@@ -122,7 +122,7 @@ export async function submitScoreOnline(
   score: number,
   maxCombo: number
 ): Promise<SubmitScoreOnlineResult> {
-  if (!supabase) {
+  if (isLocalTestMode || !supabase) {
     return {
       synced: false,
       source: 'local',
@@ -245,7 +245,7 @@ export async function fetchAllTopScores(
     localMap[id] = getTopScore(id);
   }
 
-  if (!supabase) {
+  if (isLocalTestMode || !supabase) {
     return { topByGame: localMap, source: 'local' };
   }
 

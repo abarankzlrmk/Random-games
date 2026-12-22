@@ -7,8 +7,10 @@ import { HubScreen } from './components/HubScreen';
 import { GameShell } from './components/GameShell';
 import { NicknameModal } from './components/NicknameModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
+import { useLanguage } from './context/LanguageContext';
 
 export default function App() {
+  const { t } = useLanguage();
   const [profile, setProfile] = useState<PlayerProfile>(() => getProfile());
   const [activeGameId, setActiveGameId] = useState<GameId | null>(null);
   const [showNicknameModal, setShowNicknameModal] = useState(() => !getProfile().nickname);
@@ -47,7 +49,7 @@ export default function App() {
       {activeGame ? (
         <GameShell
           game={activeGame}
-          nickname={profile.nickname || 'Oyuncu'}
+          nickname={profile.nickname || t.defaultPlayer}
           muted={profile.muted}
           onBackToHub={() => setActiveGameId(null)}
           onOpenLeaderboard={() => setLeaderboardGameId(activeGame.id)}
@@ -56,7 +58,7 @@ export default function App() {
       ) : (
         <HubScreen
           games={GAMES}
-          nickname={profile.nickname || 'Oyuncu'}
+          nickname={profile.nickname || t.defaultPlayer}
           muted={profile.muted}
           onPlayGame={(id) => {
             arcadeAudio.unlock();
@@ -81,7 +83,7 @@ export default function App() {
         <LeaderboardModal
           games={GAMES}
           initialGameId={leaderboardGameId}
-          nickname={profile.nickname || 'Oyuncu'}
+          nickname={profile.nickname || t.defaultPlayer}
           onClose={() => setLeaderboardGameId(null)}
           onPlayGame={(id) => {
             arcadeAudio.unlock();
