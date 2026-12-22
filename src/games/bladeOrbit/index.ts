@@ -217,7 +217,6 @@ export function createBladeOrbitGame(
     if (phase === 'ready') {
       phase = 'playing';
       callbacks.onStarted?.();
-      return;
     }
 
     if (flying) return;
@@ -361,7 +360,7 @@ export function createBladeOrbitGame(
     if (reverseWarningTimer <= 0) {
       currentSpeed += (targetSpeed - currentSpeed) * Math.min(1, dt * 4.8);
     }
-    discAngle += currentSpeed * (phase === 'ready' ? 0.55 : 1) * dt;
+    discAngle += currentSpeed * dt;
 
     if (flying) {
       flying.y += flying.vy * dt;

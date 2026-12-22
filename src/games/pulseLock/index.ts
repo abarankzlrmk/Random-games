@@ -141,7 +141,6 @@ export function createPulseLockGame(
     if (phase === 'ready') {
       phase = 'playing';
       callbacks.onStarted?.();
-      return;
     }
 
     const diff = shortestAngleDiff(needleAngle, targetAngle);
@@ -235,14 +234,13 @@ export function createPulseLockGame(
     if (phase === 'gameover') return;
     if (hitStop.consume(dt)) return;
 
-    const speedFactor = phase === 'ready' ? 0.58 : 1;
     // Slight impatience ramp if player hesitates > 1.1 full revolutions at tier >= 2
     const hesitationBoost =
       phase === 'playing' && difficulty.tier >= 2 && spinAccum > Math.PI * 2.2
         ? Math.min(1.26, 1 + (spinAccum - Math.PI * 2.2) * 0.05)
         : 1;
 
-    const step = direction * angularSpeed * speedFactor * hesitationBoost * dt;
+    const step = direction * angularSpeed * hesitationBoost * dt;
     needleAngle = normalizeAngle(needleAngle + step);
     if (phase === 'playing') {
       spinAccum += Math.abs(step);

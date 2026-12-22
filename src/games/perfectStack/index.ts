@@ -184,7 +184,6 @@ export function createPerfectStackGame(
     if (phase === 'ready') {
       phase = 'playing';
       callbacks.onStarted?.();
-      return;
     }
 
     const top = stack[stack.length - 1];
@@ -358,7 +357,6 @@ export function createPerfectStackGame(
     if (active && phase !== 'gameover') {
       const top = stack[stack.length - 1];
       const maxOffset = getMaxOffset(top.width);
-      const speedFactor = phase === 'ready' ? 0.55 : 1;
 
       let dynamicMult = 1;
       if (isRhythmLayer && phase === 'playing') {
@@ -368,7 +366,7 @@ export function createPerfectStackGame(
       }
 
       const speed = Math.min(720, activeBaseSpeed * dynamicMult);
-      active.x += activeDir * speed * speedFactor * dt;
+      active.x += activeDir * speed * dt;
       if (active.x > width / 2 + maxOffset) {
         active.x = width / 2 + maxOffset;
         activeDir = -1;

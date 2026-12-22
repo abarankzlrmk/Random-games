@@ -135,53 +135,78 @@ export function GameShell({
           : getGuestPersonalBest(game.id);
         const topScoreLocal = getTopScore(game.id)?.score ?? 0;
 
-        const res: RecordScoreResult = signedInNow
+        const baseRes: RecordScoreResult = signedInNow
           ? {
               rank: null,
               isNewPB: summary.score > previousPB,
-              beatRank1: summary.score > topScoreLocal && summary.score > 0,
+              beatRank1: false, // Only confirmed after live leaderboard sync returns rank === 1
               previousPB,
               topScore: Math.max(topScoreLocal, summary.score),
               entries: [],
             }
-          : recordGuestScore(game.id, summary.score, summary.maxCombo);
+          : {
+              ...recordGuestScore(game.id, summary.score, summary.maxCombo),
+              beatRank1: false, // Guests are not ranked on the live leaderboard
+            };
 
-        const commentary = getGameOverCommentary({
+        const initialCommentary = getGameOverCommentary({
           score: summary.score,
           maxCombo: summary.maxCombo,
-          previousPB: res.previousPB,
-          topScore: res.topScore,
-          isNewPB: res.isNewPB,
-          beatRank1: res.beatRank1,
+          previousPB: baseRes.previousPB,
+          topScore: baseRes.topScore,
+          isNewPB: baseRes.isNewPB,
+          beatRank1: false,
           lang: langRef.current,
         });
-        if (res.beatRank1 || (res.isNewPB && summary.score > 100)) {
+        const playedRecordSound = baseRes.isNewPB && summary.score > 100;
+        if (playedRecordSound) {
           arcadeAudio.playNewRecord();
         }
-        setPersonalBest(Math.max(res.previousPB, summary.score));
+        setPersonalBest(Math.max(baseRes.previousPB, summary.score));
         restartReadyAtRef.current = performance.now() + 260;
 
         if (signedInNow && summary.score > 0) {
           setGameOver({
             summary,
-            result: res,
-            commentary,
+            result: baseRes,
+            commentary: initialCommentary,
             syncState: 'syncing',
             onlineRank: null,
           });
 
           recordSignedInRunRef.current(game.id, summary.score, summary.maxCombo).then((onlineRes) => {
             if (runIdRef.current !== currentRunId) return;
+            const confirmedRank = onlineRes.synced ? onlineRes.onlineRank : null;
+            const confirmedRank1 =
+              onlineRes.synced &&
+              confirmedRank === 1 &&
+              baseRes.isNewPB &&
+              summary.score > 0;
+            const nextTopScore = onlineRes.onlineTopScore ?? baseRes.topScore;
+            const syncedCommentary = getGameOverCommentary({
+              score: summary.score,
+              maxCombo: summary.maxCombo,
+              previousPB: baseRes.previousPB,
+              topScore: nextTopScore,
+              isNewPB: baseRes.isNewPB,
+              beatRank1: confirmedRank1,
+              lang: langRef.current,
+            });
+            if (confirmedRank1 && !playedRecordSound) {
+              arcadeAudio.playNewRecord();
+            }
             setGameOver((prev) => {
               if (!prev) return prev;
               return {
                 ...prev,
                 syncState: onlineRes.synced ? 'online' : 'local',
-                onlineRank: onlineRes.onlineRank,
+                onlineRank: confirmedRank,
+                commentary: syncedCommentary,
                 result: {
                   ...prev.result,
-                  rank: onlineRes.synced ? onlineRes.onlineRank : prev.result.rank,
-                  topScore: onlineRes.onlineTopScore ?? prev.result.topScore,
+                  rank: onlineRes.synced ? confirmedRank : prev.result.rank,
+                  beatRank1: confirmedRank1,
+                  topScore: nextTopScore,
                 },
               };
             });
@@ -189,8 +214,8 @@ export function GameShell({
         } else {
           setGameOver({
             summary,
-            result: res,
-            commentary,
+            result: baseRes,
+            commentary: initialCommentary,
             syncState: signedInNow ? 'local' : 'guest',
             onlineRank: null,
           });
@@ -365,25 +390,33 @@ export function GameShell({
           />
 
           {/* Minimal Game Over Overlay */}
-          {gameOver && (
-            <div className="absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/60 backdrop-blur-[2px] p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-              <div className="my-auto w-full max-w-sm rounded-2xl bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800 p-5 sm:p-6 text-center shadow-xl animate-modal-in">
-                {/* Status Badge */}
-                {gameOver.result.beatRank1 ? (
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 dark:bg-amber-500/15 dark:border-amber-500/30 dark:text-amber-300 px-3 py-1 text-[11px] font-semibold mb-3">
-                    <Crown className="w-3.5 h-3.5" />
-                    <span>{t.newRank1Badge}</span>
-                  </div>
-                ) : gameOver.result.isNewPB && gameOver.summary.score > 0 ? (
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-300 px-3 py-1 text-[11px] font-semibold mb-3">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>{t.newRecordFull}</span>
-                  </div>
-                ) : (
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-300 px-3 py-1 text-[11px] font-semibold mb-3">
-                    <span>{gameOver.summary.reason || t.gameOver}</span>
-                  </div>
-                )}
+          {gameOver &&
+            (() => {
+              const displayRank = gameOver.onlineRank ?? gameOver.result.rank;
+              const isConfirmedRank1 =
+                gameOver.syncState === 'online' &&
+                displayRank === 1 &&
+                gameOver.result.isNewPB &&
+                gameOver.summary.score > 0;
+              return (
+                <div className="absolute inset-0 z-30 flex items-center justify-center overflow-y-auto bg-black/60 backdrop-blur-[2px] p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                  <div className="my-auto w-full max-w-sm rounded-2xl bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800 p-5 sm:p-6 text-center shadow-xl animate-modal-in">
+                    {/* Status Badge (strictly derived from displayRank) */}
+                    {isConfirmedRank1 ? (
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 dark:bg-amber-500/15 dark:border-amber-500/30 dark:text-amber-300 px-3 py-1 text-[11px] font-semibold mb-3">
+                        <Crown className="w-3.5 h-3.5" />
+                        <span>{t.newRank1Badge}</span>
+                      </div>
+                    ) : gameOver.result.isNewPB && gameOver.summary.score > 0 ? (
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 dark:bg-emerald-500/15 dark:border-emerald-500/30 dark:text-emerald-300 px-3 py-1 text-[11px] font-semibold mb-3">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{t.newRecordFull}</span>
+                      </div>
+                    ) : (
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 border border-zinc-200 text-zinc-700 dark:bg-zinc-900 dark:border-zinc-800 dark:text-zinc-300 px-3 py-1 text-[11px] font-semibold mb-3">
+                        <span>{gameOver.summary.reason || t.gameOver}</span>
+                      </div>
+                    )}
 
                 {/* Final Score */}
                 <div className="font-mono-num text-5xl font-bold text-zinc-900 dark:text-zinc-50 tracking-tight">
@@ -418,11 +451,7 @@ export function GameShell({
                       {t.rank}
                     </div>
                     <div className="font-mono-num text-sm font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
-                      {gameOver.onlineRank
-                        ? `#${gameOver.onlineRank}`
-                        : gameOver.result.rank
-                          ? `#${gameOver.result.rank}`
-                          : '—'}
+                      {displayRank ? `#${displayRank}` : '—'}
                     </div>
                   </div>
                 </div>
@@ -493,7 +522,8 @@ export function GameShell({
                 </div>
               </div>
             </div>
-          )}
+              );
+            })()}
         </div>
       </div>
     </div>
