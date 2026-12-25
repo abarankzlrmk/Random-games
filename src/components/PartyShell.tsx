@@ -25,6 +25,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
 import { GAMES, getGameById } from '../games/gamesRegistry';
@@ -286,6 +287,8 @@ export function PartyShell({
         clientRef.current?.addBotPlayer('CyberBot_1');
         clientRef.current?.addBotPlayer('VortexBot_2');
         clientRef.current?.addBotPlayer('NeonBot_3');
+        clientRef.current?.addBotPlayer('ApexBot_4');
+        clientRef.current?.addBotPlayer('NovaBot_5');
       });
     }
   }, [initialRoomCode, initialPreset, screen, connectRoom]);
@@ -487,7 +490,8 @@ export function PartyShell({
             if (p.isBot && !p.eliminated && !(p.roundIndex === roundIdx && p.finishedRound)) {
               const finalBotScore = Math.max(
                 p.roundScore,
-                botTargetsRef.current.get(`${p.id}-${roundIdx}`) ?? Math.floor(550 + Math.random() * 1900)
+                botTargetsRef.current.get(`${p.id}-${roundIdx}`) ??
+                  Math.floor(280 + roundIdx * 140 + Math.random() * 1150)
               );
               const delta = Math.max(0, finalBotScore - p.roundScore);
               clientRef.current.updatePlayerProgress({
@@ -615,7 +619,8 @@ export function PartyShell({
         const botKey = `${p.id}-${roundIdx}`;
         let target = botTargetsRef.current.get(botKey);
         if (target === undefined) {
-          target = Math.floor(650 + Math.random() * 2100);
+          // Progressive bot difficulty per round (weaker early bots, stronger finalists)
+          target = Math.floor(260 + roundIdx * 160 + Math.random() * 1250);
           botTargetsRef.current.set(botKey, target);
         }
         const alreadyDone = p.roundIndex === roundIdx && p.finishedRound;
@@ -1476,6 +1481,17 @@ export function PartyShell({
                             ({t.youBadge})
                           </span>
                         )}
+                        {p.isBot && isHost && (
+                          <button
+                            type="button"
+                            onClick={() => clientRef.current?.removeBotPlayer(p.id)}
+                            aria-label={lang === 'en' ? `Remove ${p.name}` : `${p.name} sil`}
+                            title={lang === 'en' ? 'Remove bot' : 'Botu sil'}
+                            className="ml-0.5 flex h-4 w-4 items-center justify-center rounded text-zinc-400 hover:bg-rose-500/15 hover:text-rose-500 transition-colors"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -2043,6 +2059,16 @@ export function PartyShell({
                     ? 'Match Podium'
                     : 'Maç Sonucu'}
               </h2>
+              {matchConfig?.settings.eliminationMode && (() => {
+                const selfPlayer = sortedPlayers.find((p) => p.id === selfId);
+                return selfPlayer?.eliminated ? (
+                  <div className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/15 px-3 py-0.5 text-[11px] font-bold text-rose-600 dark:text-rose-300">
+                    {lang === 'en'
+                      ? `Knocked out in Round ${selfPlayer.eliminatedRound ?? '?'} (lowest round score)`
+                      : `${selfPlayer.eliminatedRound ?? '?'}. Turda Elendin (o turdaki en düşük skor)`}
+                  </div>
+                ) : null;
+              })()}
               {matchConfig && (
                 <div className="mt-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400">
                   {formatRoomRuleSummary(matchConfig.settings, lang)}

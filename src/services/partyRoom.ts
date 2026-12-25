@@ -583,6 +583,13 @@ export class PartyRoomClient {
     this.emitPlayers();
   }
 
+  public removeBotPlayer(botId: string): void {
+    const p = this.playersMap.get(botId);
+    if (!p || !p.isBot) return;
+    this.playersMap.delete(botId);
+    this.emitPlayers();
+  }
+
   public resetPlayersForMatch(): void {
     for (const p of this.playersMap.values()) {
       p.totalScore = 0;
@@ -617,7 +624,8 @@ export class PartyRoomClient {
       const rb = b.perRound?.[roundIndex]?.score ?? b.roundScore;
       return ra - rb || a.totalScore - b.totalScore;
     });
-    const cutCount = alive.length >= 6 ? 2 : 1;
+    // Eliminate 1 per round (or 2 only if 8+ players alive) so matches always last all 5 rounds
+    const cutCount = alive.length >= 8 ? 2 : 1;
     const toCut = alive.slice(0, cutCount);
     const eliminatedNames: string[] = [];
     let selfEliminated = false;
