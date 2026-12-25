@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
+  Check,
   ChevronDown,
   Crown,
   Loader2,
@@ -113,9 +114,22 @@ export function LeaderboardModal({
   const [inspectedPlayer, setInspectedPlayer] = useState<PlayerProfileTarget | null>(null);
   const [weeklyChampions, setWeeklyChampions] = useState<WeeklyChampionBadge[]>([]);
   const [showHallOfChampions, setShowHallOfChampions] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
   const [dailyCountdown, setDailyCountdown] = useState(() =>
     formatCountdown(getMsUntilNextUtcMidnight())
   );
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
+        setPickerOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [pickerOpen]);
 
   useEffect(() => {
     if (period !== 'daily') return;
@@ -372,48 +386,166 @@ export function LeaderboardModal({
           </div>
         </div>
 
-        {/* Clean Single-Row Filter Bar: Board Dropdown + Timeframe Pills */}
+        {/* Studio-Clean Single Control Bar: Custom Styled Game Picker Popover + Period Pills */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0c0c0e] px-4 py-3">
-          {/* Board / Game Selector Dropdown */}
-          <div className="relative flex-1 min-w-0">
-            <select
-              aria-label={lang === 'en' ? 'Select leaderboard' : 'Sıralama seç'}
-              value={showHallOfChampions ? '__champions__' : selectedTab}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (val === '__champions__') {
-                  setShowHallOfChampions(true);
-                  return;
-                }
-                setShowHallOfChampions(false);
-                if (val === 'elo-marathon' || val === 'elo-single' || val === 'elo-sprint') {
-                  selectEloTab(val);
-                } else {
-                  selectGameOrOverallTab(val as GameId | 'overall');
-                }
-              }}
-              className="w-full min-h-[40px] appearance-none rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 pl-3.5 pr-9 text-xs sm:text-sm font-bold text-zinc-900 dark:text-zinc-100 focus:border-zinc-500 dark:focus:border-zinc-500 focus:outline-none cursor-pointer"
-            >
-              <optgroup label={lang === 'en' ? 'Main Boards' : 'Ana Sıralamalar'}>
-                <option value="overall">🏆 {t.overallTab}</option>
-                <option value="__champions__">
-                  👑 {lang === 'en' ? 'Hall of Champions' : 'Haftalık Şampiyonlar Duvarı'}
-                </option>
-              </optgroup>
-              <optgroup label={lang === 'en' ? '1v1 Ranked (ELO)' : '1v1 Dereceli (ELO)'}>
-                <option value="elo-marathon">🛡️ {getEloTabLabel('marathon')}</option>
-                <option value="elo-single">🛡️ {getEloTabLabel('single')}</option>
-                <option value="elo-sprint">🛡️ {getEloTabLabel('sprint')}</option>
-              </optgroup>
-              <optgroup label={lang === 'en' ? `Games (${games.length})` : `Oyunlar (${games.length})`}>
-                {games.map((game) => (
-                  <option key={game.id} value={game.id}>
-                    {t.games[game.id].title}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+          {/* Custom Styled Picker Button + Popover */}
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div ref={pickerRef} className="relative flex-1 sm:flex-initial min-w-0 sm:min-w-[230px]">
+              <button
+                type="button"
+                onClick={() => setPickerOpen((o) => !o)}
+                className="flex w-full min-h-[38px] items-center justify-between gap-2 rounded-xl border border-zinc-300 dark:border-zinc-700/90 bg-white dark:bg-zinc-900 hover:border-zinc-400 dark:hover:border-zinc-600 px-3 text-xs font-bold text-zinc-900 dark:text-zinc-100 transition-colors"
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  {showHallOfChampions ? (
+                    <Crown className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                  ) : isEloTab ? (
+                    <Shield className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                  ) : isOverall ? (
+                    <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                  ) : (
+                    <span
+                      className="h-2.5 w-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: selectedGame?.accent ?? '#f59e0b' }}
+                    />
+                  )}
+                  <span className="truncate">
+                    {showHallOfChampions
+                      ? lang === 'en'
+                        ? 'Hall of Champions'
+                        : 'Şampiyonlar Duvarı'
+                      : isEloTab && activeEloMode
+                        ? getEloTabLabel(activeEloMode)
+                        : isOverall
+                          ? t.overallTab
+                          : selectedText?.title}
+                  </span>
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${
+                    pickerOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {pickerOpen && (
+                <div className="absolute left-0 top-[calc(100%+6px)] z-30 w-[min(90vw,360px)] rounded-2xl border border-zinc-300 dark:border-zinc-700/80 bg-white dark:bg-[#141418] p-2.5 shadow-2xl animate-modal-in">
+                  {/* Top Quick Boards */}
+                  <div className="grid grid-cols-2 gap-1.5 pb-2 border-b border-zinc-200 dark:border-zinc-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectGameOrOverallTab('overall');
+                        setPickerOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold transition-colors ${
+                        isOverall && !showHallOfChampions
+                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/80 text-zinc-700 dark:text-zinc-200'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <span className="truncate">{t.overallTab}</span>
+                      </span>
+                      {isOverall && !showHallOfChampions && <Check className="h-3.5 w-3.5 shrink-0" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowHallOfChampions(true);
+                        setPickerOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold transition-colors ${
+                        showHallOfChampions
+                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/80 text-zinc-700 dark:text-zinc-200'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <Crown className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <span className="truncate">
+                          {lang === 'en' ? 'Champions' : 'Şampiyonlar'}
+                        </span>
+                      </span>
+                      {showHallOfChampions && <Check className="h-3.5 w-3.5 shrink-0" />}
+                    </button>
+                  </div>
+
+                  {/* 1v1 ELO Ladders */}
+                  <div className="py-2 border-b border-zinc-200 dark:border-zinc-800">
+                    <div className="px-2 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                      {lang === 'en' ? '1v1 Ranked ELO' : '1v1 Dereceli ELO'}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'elo-single', label: lang === 'en' ? 'Single' : 'Tek Oyun' },
+                          { id: 'elo-marathon', label: lang === 'en' ? 'Marathon' : 'Maraton' },
+                          { id: 'elo-sprint', label: '30sn Sprint' },
+                        ] as const
+                      ).map((e) => {
+                        const active = selectedTab === e.id && !showHallOfChampions;
+                        return (
+                          <button
+                            key={e.id}
+                            type="button"
+                            onClick={() => {
+                              selectEloTab(e.id);
+                              setPickerOpen(false);
+                            }}
+                            className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors text-center ${
+                              active
+                                ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
+                                : 'bg-zinc-100/80 dark:bg-zinc-900 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
+                            }`}
+                          >
+                            {e.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Games 2-Column Clean Grid */}
+                  <div className="pt-2">
+                    <div className="px-2 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                      {lang === 'en' ? 'Games' : 'Oyunlar'}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 max-h-[240px] overflow-y-auto pr-0.5">
+                      {games.map((g) => {
+                        const active = selectedTab === g.id && !showHallOfChampions;
+                        return (
+                          <button
+                            key={g.id}
+                            type="button"
+                            onClick={() => {
+                              selectGameOrOverallTab(g.id);
+                              setPickerOpen(false);
+                            }}
+                            className={`flex items-center justify-between gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-semibold transition-colors text-left ${
+                              active
+                                ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                                : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/80 text-zinc-700 dark:text-zinc-300'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="h-2 w-2 rounded-full shrink-0"
+                                style={{ backgroundColor: g.accent }}
+                              />
+                              <span className="truncate">{t.games[g.id].title}</span>
+                            </span>
+                            {active && <Check className="h-3 w-3 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Timeframe Pills (only for Overall / Games) */}
@@ -431,7 +563,7 @@ export function LeaderboardModal({
                     key={opt.id}
                     type="button"
                     onClick={() => setPeriod(opt.id)}
-                    className={`min-h-[34px] rounded-lg px-3 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    className={`min-h-[32px] rounded-lg px-3 text-[11px] font-semibold transition-colors whitespace-nowrap ${
                       period === opt.id
                         ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
                         : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
