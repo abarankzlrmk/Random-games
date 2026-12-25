@@ -19,7 +19,6 @@ import { getCurrentHourlyRushSlot, getCurrentKothSession } from '../services/liv
 
 interface ModePickerModalProps {
   onClose: () => void;
-  onOpenParty: (tab?: 'play' | 'history', preset?: 'battle-royale') => void;
   onOpenLive: () => void;
   onOpenKoth: () => void;
   onOpenGauntlet: () => void;
@@ -34,7 +33,6 @@ function formatMinSec(sec: number): string {
 
 export function ModePickerModal({
   onClose,
-  onOpenParty,
   onOpenLive,
   onOpenKoth,
   onOpenGauntlet,
@@ -160,33 +158,6 @@ export function ModePickerModal({
                   </div>
                 </div>
                 <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-amber-500 transition-colors" />
-              </button>
-
-              {/* Battle Royale */}
-              <button
-                type="button"
-                onClick={() => pick(() => onOpenParty('play', 'battle-royale'))}
-                className="group sm:col-span-2 flex items-center justify-between gap-3 rounded-xl border border-rose-500/35 hover:border-rose-500/70 bg-white/80 dark:bg-zinc-900/75 p-3.5 text-left transition-all"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-700 dark:text-rose-300">
-                    <Crown className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display text-sm font-bold truncate">
-                        Battle Royale
-                      </span>
-                      <span className="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
-                        {lang === 'en' ? 'Knockout' : 'Eleme'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                      {lang === 'en' ? '6 players · 5 elimination rounds' : '6 kişi · 5 turlu eleme'}
-                    </p>
-                  </div>
-                </div>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-rose-500 transition-colors" />
               </button>
             </div>
           </div>

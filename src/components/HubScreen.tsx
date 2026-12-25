@@ -273,7 +273,7 @@ export function HubScreen({
                 <LayoutGrid className="h-4 w-4" />
               </div>
               <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                {lang === 'en' ? '5 Modes' : '5 Mod'}
+                {lang === 'en' ? '4 Modes' : '4 Mod'}
               </span>
             </div>
             <div className="mt-2.5 min-w-0">
@@ -284,7 +284,7 @@ export function HubScreen({
                 <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </div>
               <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
-                {lang === 'en' ? 'Arenas, Battle Royale & Cups' : 'Arenalar, Battle Royale & Kupalar'}
+                {lang === 'en' ? 'Live arenas, marathon & cup' : 'Canlı arenalar, maraton & kupa'}
               </p>
             </div>
           </button>
@@ -604,7 +604,6 @@ export function HubScreen({
       {modesOpen && (
         <ModePickerModal
           onClose={() => setModesOpen(false)}
-          onOpenParty={onOpenParty}
           onOpenLive={onOpenLive}
           onOpenKoth={onOpenKoth}
           onOpenGauntlet={onOpenGauntlet}
