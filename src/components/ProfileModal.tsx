@@ -5,6 +5,7 @@ import {
   Crown,
   Flame,
   Lock,
+  MoreVertical,
   Palette,
   Sliders,
   Sparkles,
@@ -157,6 +158,7 @@ export function ProfileModal({
   useEffect(() => {
     if (open) {
       setTab(initialTab);
+      setConfirmRemoveId(null);
     }
   }, [open, initialTab]);
   const [prefs, setPrefs] = useState(() => getUserPreferences());
@@ -168,6 +170,7 @@ export function ProfileModal({
   const [friendInput, setFriendInput] = useState('');
   const [friendMsg, setFriendMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [friendBusy, setFriendBusy] = useState(false);
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [metricsByGame, setMetricsByGame] = useState<Map<GameId, PlayerGameMetric>>(new Map());
   const [weeklyBadges, setWeeklyBadges] = useState<WeeklyChampionBadge[]>([]);
   const [hourlyCrowns, setHourlyCrowns] = useState({ rushCrowns: 0, kothCrowns: 0 });
@@ -349,6 +352,7 @@ export function ProfileModal({
 
   const handleRemoveFriend = async (friendId: string) => {
     if (!user?.id) return;
+    setConfirmRemoveId(null);
     const ok = await removeFriend(friendId, user.id);
     if (ok) {
       setFriends((prev) => prev.filter((f) => f.friendId !== friendId));
@@ -1052,53 +1056,91 @@ export function ProfileModal({
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      {friends.map((f, idx) => (
-                        <div
-                          key={f.friendId}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-zinc-300/70 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/60 px-3.5 py-2.5"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono-num text-[11px] font-bold text-zinc-400">
-                                #{idx + 1}
-                              </span>
-                              <span className="truncate text-xs font-bold">{f.username}</span>
+                      {friends.map((f, idx) => {
+                        const confirming = confirmRemoveId === f.friendId;
+                        return (
+                          <div
+                            key={f.friendId}
+                            className={`rounded-xl border transition-colors ${
+                              confirming
+                                ? 'border-rose-500/45 bg-rose-500/6 dark:bg-rose-500/10'
+                                : 'border-zinc-300/70 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/60'
+                            } px-3.5 py-2.5`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono-num text-[11px] font-bold text-zinc-400">
+                                    #{idx + 1}
+                                  </span>
+                                  <span className="truncate text-xs font-bold">{f.username}</span>
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap gap-2 font-mono-num text-[10px] text-zinc-500">
+                                  <span>
+                                    {lang === 'en' ? 'Rating' : 'Puan'}:{' '}
+                                    <strong className="text-zinc-800 dark:text-zinc-200">
+                                      {formatNumber(f.totalRating, lang)}
+                                    </strong>
+                                  </span>
+                                  <span>·</span>
+                                  <span>ELO {f.eloSingle} / {f.eloMarathon} / {f.eloSprint}</span>
+                                </div>
+                              </div>
+                              {!confirming && (
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {onInviteFriend && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onInviteFriend(f.friendId, f.username)}
+                                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-3 text-[11px] font-bold transition-colors"
+                                    >
+                                      <Swords className="h-3.5 w-3.5" />
+                                      <span>{lang === 'en' ? 'Duel' : 'Düello'}</span>
+                                    </button>
+                                  )}
+                                  <span className="h-5 w-px bg-zinc-300/80 dark:bg-zinc-700/80" />
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmRemoveId(f.friendId)}
+                                    aria-label={lang === 'en' ? 'Friend options' : 'Arkadaş seçenekleri'}
+                                    title={lang === 'en' ? 'Remove friend' : 'Arkadaştan çıkar'}
+                                    className="flex h-8 w-7 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
+                                  >
+                                    <MoreVertical className="h-4 w-4" />
+                                  </button>
+                                </div>
+                              )}
                             </div>
-                            <div className="mt-0.5 flex flex-wrap gap-2 font-mono-num text-[10px] text-zinc-500">
-                              <span>
-                                {lang === 'en' ? 'Rating' : 'Puan'}:{' '}
-                                <strong className="text-zinc-800 dark:text-zinc-200">
-                                  {formatNumber(f.totalRating, lang)}
-                                </strong>
-                              </span>
-                              <span>·</span>
-                              <span>ELO {f.eloSingle} / {f.eloMarathon} / {f.eloSprint}</span>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            {onInviteFriend && (
-                              <button
-                                type="button"
-                                onClick={() => onInviteFriend(f.friendId, f.username)}
-                                className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 text-[11px] font-bold transition-colors"
-                              >
-                                <Swords className="h-3 w-3" />
-                                <span className="hidden sm:inline">
-                                  {lang === 'en' ? 'Duel' : 'Düello'}
+
+                            {confirming && (
+                              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-rose-500/25 pt-2.5">
+                                <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                                  {lang === 'en'
+                                    ? `Remove ${f.username} from friends?`
+                                    : `${f.username} arkadaşlıktan çıkarılsın mı?`}
                                 </span>
-                              </button>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmRemoveId(null)}
+                                    className="h-7 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                                  >
+                                    {lang === 'en' ? 'Cancel' : 'Vazgeç'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleRemoveFriend(f.friendId)}
+                                    className="inline-flex h-7 items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-2.5 text-[11px] font-bold"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                    <span>{lang === 'en' ? 'Remove' : 'Evet, Çıkar'}</span>
+                                  </button>
+                                </div>
+                              </div>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => void handleRemoveFriend(f.friendId)}
-                              aria-label={lang === 'en' ? 'Remove friend' : 'Arkadaşı sil'}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </>
