@@ -317,6 +317,7 @@ export class PartyRoomClient {
   private lastSelfScorePayload: PartyScorePayload | null = null;
   private finishRetryTimers: number[] = [];
   private disconnectTimers = new Map<string, number>();
+  private departedIds = new Set<string>();
   private onEvent: (ev: PartyEvent) => void;
 
   constructor(
@@ -372,8 +373,37 @@ export class PartyRoomClient {
     });
 
     channel
+      .on('presence', { event: 'join' }, ({ key }) => {
+        if (key) this.departedIds.delete(key);
+      })
       .on('presence', { event: 'sync' }, () => {
         this.syncFromPresence(channel);
+      })
+      .on('broadcast', { event: 'party_leave' }, ({ payload }) => {
+        const leftId = typeof payload?.playerId === 'string' ? payload.playerId : '';
+        if (!leftId || leftId === this.selfId) return;
+        this.departedIds.add(leftId);
+        const pendingTimer = this.disconnectTimers.get(leftId);
+        if (pendingTimer !== undefined) {
+          window.clearTimeout(pendingTimer);
+          this.disconnectTimers.delete(leftId);
+        }
+        if (this.matchActive) {
+          const target = this.playersMap.get(leftId);
+          if (target) {
+            target.disconnected = true;
+            target.finishedRound = true;
+            target.finishedMatch = true;
+            this.emitPlayers();
+          }
+        } else {
+          this.playersMap.delete(leftId);
+          if (this.channel) {
+            this.syncFromPresence(this.channel);
+          } else {
+            this.emitPlayers();
+          }
+        }
       })
       .on('broadcast', { event: 'party_settings' }, ({ payload }) => {
         if (!this.isHost && payload && payload.settings) {
@@ -632,6 +662,7 @@ export class PartyRoomClient {
     for (const [key, metas] of Object.entries(state)) {
       const meta = metas[0];
       if (!meta) continue;
+      if (this.departedIds.has(key) && key !== this.selfId) continue;
       presentIds.add(key);
 
       // Cancel any pending disconnect timer if player reconnected
@@ -992,10 +1023,23 @@ export class PartyRoomClient {
   public disconnect(): void {
     this.clearFinishRetryTimers();
     this.clearDisconnectTimers();
-    if (this.channel && supabase) {
-      void this.channel.untrack();
-      void supabase.removeChannel(this.channel);
-      this.channel = null;
+    const ch = this.channel;
+    this.channel = null;
+    if (ch && supabase) {
+      const sb = supabase;
+      void ch
+        .send({
+          type: 'broadcast',
+          event: 'party_leave',
+          payload: { playerId: this.selfId },
+        })
+        .catch(() => {})
+        .finally(() => {
+          void ch.untrack();
+          window.setTimeout(() => {
+            void sb.removeChannel(ch);
+          }, 120);
+        });
     }
   }
 }
