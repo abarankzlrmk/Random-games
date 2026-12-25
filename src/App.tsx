@@ -25,6 +25,7 @@ import {
   subscribeToDuelInvites,
   type DuelInvitePayload,
 } from './services/invites';
+import { fetchFriendRequests } from './services/friends';
 import { getTodayDailyChallenge } from './utils/dailyChallenge';
 import {
   navigateToRoute,
@@ -77,6 +78,8 @@ export default function App() {
   const [rankedInitialTab, setRankedInitialTab] = useState<'modes' | 'ladder' | 'history'>('modes');
   const [partyInitialTab, setPartyInitialTab] = useState<'play' | 'history'>('play');
   const [partyInitialPreset, setPartyInitialPreset] = useState<'battle-royale' | undefined>(undefined);
+  const [partyInitialIsHost, setPartyInitialIsHost] = useState(false);
+  const [pendingFriendRequests, setPendingFriendRequests] = useState(0);
   const [incomingInvite, setIncomingInvite] = useState<DuelInvitePayload | null>(null);
   const [showNudge, setShowNudge] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
@@ -113,15 +116,37 @@ export default function App() {
     }
   }, [user]);
 
+  const refreshPendingFriends = useCallback(async () => {
+    if (!user?.id) {
+      setPendingFriendRequests(0);
+      return;
+    }
+    const res = await fetchFriendRequests();
+    setPendingFriendRequests(res.incoming.length);
+  }, [user?.id]);
+
   useEffect(() => {
     if (!user?.id) {
       setIncomingInvite(null);
+      setPendingFriendRequests(0);
       return;
     }
-    return subscribeToDuelInvites(user.id, (inv) => {
-      setIncomingInvite(inv);
-    });
-  }, [user?.id]);
+    void refreshPendingFriends();
+    const pollId = window.setInterval(() => void refreshPendingFriends(), 25000);
+    const unsub = subscribeToDuelInvites(
+      user.id,
+      (inv) => {
+        setIncomingInvite(inv);
+      },
+      () => {
+        void refreshPendingFriends();
+      }
+    );
+    return () => {
+      window.clearInterval(pollId);
+      unsub();
+    };
+  }, [refreshPendingFriends, user?.id]);
 
   const handleInviteFriend = useCallback(
     async (friendId: string) => {
@@ -136,6 +161,7 @@ export default function App() {
       setProfileModalOpen(false);
       setPartyInitialTab('play');
       setPartyInitialPreset(undefined);
+      setPartyInitialIsHost(true);
       goTo({ view: 'party', roomCode });
     },
     [goTo, user?.id, username]
@@ -200,11 +226,15 @@ export default function App() {
         <Suspense fallback={<RouteLoadingFallback />}>
           <PartyShell
             initialRoomCode={route.roomCode}
+            initialIsHost={partyInitialIsHost}
             initialTab={partyInitialTab}
             initialPreset={partyInitialPreset}
             muted={profile.muted}
             onToggleMute={handleToggleMute}
-            onBackToHub={() => goTo({ view: 'hub' })}
+            onBackToHub={() => {
+              setPartyInitialIsHost(false);
+              goTo({ view: 'hub' });
+            }}
           />
         </Suspense>
       ) : route.view === 'ranked' ? (
@@ -245,6 +275,7 @@ export default function App() {
           games={GAMES}
           muted={profile.muted}
           nudgeVisible={nudgeVisible}
+          pendingFriendRequests={pendingFriendRequests}
           onPlayGame={handlePlayGame}
           onOpenLeaderboard={(id) => setLeaderboardTarget(id)}
           onOpenDailyBoard={(tab) => setDailyBoardTab(tab)}
@@ -258,6 +289,7 @@ export default function App() {
           }}
           onOpenParty={(tab = 'play', preset) => {
             arcadeAudio.unlock();
+            setPartyInitialIsHost(false);
             setPartyInitialTab(tab);
             setPartyInitialPreset(preset);
             goTo({ view: 'party' });
@@ -316,7 +348,11 @@ export default function App() {
           <ProfileModal
             open={profileModalOpen}
             initialTab={profileInitialTab}
-            onClose={() => setProfileModalOpen(false)}
+            onClose={() => {
+              setProfileModalOpen(false);
+              void refreshPendingFriends();
+            }}
+            onPendingCountChange={setPendingFriendRequests}
             onInviteFriend={(friendId) => void handleInviteFriend(friendId)}
           />
         </Suspense>
@@ -345,6 +381,7 @@ export default function App() {
                 const code = incomingInvite.roomCode;
                 setIncomingInvite(null);
                 setProfileModalOpen(false);
+                setPartyInitialIsHost(false);
                 setPartyInitialTab('play');
                 setPartyInitialPreset(undefined);
                 goTo({ view: 'party', roomCode: code });

@@ -67,6 +67,7 @@ import { formatRelativeTime } from '../utils/storage';
 
 interface PartyShellProps {
   initialRoomCode?: string;
+  initialIsHost?: boolean;
   initialTab?: 'play' | 'history';
   initialPreset?: 'battle-royale';
   muted: boolean;
@@ -81,6 +82,7 @@ const NEXT_GAME_MICRO_PAUSE_MS = 500;
 
 export function PartyShell({
   initialRoomCode,
+  initialIsHost = false,
   initialTab = 'play',
   initialPreset,
   muted,
@@ -281,7 +283,7 @@ export function PartyShell({
 
   useEffect(() => {
     if (initialRoomCode && screen === 'entry') {
-      void connectRoom(initialRoomCode, false);
+      void connectRoom(initialRoomCode, Boolean(initialIsHost));
     } else if (initialPreset === 'battle-royale' && screen === 'entry' && !autoBrInitRef.current) {
       autoBrInitRef.current = true;
       void connectRoom(generateRoomCode(), true).then(() => {
@@ -292,7 +294,7 @@ export function PartyShell({
         clientRef.current?.addBotPlayer('NovaBot_5');
       });
     }
-  }, [initialRoomCode, initialPreset, screen, connectRoom]);
+  }, [initialRoomCode, initialIsHost, initialPreset, screen, connectRoom]);
 
   useEffect(() => {
     return () => {

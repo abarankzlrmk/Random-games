@@ -17,11 +17,16 @@ import {
   X,
 } from 'lucide-react';
 import {
-  addFriendByUsername,
+  cancelFriendRequest,
+  fetchFriendRequests,
   fetchMyFriends,
   removeFriend,
+  respondFriendRequest,
+  sendFriendRequest,
+  type FriendRequestItem,
   type FriendSummary,
 } from '../services/friends';
+import { sendFriendRequestPing } from '../services/invites';
 import {
   COSMETIC_FRAMES,
   COSMETIC_TITLES,
@@ -63,6 +68,7 @@ interface ProfileModalProps {
   open: boolean;
   initialTab?: ProfileTab;
   onClose: () => void;
+  onPendingCountChange?: (count: number) => void;
   onInviteFriend?: (friendId: string, friendName: string) => void;
 }
 
@@ -139,6 +145,7 @@ export function ProfileModal({
   open,
   initialTab = 'overview',
   onClose,
+  onPendingCountChange,
   onInviteFriend,
 }: ProfileModalProps) {
   const { t, lang } = useLanguage();
@@ -155,6 +162,9 @@ export function ProfileModal({
   const [prefs, setPrefs] = useState(() => getUserPreferences());
   const [cosmetics, setCosmetics] = useState(() => getEquippedCosmetics());
   const [friends, setFriends] = useState<FriendSummary[]>([]);
+  const [incomingReqs, setIncomingReqs] = useState<FriendRequestItem[]>([]);
+  const [outgoingReqs, setOutgoingReqs] = useState<FriendRequestItem[]>([]);
+  const [reqsNeedsSql, setReqsNeedsSql] = useState(false);
   const [friendInput, setFriendInput] = useState('');
   const [friendMsg, setFriendMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [friendBusy, setFriendBusy] = useState(false);
@@ -182,13 +192,20 @@ export function ProfileModal({
     fetchMyFriends().then((list) => {
       if (!cancelled) setFriends(list);
     });
+    fetchFriendRequests().then((reqData) => {
+      if (cancelled) return;
+      setIncomingReqs(reqData.incoming);
+      setOutgoingReqs(reqData.outgoing);
+      setReqsNeedsSql(Boolean(reqData.needsSql));
+      onPendingCountChange?.(reqData.incoming.length);
+    });
     fetchHourlyCrownCounts(user.id).then((c) => {
       if (!cancelled) setHourlyCrowns(c);
     });
     return () => {
       cancelled = true;
     };
-  }, [open, isSignedIn, user, username]);
+  }, [open, isSignedIn, user, username, onPendingCountChange]);
 
   if (!open) return null;
 
@@ -234,20 +251,47 @@ export function ProfileModal({
   const activeTitle =
     COSMETIC_TITLES.find((ct) => ct.id === cosmetics.titleId) ?? COSMETIC_TITLES[0];
 
+  const refreshSocialLists = async () => {
+    const [updatedFriends, reqData] = await Promise.all([
+      fetchMyFriends(),
+      fetchFriendRequests(),
+    ]);
+    setFriends(updatedFriends);
+    setIncomingReqs(reqData.incoming);
+    setOutgoingReqs(reqData.outgoing);
+    setReqsNeedsSql(Boolean(reqData.needsSql));
+    onPendingCountChange?.(reqData.incoming.length);
+  };
+
   const handleAddFriend = async () => {
     if (!friendInput.trim() || friendBusy) return;
     setFriendBusy(true);
     setFriendMsg(null);
-    const res = await addFriendByUsername(friendInput.trim());
+    const res = await sendFriendRequest(friendInput.trim());
     setFriendBusy(false);
     if (res.ok) {
       setFriendInput('');
-      setFriendMsg({
-        ok: true,
-        text: lang === 'en' ? `Added ${res.username}!` : `${res.username} eklendi!`,
-      });
-      const updated = await fetchMyFriends();
-      setFriends(updated);
+      if (res.status === 'accepted') {
+        setFriendMsg({
+          ok: true,
+          text:
+            lang === 'en'
+              ? `You and ${res.username} are now friends!`
+              : `${res.username} ile artık arkadaşsınız!`,
+        });
+      } else {
+        if (res.friendId && username) {
+          void sendFriendRequestPing(res.friendId, username);
+        }
+        setFriendMsg({
+          ok: true,
+          text:
+            lang === 'en'
+              ? `Friend request sent to ${res.username}!`
+              : `${res.username} kişisine arkadaşlık isteği gönderildi!`,
+        });
+      }
+      await refreshSocialLists();
     } else {
       setFriendMsg({
         ok: false,
@@ -260,10 +304,46 @@ export function ProfileModal({
               ? lang === 'en'
                 ? 'You cannot add yourself.'
                 : 'Kendini ekleyemezsin.'
-              : lang === 'en'
-                ? 'Could not add friend.'
-                : 'Arkadaş eklenemedi.',
+              : res.error === 'already_friends'
+                ? lang === 'en'
+                  ? 'You are already friends.'
+                  : 'Bu oyuncu zaten arkadaş listende.'
+                : res.error === 'already_sent'
+                  ? lang === 'en'
+                    ? 'Request already sent, waiting for approval.'
+                    : 'İstek zaten gönderildi, onay bekleniyor.'
+                  : res.needsSql
+                    ? lang === 'en'
+                      ? 'Friend requests require updating the database (v6 migration).'
+                      : 'Arkadaşlık istekleri için veritabanı güncellemesi (v6 SQL) gerekli.'
+                    : lang === 'en'
+                      ? 'Could not send request.'
+                      : 'İstek gönderilemedi.',
       });
+    }
+  };
+
+  const handleRespondRequest = async (requesterId: string, accept: boolean) => {
+    const res = await respondFriendRequest(requesterId, accept);
+    if (res.ok) {
+      setFriendMsg({
+        ok: true,
+        text: accept
+          ? lang === 'en'
+            ? `${res.username || 'Player'} added to both friends lists!`
+            : `${res.username || 'Oyuncu'} ile artık karşılıklı arkadaşsınız!`
+          : lang === 'en'
+            ? 'Request declined.'
+            : 'İstek reddedildi.',
+      });
+      await refreshSocialLists();
+    }
+  };
+
+  const handleCancelRequest = async (targetId: string) => {
+    const ok = await cancelFriendRequest(targetId);
+    if (ok) {
+      await refreshSocialLists();
     }
   };
 
@@ -395,6 +475,9 @@ export function ProfileModal({
             <span className="truncate">
               {lang === 'en' ? `Friends (${friends.length})` : `Arkadaş (${friends.length})`}
             </span>
+            {incomingReqs.length > 0 && (
+              <span className="h-2 w-2 rounded-full bg-rose-500 shrink-0" />
+            )}
           </button>
           <button
             type="button"
@@ -869,9 +952,17 @@ export function ProfileModal({
                       className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 text-xs font-bold disabled:opacity-50"
                     >
                       <UserPlus className="h-3.5 w-3.5" />
-                      <span>{lang === 'en' ? 'Add' : 'Ekle'}</span>
+                      <span>{lang === 'en' ? 'Send' : 'İstek At'}</span>
                     </button>
                   </div>
+
+                  {reqsNeedsSql && (
+                    <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                      {lang === 'en'
+                        ? 'Run the v6_friend_requests SQL migration in Supabase to enable mutual requests.'
+                        : 'Karşılıklı arkadaşlık isteklerini açmak için Supabase SQL Editor’de v6 migration dosyasını çalıştır.'}
+                    </div>
+                  )}
 
                   {friendMsg && (
                     <div
@@ -882,6 +973,74 @@ export function ProfileModal({
                       }`}
                     >
                       {friendMsg.text}
+                    </div>
+                  )}
+
+                  {/* Incoming Requests */}
+                  {incomingReqs.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 px-1">
+                        {lang === 'en'
+                          ? `Incoming Requests (${incomingReqs.length})`
+                          : `Gelen İstekler (${incomingReqs.length})`}
+                      </div>
+                      {incomingReqs.map((req) => (
+                        <div
+                          key={req.userId}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/8 px-3.5 py-2"
+                        >
+                          <span className="truncate text-xs font-bold">{req.username}</span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => void handleRespondRequest(req.userId, true)}
+                              className="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 text-[11px] font-bold"
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              <span>{lang === 'en' ? 'Accept' : 'Kabul Et'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRespondRequest(req.userId, false)}
+                              aria-label={lang === 'en' ? 'Decline' : 'Reddet'}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 text-zinc-500 hover:bg-rose-500/10 hover:text-rose-500"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Outgoing Pending Requests */}
+                  {outgoingReqs.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 px-1">
+                        {lang === 'en'
+                          ? `Sent Requests (${outgoingReqs.length})`
+                          : `Gönderilen İstekler (${outgoingReqs.length})`}
+                      </div>
+                      {outgoingReqs.map((req) => (
+                        <div
+                          key={req.userId}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-zinc-300/60 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/40 px-3.5 py-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="truncate text-xs font-semibold">{req.username}</span>
+                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                              {lang === 'en' ? 'Pending' : 'Bekliyor'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleCancelRequest(req.userId)}
+                            className="text-[11px] font-semibold text-zinc-500 hover:text-rose-500 px-2 py-1"
+                          >
+                            {lang === 'en' ? 'Cancel' : 'İptal'}
+                          </button>
+                        </div>
+                      ))}
                     </div>
                   )}
 

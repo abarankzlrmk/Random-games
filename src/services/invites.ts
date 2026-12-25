@@ -75,9 +75,30 @@ export async function sendDuelInvite(params: {
   });
 }
 
+export async function sendFriendRequestPing(targetUserId: string, fromName: string): Promise<void> {
+  if (!supabase || !targetUserId) return;
+  const channel = supabase.channel(getInviteTopic(targetUserId));
+  channel.subscribe((status) => {
+    if (status === 'SUBSCRIBED') {
+      void channel
+        .send({
+          type: 'broadcast',
+          event: 'friend_request',
+          payload: { fromName: (fromName || 'Oyuncu').slice(0, 14), sentAt: Date.now() },
+        })
+        .finally(() => {
+          window.setTimeout(() => void supabase?.removeChannel(channel), 250);
+        });
+    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+      void supabase?.removeChannel(channel);
+    }
+  });
+}
+
 export function subscribeToDuelInvites(
   userId: string,
-  onInvite: (invite: DuelInvitePayload) => void
+  onInvite: (invite: DuelInvitePayload) => void,
+  onFriendRequestPing?: (fromName: string) => void
 ): () => void {
   if (!supabase || !userId) return () => {};
   const topic = getInviteTopic(userId);
@@ -100,6 +121,10 @@ export function subscribeToDuelInvites(
         roomCode: p.roomCode.toUpperCase().slice(0, 8),
         sentAt: Number(p.sentAt) || Date.now(),
       });
+    })
+    .on('broadcast', { event: 'friend_request' }, (msg) => {
+      const p = msg.payload as { fromName?: string } | undefined;
+      if (p?.fromName) onFriendRequestPing?.(p.fromName);
     })
     .subscribe();
 

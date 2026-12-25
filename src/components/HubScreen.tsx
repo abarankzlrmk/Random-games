@@ -41,6 +41,7 @@ interface HubScreenProps {
   games: GameDefinition[];
   muted: boolean;
   nudgeVisible?: boolean;
+  pendingFriendRequests?: number;
   onPlayGame: (id: GameId, mode?: GameMode) => void;
   onOpenLeaderboard: (id: GameId | 'overall') => void;
   onOpenDailyBoard: (tab: DailyBoardTab) => void;
@@ -58,6 +59,7 @@ export function HubScreen({
   games,
   muted,
   nudgeVisible = false,
+  pendingFriendRequests = 0,
   onPlayGame,
   onOpenLeaderboard,
   onOpenDailyBoard,
@@ -191,9 +193,14 @@ export function HubScreen({
               onClick={() => setMenuOpen(true)}
               aria-label={lang === 'en' ? 'Menu' : 'Menü'}
               title={lang === 'en' ? 'Menu' : 'Menü'}
-              className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/45 dark:border-zinc-800 text-[#18181B] dark:text-zinc-100 transition-colors"
+              className="relative flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/45 dark:border-zinc-800 text-[#18181B] dark:text-zinc-100 transition-colors"
             >
               <Menu className="h-4 w-4" />
+              {pendingFriendRequests > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 font-mono-num text-[9px] font-bold text-white shadow">
+                  {pendingFriendRequests > 9 ? '9+' : pendingFriendRequests}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -577,7 +584,14 @@ export function HubScreen({
                     <Users className="h-4 w-4 text-emerald-500" />
                     <span>{lang === 'en' ? 'Friends' : 'Arkadaşlar'}</span>
                   </span>
-                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                  <span className="flex items-center gap-1.5">
+                    {pendingFriendRequests > 0 && (
+                      <span className="rounded-full bg-rose-500 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-white">
+                        {pendingFriendRequests}
+                      </span>
+                    )}
+                    <ChevronRight className="h-4 w-4 text-zinc-400" />
+                  </span>
                 </button>
 
                 <button
