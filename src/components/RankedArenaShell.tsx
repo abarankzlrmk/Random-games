@@ -59,8 +59,9 @@ interface RankedArenaShellProps {
 
 const SPRINT_SECONDS = 30;
 const EXPAND_STEPS = [100, 200, 300, 500, 1000, 9999];
-const FORFEIT_POST_FINISH_SEC = 45;
 const FORFEIT_DISCONNECT_SEC = 20;
+const FORFEIT_SPRINT_CAP_SEC = 90;
+const FORFEIT_LONG_CAP_SEC = 15 * 60;
 const AFK_START_LIMIT_SEC = 15;
 
 export function RankedArenaShell({
@@ -105,8 +106,8 @@ export function RankedArenaShell({
   const [rivalLiveScore, setRivalLiveScore] = useState(0);
   const [stageStats, setStageStats] = useState<Array<{ gameId: GameId; score: number }>>([]);
   const [submittingResult, setSubmittingResult] = useState(false);
-  const [waitCountdownSec, setWaitCountdownSec] = useState(FORFEIT_POST_FINISH_SEC);
   const [oppSilentSec, setOppSilentSec] = useState(0);
+  const [matchAgeSec, setMatchAgeSec] = useState(0);
   const [claimingForfeit, setClaimingForfeit] = useState(false);
   const [claimingHistoryId, setClaimingHistoryId] = useState<string | null>(null);
   const [stageStarted, setStageStarted] = useState(false);
@@ -276,8 +277,8 @@ export function RankedArenaShell({
       finishedAtMsRef.current = 0;
       forfeitRequestedRef.current = false;
       playedOutcomeMatchIdRef.current = null;
-      setWaitCountdownSec(FORFEIT_POST_FINISH_SEC);
       setOppSilentSec(0);
+      setMatchAgeSec(0);
       setClaimingForfeit(false);
       setStageStarted(false);
       setAfkStartLeftSec(AFK_START_LIMIT_SEC);
@@ -380,7 +381,6 @@ export function RankedArenaShell({
       duelSubRef.current?.sendLiveScore(finalScore);
       finishedAtMsRef.current = Date.now();
       forfeitRequestedRef.current = false;
-      setWaitCountdownSec(FORFEIT_POST_FINISH_SEC);
       setView('result');
       setSubmittingResult(true);
 
@@ -499,20 +499,23 @@ export function RankedArenaShell({
     return () => window.clearInterval(id);
   }, [match?.id, stageStarted, view]);
 
-  // AFK / Disconnect grace countdown while waiting for opponent on result screen
+  // Disconnect-only AFK watch while waiting for opponent on result screen.
+  // Never forfeits an actively playing opponent (even on 4-5+ min runs); only triggers
+  // if opponent stops sending heartbeats (>= 20s) or exceeds mode hard cap (90s sprint / 15m other).
   useEffect(() => {
     if (view !== 'result' || !match || match.status !== 'active') return;
     if (!finishedAtMsRef.current) finishedAtMsRef.current = Date.now();
+    const createdMs = Date.parse(match.created_at) || Date.now();
+    const hardCapSec = match.mode === 'sprint' ? FORFEIT_SPRINT_CAP_SEC : FORFEIT_LONG_CAP_SEC;
 
     const tick = window.setInterval(() => {
       const now = Date.now();
-      const waitedSec = Math.floor((now - finishedAtMsRef.current) / 1000);
       const silentSec = Math.floor((now - oppLastSeenMsRef.current) / 1000);
-      const remainWait = Math.max(0, FORFEIT_POST_FINISH_SEC - waitedSec);
-      setWaitCountdownSec(remainWait);
+      const ageSec = Math.floor((now - createdMs) / 1000);
       setOppSilentSec(silentSec);
+      setMatchAgeSec(ageSec);
 
-      if ((remainWait === 0 || silentSec >= FORFEIT_DISCONNECT_SEC) && !forfeitRequestedRef.current) {
+      if ((silentSec >= FORFEIT_DISCONNECT_SEC || ageSec >= hardCapSec) && !forfeitRequestedRef.current) {
         forfeitRequestedRef.current = true;
         void handleClaimForfeit();
       }
@@ -1401,14 +1404,14 @@ export function RankedArenaShell({
                                         const oppLastSeen = Date.parse(
                                           (meIsP1 ? m.player2_last_seen_at : m.player1_last_seen_at) || m.created_at
                                         );
-                                        const myFinAt = Date.parse(
-                                          (meIsP1 ? m.player1_finished_at : m.player2_finished_at) || m.created_at
-                                        );
+                                        const createdMs = Date.parse(m.created_at);
+                                        const hardCapMs =
+                                          (m.mode === 'sprint' ? FORFEIT_SPRINT_CAP_SEC : FORFEIT_LONG_CAP_SEC) * 1000;
                                         const nowMs = Date.now();
                                         const canClaimForfeitNow =
                                           !oppRowFinished &&
                                           ((Number.isFinite(oppLastSeen) && nowMs - oppLastSeen >= FORFEIT_DISCONNECT_SEC * 1000) ||
-                                            (Number.isFinite(myFinAt) && nowMs - myFinAt >= FORFEIT_POST_FINISH_SEC * 1000));
+                                            (Number.isFinite(createdMs) && nowMs - createdMs >= hardCapMs));
                                         return canClaimForfeitNow ? (
                                           <button
                                             type="button"
@@ -1737,13 +1740,13 @@ export function RankedArenaShell({
                     <span>
                       {submittingResult
                         ? t.syncing
-                        : oppSilentSec >= 12
+                        : oppSilentSec >= 10
                           ? lang === 'en'
                             ? `Opponent disconnected… (${Math.max(0, FORFEIT_DISCONNECT_SEC - oppSilentSec)}s)`
                             : `Rakip bağlantısı koptu… (${Math.max(0, FORFEIT_DISCONNECT_SEC - oppSilentSec)}sn)`
                           : lang === 'en'
-                            ? `Waiting for opponent… (${waitCountdownSec}s)`
-                            : `Rakip bekleniyor… (${waitCountdownSec}sn)`}
+                            ? 'Opponent is actively playing…'
+                            : 'Rakip aktif olarak oynuyor…'}
                     </span>
                   </div>
                     <div className="text-[11px] text-zinc-500">
@@ -1751,7 +1754,8 @@ export function RankedArenaShell({
                         ? 'You can leave now — this match stays as "In Progress" in Match History and updates your ELO once your opponent finishes.'
                         : 'Şimdi çıksan da maç geçmişinde "Devam Ediyor" olarak görünür; rakip bitirdiğinde ELO otomatik işlenir.'}
                     </div>
-                  {(waitCountdownSec === 0 || oppSilentSec >= FORFEIT_DISCONNECT_SEC) && (
+                  {(oppSilentSec >= FORFEIT_DISCONNECT_SEC ||
+                    matchAgeSec >= (match.mode === 'sprint' ? FORFEIT_SPRINT_CAP_SEC : FORFEIT_LONG_CAP_SEC)) && (
                     <div>
                       <button
                         type="button"
