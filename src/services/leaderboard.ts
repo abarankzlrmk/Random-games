@@ -105,10 +105,29 @@ function mapRowToEntry(row: ScoreRow): ScoreEntry {
   };
 }
 
+function dropShadowedAnonymous<T extends { userId?: string | null; nickname: string }>(
+  items: T[]
+): T[] {
+  const authedNicks = new Set<string>();
+  for (const item of items) {
+    if (item.userId) {
+      const k = item.nickname.trim().toLowerCase();
+      if (k) authedNicks.add(k);
+    }
+  }
+  if (authedNicks.size === 0) return items;
+  return items.filter((item) => {
+    if (item.userId) return true;
+    const k = item.nickname.trim().toLowerCase();
+    return !authedNicks.has(k);
+  });
+}
+
 function dedupeBestPerPlayer(entries: ScoreEntry[], limit: number): ScoreEntry[] {
+  const cleaned = dropShadowedAnonymous(entries);
   const seen = new Set<string>();
   const result: ScoreEntry[] = [];
-  for (const entry of entries) {
+  for (const entry of cleaned) {
     const key = entry.userId
       ? `uid:${entry.userId}`
       : `nick:${entry.nickname.trim().toLowerCase()}`;
@@ -148,7 +167,7 @@ export async function fetchLeaderboard(
         const mapped = (data as ScoreRow[]).map((row) =>
           mapRowToEntry({ ...row, game_id: gameId })
         );
-        return { entries: mapped, source: 'online' };
+        return { entries: dedupeBestPerPlayer(mapped, limit), source: 'online' };
       }
       if (isRpcNotFoundError(error)) {
         rpcMissing.add('get_game_leaderboard_v2');
@@ -497,6 +516,7 @@ function aggregateGlobalEntries(
   gameIds: GameId[]
 ): GlobalScoreEntry[] {
   const validSet = new Set<GameId>(gameIds);
+  const cleanedRows = dropShadowedAnonymous(rows);
   const byPlayer = new Map<
     string,
     {
@@ -509,7 +529,7 @@ function aggregateGlobalEntries(
     }
   >();
 
-  for (const row of rows) {
+  for (const row of cleanedRows) {
     if (!validSet.has(row.gameId)) continue;
     const sc = Number(row.score) || 0;
     if (sc <= 0) continue;
@@ -636,7 +656,7 @@ export async function fetchGlobalLeaderboard(
       });
 
       if (!error && Array.isArray(data)) {
-        const mapped: GlobalScoreEntry[] = (
+        const rawMapped: GlobalScoreEntry[] = (
           data as Array<{
             rank_num: number;
             user_id: string | null;
@@ -656,10 +676,15 @@ export async function fetchGlobalLeaderboard(
           rank: Number(r.rank_num) || undefined,
           isSeeded: false,
         }));
-        const topEntries = mapped.filter((m) => (m.rank ?? 999) <= limit).slice(0, limit);
+        const filtered = dropShadowedAnonymous(rawMapped);
+        const reranked =
+          filtered.length < rawMapped.length
+            ? filtered.map((item, idx) => ({ ...item, rank: idx + 1 }))
+            : filtered;
+        const topEntries = reranked.filter((m) => (m.rank ?? 999) <= limit).slice(0, limit);
         return {
           entries: topEntries,
-          allEntries: mapped,
+          allEntries: reranked,
           source: 'online',
         };
       }

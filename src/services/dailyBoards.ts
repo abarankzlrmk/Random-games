@@ -115,17 +115,23 @@ export async function fetchDailyChallengeLeaderboard(
       return { entries: localEntries, source: 'local' };
     }
 
-    const seen = new Set<string>();
-    const deduped: ScoreEntry[] = [];
-    for (const r of (data ?? []) as Array<{
+    const rawRows = (data ?? []) as Array<{
       id: string | number;
       user_id: string | null;
       nickname: string;
       score: number;
       max_combo: number | null;
       created_at: string;
-    }>) {
-      const key = r.user_id ? `uid:${r.user_id}` : `nick:${r.nickname.trim().toLowerCase()}`;
+    }>;
+    const authedNicks = new Set(
+      rawRows.filter((r) => Boolean(r.user_id)).map((r) => r.nickname.trim().toLowerCase())
+    );
+    const seen = new Set<string>();
+    const deduped: ScoreEntry[] = [];
+    for (const r of rawRows) {
+      const nickKey = r.nickname.trim().toLowerCase();
+      if (!r.user_id && authedNicks.has(nickKey)) continue;
+      const key = r.user_id ? `uid:${r.user_id}` : `nick:${nickKey}`;
       if (seen.has(key)) continue;
       seen.add(key);
       deduped.push({
