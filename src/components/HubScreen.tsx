@@ -6,15 +6,12 @@ import {
   ChevronRight,
   Crown,
   Flame,
+  Gamepad2,
   History,
   LogIn,
   Menu,
-  Radio,
-  Shield,
-  Swords,
   Trophy,
   User,
-  Users,
   Volume2,
   VolumeX,
   X,
@@ -34,12 +31,7 @@ import { getRankInfo } from '../utils/ranks';
 import { GameCardPreview } from './GameCardPreview';
 import { ThemeLangControls } from './ThemeLangControls';
 import { formatNumber } from '../utils/format';
-import {
-  formatCountdown,
-  getDailyGauntletLocalRecord,
-  getTodayDailyGauntlet,
-} from '../utils/dailyChallenge';
-import { getCurrentHourlyRushSlot } from '../services/liveArena';
+import { ModePickerModal } from './ModePickerModal';
 import type { DailyBoardTab } from './DailyBoardModal';
 import { getDailyQuests, getProgression } from '../utils/progression';
 
@@ -81,9 +73,8 @@ export function HubScreen({
   const isSignedIn = Boolean(user && username);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [modesOpen, setModesOpen] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'all' | SkillCategory>('all');
-  const [hourlySlot, setHourlySlot] = useState(() => getCurrentHourlyRushSlot());
-  const [countdown, setCountdown] = useState(() => formatCountdown(getCurrentHourlyRushSlot().msRemaining));
   const [topByGame, setTopByGame] = useState<Partial<Record<GameId, ScoreEntry | null>>>(() => {
     const initial: Partial<Record<GameId, ScoreEntry | null>> = {};
     for (const g of games) {
@@ -92,15 +83,6 @@ export function HubScreen({
     return initial;
   });
   const [boardSource, setBoardSource] = useState<LeaderboardSource>('local');
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const next = getCurrentHourlyRushSlot();
-      setHourlySlot(next);
-      setCountdown(formatCountdown(next.msRemaining));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -138,8 +120,6 @@ export function HubScreen({
   const rating = getRatingFromScores(scoresByGame, gameIds);
   const rankInfo = getRankInfo(rating.total, lang);
 
-  const dailyGauntlet = getTodayDailyGauntlet();
-  const dailyGauntletRec = getDailyGauntletLocalRecord(dailyGauntlet.dateKey);
   const prog = getProgression();
   const questsDone = getDailyQuests(prog).filter((q) => q.completed).length;
 
@@ -223,123 +203,34 @@ export function HubScreen({
             : 'pb-[max(1.75rem,env(safe-area-inset-bottom))]'
         }`}
       >
-        {/* Compact 2x2 / 4-col Quick Mode Dock (Games stay immediately visible above the fold on mobile!) */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mb-6">
-          {/* 1. Ranked 1v1 */}
+        {/* Clean Single Mode Picker Bar — Keeps Homepage Uncluttered */}
+        <section className="mb-5">
           <button
             type="button"
-            onClick={() => onOpenRanked('modes')}
-            className="group flex flex-col justify-between rounded-2xl border border-emerald-500/40 hover:border-emerald-500/70 bg-gradient-to-br from-emerald-500/14 via-[#EAEDF1] to-[#EAEDF1] dark:from-emerald-500/14 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
+            onClick={() => setModesOpen(true)}
+            className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-zinc-400/45 dark:border-zinc-800 hover:border-zinc-500/80 dark:hover:border-zinc-600 bg-[#EAEDF1] dark:bg-[#111113] px-4 py-3.5 text-left transition-all active:scale-[0.995]"
           >
-            <div className="flex items-center justify-between gap-1.5 w-full">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
-                <Shield className="h-4 w-4" />
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">
+                <Gamepad2 className="h-5 w-5" />
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>ELO</span>
-              </span>
-            </div>
-            <div className="mt-2.5 min-w-0">
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-display text-sm sm:text-base font-bold truncate">
-                  {lang === 'en' ? 'Ranked 1v1' : 'Dereceli 1v1'}
-                </span>
-                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-              </div>
-              <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
-                {lang === 'en' ? 'Find live opponent' : 'Canlı rakip bul'}
-              </p>
-            </div>
-          </button>
-
-          {/* 2. Private Room (Front & Center!) */}
-          <button
-            type="button"
-            onClick={() => onOpenParty('play')}
-            className="group flex flex-col justify-between rounded-2xl border border-indigo-500/40 hover:border-indigo-500/70 bg-gradient-to-br from-indigo-500/14 via-[#EAEDF1] to-[#EAEDF1] dark:from-indigo-500/14 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
-          >
-            <div className="flex items-center justify-between gap-1.5 w-full">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/20 text-indigo-700 dark:text-indigo-300">
-                <Users className="h-4 w-4" />
-              </div>
-              <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-800 dark:text-indigo-300">
-                VS
-              </span>
-            </div>
-            <div className="mt-2.5 min-w-0">
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-display text-sm sm:text-base font-bold truncate">
-                  {lang === 'en' ? 'Private Room' : 'Özel Oda'}
-                </span>
-                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-              </div>
-              <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
-                {lang === 'en' ? 'Play with a friend' : 'Arkadaşınla kapış'}
-              </p>
-            </div>
-          </button>
-
-          {/* 3. Hourly Score Rush (1-Hour Shared Cumulative Board) */}
-          <button
-            type="button"
-            onClick={onOpenLive}
-            className="group flex flex-col justify-between rounded-2xl border border-amber-500/45 hover:border-amber-500/75 bg-gradient-to-br from-amber-500/15 via-[#EAEDF1] to-[#EAEDF1] dark:from-amber-500/15 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
-          >
-            <div className="flex items-center justify-between gap-1.5 w-full">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300">
-                <Radio className="h-4 w-4 animate-pulse" />
-              </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                <span>{lang === 'en' ? '1H' : '1S'} · {countdown}</span>
-              </span>
-            </div>
-            <div className="mt-2.5 min-w-0">
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-display text-sm sm:text-base font-bold truncate">
-                  {lang === 'en' ? 'Score Rush' : 'Skor Yarışı'}
-                </span>
-                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-              </div>
-              <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
-                {t.games[hourlySlot.game.id].title}
-              </p>
-            </div>
-          </button>
-
-          {/* 4. Daily Marathon */}
-          <button
-            type="button"
-            onClick={onOpenGauntlet}
-            className="group flex flex-col justify-between rounded-2xl border border-rose-500/40 hover:border-rose-500/70 bg-gradient-to-br from-rose-500/14 via-[#EAEDF1] to-[#EAEDF1] dark:from-rose-500/14 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
-          >
-            <div className="flex items-center justify-between gap-1.5 w-full">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/20 text-rose-700 dark:text-rose-300">
-                <Swords className="h-4 w-4" />
-              </div>
-              <div className="flex items-center gap-1">
-                {dailyGauntlet.stages.map((g) => (
-                  <span
-                    key={g.id}
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: g.accent }}
-                  />
-                ))}
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="font-display text-sm sm:text-base font-bold">
+                    {lang === 'en' ? 'Select Mode' : 'Mod Seç'}
+                  </span>
+                  <span className="rounded-full bg-zinc-900/10 dark:bg-white/10 px-2 py-0.5 text-[10px] font-bold text-zinc-700 dark:text-zinc-300">
+                    {lang === 'en' ? '7 Modes' : '7 Mod'}
+                  </span>
+                </div>
+                <p className="text-xs text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
+                  {lang === 'en'
+                    ? 'Ranked 1v1, Private Room, Battle Royale, Score Rush, King of the Hill & more'
+                    : 'Dereceli 1v1, Özel Oda, Battle Royale, Skor Yarışı, Tepenin Kralı ve fazlası'}
+                </p>
               </div>
             </div>
-            <div className="mt-2.5 min-w-0">
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-display text-sm sm:text-base font-bold truncate">
-                  {t.gauntletTitle}
-                </span>
-                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-              </div>
-              <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
-                {dailyGauntletRec && dailyGauntletRec.bestScore > 0
-                  ? `${lang === 'en' ? 'Best' : 'En iyi'}: ${formatNumber(dailyGauntletRec.bestScore, lang)}`
-                  : t.gauntletSub}
-              </p>
-            </div>
+            <ChevronRight className="h-5 w-5 shrink-0 text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white group-hover:translate-x-0.5 transition-all" />
           </button>
         </section>
 
@@ -546,20 +437,20 @@ export function HubScreen({
                 </div>
               </button>
 
-              {/* Online & Match History Shortcuts */}
+              {/* Modes & Match History */}
               <div className="space-y-1">
                 <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                  {lang === 'en' ? 'Online & History' : 'Online & Geçmiş'}
+                  {lang === 'en' ? 'Modes & History' : 'Modlar & Geçmiş'}
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => runMenuAction(() => onOpenRanked('modes'))}
+                  onClick={() => runMenuAction(() => setModesOpen(true))}
                   className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Shield className="h-4 w-4 text-emerald-500" />
-                    <span>{lang === 'en' ? 'Ranked 1v1 ELO Arena' : 'Dereceli 1v1 ELO Arena'}</span>
+                    <Gamepad2 className="h-4 w-4 text-amber-500" />
+                    <span>{lang === 'en' ? 'Select Mode (7)' : 'Mod Seç (7)'}</span>
                   </span>
                   <ChevronRight className="h-4 w-4 text-zinc-400" />
                 </button>
@@ -572,42 +463,6 @@ export function HubScreen({
                   <span className="flex items-center gap-2.5">
                     <History className="h-4 w-4 text-emerald-500" />
                     <span>{lang === 'en' ? 'Ranked Match History' : 'Dereceli Maç Geçmişi'}</span>
-                  </span>
-                  <ChevronRight className="h-4 w-4 text-zinc-400" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => runMenuAction(onOpenKoth)}
-                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Crown className="h-4 w-4 text-amber-500" />
-                    <span>{lang === 'en' ? 'King of the Hill (1h)' : 'Tepenin Kralı (1sa)'}</span>
-                  </span>
-                  <ChevronRight className="h-4 w-4 text-zinc-400" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => runMenuAction(() => onOpenParty('play', 'battle-royale'))}
-                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Crown className="h-4 w-4 text-rose-500" />
-                    <span>{lang === 'en' ? 'Battle Royale (Knockout)' : 'Battle Royale (Eleme)'}</span>
-                  </span>
-                  <ChevronRight className="h-4 w-4 text-zinc-400" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => runMenuAction(() => onOpenParty('play'))}
-                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Users className="h-4 w-4 text-indigo-500" />
-                    <span>{lang === 'en' ? 'Private Room (1v1)' : 'Özel Oda Kur / Katıl'}</span>
                   </span>
                   <ChevronRight className="h-4 w-4 text-zinc-400" />
                 </button>
@@ -630,18 +485,6 @@ export function HubScreen({
                 <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
                   {lang === 'en' ? 'Boards & Profile' : 'Sıralamalar & Profil'}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => runMenuAction(onOpenCup)}
-                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Trophy className="h-4 w-4 text-amber-500" />
-                    <span>{lang === 'en' ? 'Weekly Cup (3 Tries)' : 'Haftalık Kupa (3 Hak)'}</span>
-                  </span>
-                  <ChevronRight className="h-4 w-4 text-zinc-400" />
-                </button>
 
                 <button
                   type="button"
@@ -699,6 +542,19 @@ export function HubScreen({
             </div>
           </aside>
         </div>
+      )}
+
+      {/* Unified Mode Picker Modal */}
+      {modesOpen && (
+        <ModePickerModal
+          onClose={() => setModesOpen(false)}
+          onOpenRanked={onOpenRanked}
+          onOpenParty={onOpenParty}
+          onOpenLive={onOpenLive}
+          onOpenKoth={onOpenKoth}
+          onOpenGauntlet={onOpenGauntlet}
+          onOpenCup={onOpenCup}
+        />
       )}
     </div>
   );
