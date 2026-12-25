@@ -51,6 +51,7 @@ export function createPowerLeapGame(
   let combo = 0;
   let maxCombo = 0;
   let leaps = 0;
+  let diffFactor = 0;
   let overdrive = 0;
   let restartedAt = 0;
 
@@ -67,8 +68,8 @@ export function createPowerLeapGame(
   const getGroundY = () => height * 0.68;
 
   function spawnNextPlatform(): void {
-    // Platform narrows progressively down to 28px in late-game overdrive
-    const baseW = Math.max(28, 86 - leaps * 2.5 - overdrive * 7);
+    // Platform narrows smoothly over 30+ leaps down to a fair, high-skill 36px floor
+    const baseW = Math.max(36, 88 - leaps * 1.65 - overdrive * 10);
     const maxSpan = Math.min(width - 140, 320);
     const minGap = 58;
     const maxGap = Math.max(minGap + 50, maxSpan - baseW);
@@ -77,19 +78,19 @@ export function createPowerLeapGame(
     curPlat = {
       x: curX,
       baseX: curX,
-      w: Math.max(46, curPlat.w),
+      w: Math.max(48, curPlat.w),
       moveAmp: 0,
       moveSpeed: 0,
       movePhase: 0,
     };
 
-    // Moving target platforms start appearing from leap 7 onward for true late-game mastery!
-    const canMove = leaps >= 7 && Math.random() < Math.min(0.75, 0.35 + (leaps - 7) * 0.04);
+    // Gently moving platforms begin from leap 10 onward
+    const canMove = leaps >= 10 && Math.random() < Math.min(0.65, 0.25 + (leaps - 10) * 0.03);
     const rawNextX = curPlat.x + curPlat.w + gap;
-    const maxLeftRoom = Math.max(0, gap - 36);
+    const maxLeftRoom = Math.max(0, gap - 38);
     const maxRightRoom = Math.max(0, width - 24 - (rawNextX + baseW));
-    const moveAmp = canMove ? Math.min(34, maxLeftRoom, maxRightRoom, 14 + leaps * 0.9) : 0;
-    const moveSpeed = canMove ? Math.min(3.4, 1.35 + (leaps - 7) * 0.08 + overdrive * 0.5) : 0;
+    const moveAmp = canMove ? Math.min(26, maxLeftRoom, maxRightRoom, 12 + (leaps - 10) * 0.7) : 0;
+    const moveSpeed = canMove ? Math.min(2.4, 1.1 + (leaps - 10) * 0.055 + overdrive * 0.45) : 0;
 
     nextPlat = {
       x: rawNextX,
@@ -110,6 +111,7 @@ export function createPowerLeapGame(
     combo = 0;
     maxCombo = 0;
     leaps = 0;
+    diffFactor = 0;
     overdrive = 0;
     restartedAt = performance.now();
     const curX = Math.max(44, width * 0.16);
@@ -208,17 +210,19 @@ export function createPowerLeapGame(
 
     if (phase === 'charging') {
       const diff = difficulty.update(dt, leaps * 1.5, true, score);
+      diffFactor = diff.factor;
       overdrive = diff.overdrive;
-      // Faster charge speed as leaps climb — demands crisp hold timing
-      const rate = 0.88 + Math.min(0.95, leaps * 0.038) + overdrive * 0.4;
+      // Smooth charge acceleration (0.85 -> ~1.45 -> 1.80 master ceiling)
+      const rate = 0.85 + Math.min(0.65, leaps * 0.02 + diffFactor * 0.35) + overdrive * 0.3;
       charge = Math.min(1, charge + dt * rate);
       if (charge >= 1) {
         releaseCharge();
       }
     } else if (phase === 'jumping') {
       const diff = difficulty.update(dt, leaps * 1.5, true, score);
+      diffFactor = diff.factor;
       overdrive = diff.overdrive;
-      jumpProgress = Math.min(1, jumpProgress + dt * 2.85);
+      jumpProgress = Math.min(1, jumpProgress + dt * 2.8);
       const t = jumpProgress;
       playerX = jumpStartX + (jumpTargetX - jumpStartX) * t;
       const arcHeight = Math.min(140, Math.abs(jumpTargetX - jumpStartX) * 0.42 + 30);

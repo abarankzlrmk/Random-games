@@ -70,11 +70,11 @@ export function createBottleStreakGame(
   const getAheadSpan = () => Math.max(200, width - getCrosshairX());
   const getRailY = () => (height < 420 ? height * 0.68 : height * 0.62);
   const getTargetScale = () => (width < 520 ? 1.08 : 1.15);
-  // Time-normalized belt speed: keeps escalating deeply into overdrive
-  const getTravelTimeSec = () => Math.max(0.54, 1.92 - diffFactor * 1.12 - overdrive * 0.26);
+  // Smooth time-normalized belt speed: 1.95s -> 1.05s (Tier 4) -> 0.72s (master overdrive)
+  const getTravelTimeSec = () => Math.max(0.72, 1.95 - diffFactor * 0.9 - overdrive * 0.33);
   const getSpawnIntervalSec = () => {
-    const minInt = Math.max(0.21, 0.52 - diffFactor * 0.24 - overdrive * 0.05);
-    const maxInt = Math.max(minInt + 0.1, 0.76 - diffFactor * 0.34 - overdrive * 0.07);
+    const minInt = Math.max(0.24, 0.54 - diffFactor * 0.22 - overdrive * 0.08);
+    const maxInt = Math.max(minInt + 0.11, 0.8 - diffFactor * 0.34 - overdrive * 0.12);
     return minInt + Math.random() * (maxInt - minInt);
   };
 
@@ -86,7 +86,7 @@ export function createBottleStreakGame(
     const prevWasBomb = targets.length > 0 && targets[targets.length - 1].kind === 'bomb';
     let kind: TargetItem['kind'] = 'bottle';
     const roll = Math.random();
-    const bombChance = Math.min(0.38, 0.14 + diffFactor * 0.18 + overdrive * 0.05);
+    const bombChance = Math.min(0.32, 0.13 + diffFactor * 0.14 + overdrive * 0.05);
     if (bottlesBroken >= 2 && !prevWasBomb && roll < bombChance) {
       kind = 'bomb';
     } else if (roll > 0.87) {
@@ -300,7 +300,7 @@ export function createBottleStreakGame(
     }
 
     baseSpeed = getAheadSpan() / getTravelTimeSec(); // identical screen-crossing time across devices
-    const burstMult = turboTimer > 0 ? 1.24 + Math.min(0.2, difficulty.tier * 0.04 + overdrive * 0.04) : 1;
+    const burstMult = turboTimer > 0 ? 1.18 + Math.min(0.1, difficulty.tier * 0.02 + overdrive * 0.02) : 1;
     const targetSpeed = baseSpeed * burstMult;
     scrollSpeed += (targetSpeed - scrollSpeed) * Math.min(1, dt * 4.5);
 

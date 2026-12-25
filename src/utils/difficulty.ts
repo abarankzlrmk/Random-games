@@ -1,37 +1,28 @@
 import { getCurrentLang, TRANSLATIONS } from '../i18n/translations';
 
 export const PHASE_THRESHOLDS = [
-  { progress: 6, score: 600, elapsed: 10 },
-  { progress: 13, score: 1800, elapsed: 22 },
+  { progress: 10, score: 1200, elapsed: 18 },
   { progress: 22, score: 3800, elapsed: 38 },
-  { progress: 34, score: 6500, elapsed: 56 },
+  { progress: 36, score: 8000, elapsed: 62 },
+  { progress: 52, score: 14000, elapsed: 90 },
 ] as const;
 
 /**
- * Returns a lively 0..1 difficulty escalation factor combining player progress,
- * score, and survival time — with crisp step bumps at milestone thresholds.
+ * Smooth, steady 0..1 difficulty escalation over ~90-100s of active play.
+ * Progress and survival time lead the ramp so high combo multipliers
+ * don't cause sudden, unfair speed spikes early in a run.
  */
 export function getDifficultyFactor(
   progress: number,
   timeElapsed: number,
   score = 0
 ): number {
-  const progPart = Math.min(1, progress / 36);
-  const scorePart = Math.min(1, score / 7500);
-  const timePart = Math.min(1, timeElapsed / 60);
+  const progPart = Math.min(1, progress / 55);
+  const timePart = Math.min(1, timeElapsed / 95);
+  const scorePart = Math.min(1, score / 16000);
 
-  const peak = Math.max(progPart, scorePart, timePart * 0.85);
-  const avg = (progPart + scorePart + timePart) / 3;
-  const base = Math.pow(peak * 0.76 + avg * 0.24, 0.88);
-
-  let bumps = 0;
-  for (const t of PHASE_THRESHOLDS) {
-    if (progress >= t.progress || score >= t.score || timeElapsed >= t.elapsed) {
-      bumps += 0.05;
-    }
-  }
-
-  return Math.min(1, Math.max(0, base + bumps));
+  const combined = progPart * 0.5 + timePart * 0.35 + scorePart * 0.15;
+  return Math.min(1, Math.max(0, Math.pow(combined, 1.12)));
 }
 
 function parseHex(hex: string): [number, number, number] {
@@ -75,20 +66,20 @@ export function getEscalatedAccent(baseHex: string, tier: number, combo: number)
 }
 
 /**
- * Returns continuous post-Tier-4 overdrive escalation (0 up to Tier 4,
- * then smoothly rises 0..2.0 with score, progress, and survival time)
- * so high-score runs keep getting genuinely harder instead of plateauing.
+ * Smooth asymptotic post-Tier-4 overdrive escalation (0 -> ~0.95) for long,
+ * high-score runs. Keeps ramping gradually past 90s without ever jumping
+ * into physically impossible speeds.
  */
 export function getOverdriveFactor(
   progress: number,
   timeElapsed: number,
   score = 0
 ): number {
-  const progOver = Math.max(0, (progress - 30) / 40);
-  const scoreOver = Math.max(0, (score - 5500) / 9000);
-  const timeOver = Math.max(0, (timeElapsed - 50) / 70);
-  const raw = Math.max(progOver, scoreOver, timeOver * 0.85);
-  return Math.min(2.0, Math.pow(raw, 0.88));
+  const progOver = Math.max(0, (progress - 45) / 85);
+  const timeOver = Math.max(0, (timeElapsed - 80) / 130);
+  const scoreOver = Math.max(0, (score - 14000) / 35000);
+  const raw = progOver * 0.5 + timeOver * 0.35 + scoreOver * 0.15;
+  return raw <= 0 ? 0 : 1 - Math.exp(-raw * 1.35);
 }
 
 export interface DifficultyUpdateResult {

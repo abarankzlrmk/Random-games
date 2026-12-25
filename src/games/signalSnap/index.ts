@@ -57,25 +57,25 @@ export function createSignalSnapGame(
   let resultPause = 0;
   let lastReactionMs: number | null = null;
   let reactionTimes: number[] = [];
-  let deadlineSec = 0.68;
+  let deadlineSec = 0.74;
 
   const isEn = () => getCurrentLang() === 'en';
 
   function startRound(): void {
     roundState = 'arming';
     litCount = 0;
-    lightTimer = Math.max(0.11, 0.28 - diffFactor * 0.13 - overdrive * 0.03);
-    // Unpredictable hold duration: gets sharper & trickier (can snap quickly or drag out to bait false starts)
-    const minHold = Math.max(0.26, 0.55 - diffFactor * 0.24 - overdrive * 0.04);
-    const maxExtra = Math.max(0.75, 1.45 - diffFactor * 0.35 + (roundsCleared >= 8 ? 0.35 : 0));
+    lightTimer = Math.max(0.15, 0.34 - diffFactor * 0.14 - overdrive * 0.05);
+    // Smoothly gets trickier: wider unpredictable hold timing as rounds progress
+    const minHold = Math.max(0.32, 0.58 - diffFactor * 0.2 - overdrive * 0.06);
+    const maxExtra = Math.max(0.8, 1.4 - diffFactor * 0.25 + (roundsCleared >= 10 ? 0.3 : 0));
     holdTimer = minHold + Math.random() * maxExtra;
     fakeFlashTimer = 0;
     fakesUsed = 0;
     goElapsed = 0;
-    // Keeps tightening past Tier 4 down to a genuine pro-reflex 195ms ceiling!
+    // Smooth ramp from 740ms down to a fair, high-skill 235ms master ceiling
     deadlineSec = Math.max(
-      0.195,
-      0.68 - Math.min(0.32, roundsCleared * 0.022) - diffFactor * 0.13 - overdrive * 0.055
+      0.235,
+      0.74 - Math.min(0.28, roundsCleared * 0.015) - diffFactor * 0.15 - overdrive * 0.08
     );
   }
 
@@ -189,7 +189,7 @@ export function createSignalSnapGame(
 
       callbacks.onScoreChange(score, combo, mult);
       roundState = 'result';
-      resultPause = Math.max(0.22, 0.52 - diffFactor * 0.22 - overdrive * 0.05);
+      resultPause = Math.max(0.28, 0.54 - diffFactor * 0.2 - overdrive * 0.06);
     }
   }
 
@@ -223,24 +223,24 @@ export function createSignalSnapGame(
         if (litCount >= 5) {
           roundState = 'holding';
         } else {
-          lightTimer = Math.max(0.11, 0.34 - diffFactor * 0.18 - overdrive * 0.04);
+          lightTimer = Math.max(0.15, 0.36 - diffFactor * 0.16 - overdrive * 0.05);
         }
       }
     } else if (roundState === 'holding') {
       holdTimer -= dt;
-      // Amber feints escalate with tier/rounds (up to 2 feints per hold at high difficulty!)
-      const maxFakes = difficulty.tier >= 3 || roundsCleared >= 12 ? 2 : 1;
-      const feintRate = 1.6 + diffFactor * 1.4 + overdrive * 0.6;
+      // Amber feints scale smoothly with tier (2 feints only in Tier 4+)
+      const maxFakes = difficulty.tier >= 4 || roundsCleared >= 18 ? 2 : 1;
+      const feintRate = 1.0 + diffFactor * 0.9 + overdrive * 0.45;
       if (
         fakesUsed < maxFakes &&
         fakeFlashTimer <= 0 &&
-        (difficulty.tier >= 1 || roundsCleared >= 3) &&
-        holdTimer > 0.28 &&
-        holdTimer < 1.15 &&
+        (difficulty.tier >= 1 || roundsCleared >= 5) &&
+        holdTimer > 0.32 &&
+        holdTimer < 1.05 &&
         Math.random() < dt * feintRate
       ) {
         fakesUsed += 1;
-        fakeFlashTimer = Math.max(0.14, 0.22 - diffFactor * 0.06);
+        fakeFlashTimer = Math.max(0.17, 0.23 - diffFactor * 0.05);
         arcadeAudio.playWarningTick(0.5);
       }
       if (holdTimer <= 0) {

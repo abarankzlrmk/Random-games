@@ -61,7 +61,7 @@ export function createEchoGridGame(
   let targets: ActiveCell[] = [];
 
   const isEn = () => getCurrentLang() === 'en';
-  const getStepDuration = () => Math.max(0.088, 0.33 - diffFactor * 0.19 - overdrive * 0.052);
+  const getStepDuration = () => Math.max(0.13, 0.35 - diffFactor * 0.175 - overdrive * 0.045);
   const getCurrentCellIndex = () => SCAN_ORDER[scanPos];
 
   function getGridGeom() {
@@ -94,9 +94,9 @@ export function createEchoGridGame(
     }
     if (candidates.length === 0) return;
     const pick = candidates[Math.floor(Math.random() * candidates.length)];
-    // Forces first-pass catches at high speeds
-    const loopsAllowed = Math.max(10.2, 14.5 - diffFactor * 3.5 - overdrive * 0.8);
-    const maxLife = Math.max(1.3, getStepDuration() * loopsAllowed);
+    // Smoothly tightens while always giving >1.3 full loops so spawns never feel unfair
+    const loopsAllowed = Math.max(12.0, 15.0 - diffFactor * 2.2 - overdrive * 0.8);
+    const maxLife = Math.max(1.75, getStepDuration() * loopsAllowed);
     targets.push({
       index: pick,
       life: maxLife,
@@ -177,7 +177,7 @@ export function createEchoGridGame(
       }
 
       // Reverse scan direction periodically at higher tiers for spice
-      const reverseEvery = difficulty.tier >= 4 ? 3 : 4;
+      const reverseEvery = difficulty.tier >= 4 ? 4 : 5;
       if (difficulty.tier >= 2 && hits % reverseEvery === 0) {
         scanDir *= -1;
         texts.spawn(width / 2, height * 0.2, isEn() ? 'REVERSE!' : 'TERS YÖN!', '#f59e0b', 1.05);
@@ -185,8 +185,8 @@ export function createEchoGridGame(
 
       callbacks.onScoreChange(score, combo, mult);
       spawnTarget(true);
-      const maxTargets = difficulty.tier >= 4 ? 3 : 2;
-      if (difficulty.tier >= 2 && targets.length < maxTargets && Math.random() < 0.45 + overdrive * 0.12) {
+      const maxTargets = overdrive > 0.45 ? 3 : 2;
+      if (difficulty.tier >= 2 && targets.length < maxTargets && Math.random() < 0.38 + overdrive * 0.14) {
         spawnTarget(true);
       }
     } else {

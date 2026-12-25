@@ -123,7 +123,7 @@ export function createPerfectStackGame(
       color,
       shade,
     };
-    activeSweepsPerSec = Math.min(3.05, 0.78 + diffFactor * 1.42 + overdrive * 0.58); // keeps accelerating into overdrive!
+    activeSweepsPerSec = Math.min(2.35, 0.76 + diffFactor * 1.02 + overdrive * 0.57); // smooth 0.76 -> 1.78 -> 2.35 ceiling
     // Alternating rhythm speed layers starting at tier >= 1
     isRhythmLayer =
       (difficulty.tier >= 3 && levels % 2 === 1) ||
@@ -216,8 +216,8 @@ export function createPerfectStackGame(
     levels += 1;
 
     const perfectTolerance = Math.max(
-      3.5,
-      Math.round(baseWidth * (0.036 - diffFactor * 0.008 - overdrive * 0.003))
+      4.5,
+      Math.round(baseWidth * (0.036 - diffFactor * 0.006 - overdrive * 0.002))
     );
     if (absDiff <= perfectTolerance) {
       // Exact alignment!
@@ -367,9 +367,9 @@ export function createPerfectStackGame(
 
       let dynamicMult = 1;
       if (isRhythmLayer && phase === 'playing') {
-        // Brisk sweep on outer edges -> snappy surge as difficulty rises
+        // Gentle sweep contrast that remains trackable at high speed
         const distNorm = Math.min(1, Math.abs(active.x - top.x) / Math.max(80, maxOffset));
-        dynamicMult = 0.74 + distNorm * (0.82 + diffFactor * 0.34);
+        dynamicMult = 0.8 + distNorm * (0.64 + diffFactor * 0.22);
       }
 
       const sweepDistance = Math.max(88, maxOffset * 2);

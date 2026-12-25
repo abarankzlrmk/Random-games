@@ -84,7 +84,7 @@ export function createOverchargeGaugeGame(
   };
 
   function relocateSweetSpot(preferAheadOfDir = false): void {
-    sweetWidth = Math.max(0.075, 0.21 - Math.pow(diffFactor, 1.1) * 0.115 - overdrive * 0.022);
+    sweetWidth = Math.max(0.095, 0.21 - Math.pow(diffFactor, 1.15) * 0.088 - overdrive * 0.027);
     let next = sweetCenter;
     for (let i = 0; i < 20; i++) {
       const cand = 0.13 + Math.random() * 0.58; // safely inside [0.13, 0.71]
@@ -279,8 +279,8 @@ export function createOverchargeGaugeGame(
     if (phase === 'gameover') return;
     if (hitStop.consume(dt)) return;
 
-    // Smooth, relentless needle speed scaling into overdrive (0.62 -> 2.35 sweeps/s)
-    needleSpeed = Math.min(2.35, 0.62 + Math.pow(diffFactor, 1.1) * 1.18 + overdrive * 0.42);
+    // Smooth, trackable needle speed scaling: 0.58 -> 1.42 (Tier 4) -> 1.85 (master overdrive)
+    needleSpeed = Math.min(1.85, 0.58 + Math.pow(diffFactor, 1.15) * 0.84 + overdrive * 0.43);
     needlePos += needleDir * needleSpeed * dt;
 
     // Only arm red-wall penalty once the needle actually sweeps rightward PAST the sweet spot
@@ -288,9 +288,9 @@ export function createOverchargeGaugeGame(
       armedRedWall = true;
     }
 
-    // Sweet-spot drift begins gently at tier 1 and escalates strongly in late game
-    if (phase === 'playing' && difficulty.tier >= 1) {
-      const driftSpeed = 0.05 + (difficulty.tier - 1) * 0.042 + overdrive * 0.055;
+    // Gentle sweet-spot drift starts at tier 2 and builds smoothly in late game
+    if (phase === 'playing' && difficulty.tier >= 2) {
+      const driftSpeed = 0.045 + (difficulty.tier - 2) * 0.032 + overdrive * 0.042;
       sweetCenter += driftDir * driftSpeed * dt;
       const minC = 0.12 + sweetWidth / 2;
       const maxC = RED_ZONE_START - 0.04 - sweetWidth / 2;
@@ -303,9 +303,9 @@ export function createOverchargeGaugeGame(
       }
     }
 
-    // Core Pressure buildup during active play (intensifies into overdrive)
+    // Core Pressure buildup during active play (steady escalation into overdrive)
     if (phase === 'playing') {
-      const pressureRate = 0.15 + Math.pow(diffFactor, 1.1) * 0.28 + overdrive * 0.13;
+      const pressureRate = 0.13 + Math.pow(diffFactor, 1.15) * 0.22 + overdrive * 0.1;
       pressure = Math.min(1, pressure + pressureRate * dt);
 
       if (pressure >= 0.72) {

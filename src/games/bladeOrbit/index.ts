@@ -119,10 +119,10 @@ export function createBladeOrbitGame(
     const preCount = Math.min(8, Math.min(maxTotalBlades - 7, 2 + stageNum));
     bladesLeft = Math.min(maxTotalBlades - preCount, 6 + Math.floor(stageNum * 0.8));
 
-    baseSpeed = Math.min(6.8, 2.1 + stageNum * 0.28 + diffFactor * 1.05 + overdrive * 0.85);
+    baseSpeed = Math.min(5.2, 2.05 + stageNum * 0.2 + diffFactor * 0.85 + overdrive * 0.8);
     currentSpeed = baseSpeed * (stageNum % 2 === 0 ? -1 : 1);
     targetSpeed = currentSpeed;
-    patternTimer = Math.max(0.5, 1.8 - stageNum * 0.11 - overdrive * 0.14 + Math.random() * 0.45);
+    patternTimer = Math.max(0.7, 1.95 - stageNum * 0.08 - overdrive * 0.12 + Math.random() * 0.5);
     reverseWarningTimer = 0;
     pendingReverseSpeed = 0;
     stuck = [];
@@ -354,20 +354,20 @@ export function createBladeOrbitGame(
       } else {
         patternTimer -= dt;
         if (patternTimer <= 0) {
-          const liveBase = Math.min(7.2, baseSpeed + diffFactor * 0.95 + overdrive * 0.75);
+          const liveBase = Math.min(5.4, baseSpeed + diffFactor * 0.65 + overdrive * 0.65);
           const roll = Math.random();
-          if (roll < 0.42) {
-            reverseWarningTimer = Math.max(0.14, 0.22 - stage * 0.008);
+          if (roll < 0.38) {
+            reverseWarningTimer = Math.max(0.18, 0.24 - stage * 0.005);
             pendingReverseSpeed =
-              -Math.sign(targetSpeed || 1) * liveBase * (1.02 + Math.random() * 0.48);
+              -Math.sign(targetSpeed || 1) * liveBase * (0.98 + Math.random() * 0.36);
             arcadeAudio.playWarningTick(0.55);
-          } else if (roll < 0.76) {
+          } else if (roll < 0.72) {
             targetSpeed =
-              Math.sign(targetSpeed || 1) * liveBase * (1.32 + Math.random() * 0.45);
+              Math.sign(targetSpeed || 1) * liveBase * (1.2 + Math.random() * 0.24);
           } else {
-            targetSpeed = Math.sign(targetSpeed || 1) * liveBase * 0.58;
+            targetSpeed = Math.sign(targetSpeed || 1) * liveBase * 0.64;
           }
-          patternTimer = Math.max(0.48, 1.8 - stage * 0.12 - overdrive * 0.15 + Math.random() * 0.48);
+          patternTimer = Math.max(0.68, 1.95 - stage * 0.09 - overdrive * 0.12 + Math.random() * 0.5);
         }
       }
     }

@@ -69,10 +69,10 @@ export function createTwinLaneGame(
     return width / 2 + (ln - 0.5) * lw;
   };
   const getPlayerY = () => Math.min(height - 92, height * 0.76);
-  const getScrollSpeed = () => height * (0.6 + diffFactor * 0.92 + overdrive * 0.36);
+  const getScrollSpeed = () => height * (0.56 + diffFactor * 0.64 + overdrive * 0.32);
 
   function spawnNext(): void {
-    const flipChance = Math.min(0.85, 0.62 + diffFactor * 0.18 + overdrive * 0.05);
+    const flipChance = Math.min(0.8, 0.6 + diffFactor * 0.15 + overdrive * 0.05);
     const targetLane: 0 | 1 =
       Math.random() < flipChance ? (lastBarrierLane === 0 ? 1 : 0) : lastBarrierLane;
     lastBarrierLane = targetLane;
@@ -96,7 +96,7 @@ export function createTwinLaneGame(
       });
     }
 
-    const baseInterval = Math.max(0.19, 0.7 - diffFactor * 0.4 - overdrive * 0.1);
+    const baseInterval = Math.max(0.26, 0.74 - diffFactor * 0.36 - overdrive * 0.12);
     spawnTimer = baseInterval * (0.86 + Math.random() * 0.28);
   }
 

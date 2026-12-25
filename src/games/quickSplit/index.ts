@@ -26,34 +26,34 @@ interface ComparisonPair {
 
 function generatePair(level: number): ComparisonPair {
   const makeExpr = (tier: number): { text: string; val: number } => {
-    const modeCount = tier < 3 ? 2 : tier < 14 ? 3 : 4;
+    const modeCount = tier < 6 ? 2 : tier < 22 ? 3 : 4;
     const mode = Math.floor(Math.random() * modeCount);
     if (mode === 0) {
-      const a = 14 + Math.floor(Math.random() * (35 + tier * 7));
-      const b = 6 + Math.floor(Math.random() * (25 + tier * 5));
+      const a = 12 + Math.floor(Math.random() * (32 + tier * 5));
+      const b = 5 + Math.floor(Math.random() * (22 + tier * 3));
       return { text: `${a} + ${b}`, val: a + b };
     }
     if (mode === 1) {
-      const a = 45 + Math.floor(Math.random() * (55 + tier * 6));
-      const b = 9 + Math.floor(Math.random() * (32 + Math.min(45, tier * 2)));
+      const a = 42 + Math.floor(Math.random() * (50 + tier * 4));
+      const b = 8 + Math.floor(Math.random() * (28 + Math.min(36, tier * 1.5)));
       return { text: `${a} - ${b}`, val: a - b };
     }
     if (mode === 2) {
-      const a = 4 + Math.floor(Math.random() * Math.min(12, 6 + Math.floor(tier / 3)));
-      const b = 4 + Math.floor(Math.random() * Math.min(11, 7 + Math.floor(tier / 4)));
+      const a = 4 + Math.floor(Math.random() * Math.min(10, 5 + Math.floor(tier / 5)));
+      const b = 4 + Math.floor(Math.random() * Math.min(9, 6 + Math.floor(tier / 6)));
       return { text: `${a} × ${b}`, val: a * b };
     }
-    // Late-game combo expression: a × b - c
-    const a = 5 + Math.floor(Math.random() * 8);
-    const b = 5 + Math.floor(Math.random() * 8);
-    const c = 4 + Math.floor(Math.random() * 16);
+    // Deep-run expression: a × b - c with crisp readable numbers
+    const a = 3 + Math.floor(Math.random() * 6);
+    const b = 3 + Math.floor(Math.random() * 5);
+    const c = 3 + Math.floor(Math.random() * 10);
     return { text: `${a}×${b} - ${c}`, val: a * b - c };
   };
 
   let L = makeExpr(level);
   let R = makeExpr(level);
-  // Narrow the value difference at higher levels so comparisons get genuinely close!
-  const maxSpread = Math.max(3, 18 - Math.floor(level * 0.65));
+  // Narrow the value difference gradually so comparisons get closer without unfair jumps
+  const maxSpread = Math.max(4, 20 - Math.floor(level * 0.45));
   let guard = 0;
   while ((L.val === R.val || Math.abs(L.val - R.val) > maxSpread) && guard < 28) {
     R = makeExpr(level);
@@ -104,7 +104,7 @@ export function createQuickSplitGame(
 
   function nextPair(): void {
     pair = generatePair(solved);
-    maxTimer = Math.max(0.72, 3.0 - solved * 0.078 - overdrive * 0.16);
+    maxTimer = Math.max(1.05, 3.2 - solved * 0.048 - overdrive * 0.38);
     timer = maxTimer;
   }
 

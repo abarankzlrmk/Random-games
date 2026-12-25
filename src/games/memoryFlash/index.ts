@@ -73,16 +73,16 @@ export function createMemoryFlashGame(
 
   function startRound(): void {
     round += 1;
-    const count = Math.min(11, 3 + Math.floor((round - 1) / 2));
+    const count = Math.min(10, 3 + Math.floor((round - 1) / 2));
     pattern = new Set<number>();
     picked = new Set<number>();
     wrongCell = -1;
     while (pattern.size < count) {
       pattern.add(Math.floor(Math.random() * 16));
     }
-    showTimer = Math.max(0.36, 1.3 - round * 0.068);
-    const minTapTime = 2.0 + Math.max(0, count - 5) * 0.22;
-    inputMaxTime = Math.max(minTapTime, 5.8 - round * 0.22);
+    showTimer = Math.max(0.5, 1.35 - round * 0.045);
+    const minTapTime = 2.6 + Math.max(0, count - 5) * 0.28;
+    inputMaxTime = Math.max(minTapTime, 6.2 - round * 0.14);
     inputTimer = inputMaxTime;
     phase = 'showing';
     arcadeAudio.playTick();

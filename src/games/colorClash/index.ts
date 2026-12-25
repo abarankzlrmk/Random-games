@@ -88,9 +88,9 @@ export function createColorClashGame(
     wordColor = COLORS[wordIdx];
     inkColor = COLORS[inkIdx];
     isMatch = match;
-    // Escalates down to a genuine rapid-fire 460ms pro Stroop ceiling
-    const baseDur = Math.max(0.46, 2.05 - diffFactor * 1.25 - overdrive * 0.32);
-    cardDuration = firstCard ? Math.max(2.4, baseDur) : baseDur;
+    // Smooth ramp from 2.15s down to ~1.0s (Tier 4) and 660ms master Stroop ceiling
+    const baseDur = Math.max(0.66, 2.15 - diffFactor * 1.15 - overdrive * 0.34);
+    cardDuration = firstCard ? Math.max(2.5, baseDur) : baseDur;
     firstCard = false;
     cardTimer = cardDuration;
     cardPop = 1;

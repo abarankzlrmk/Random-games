@@ -82,7 +82,7 @@ export function createRazorGapGame(
   };
   const getMinReachableSpacing = () =>
     Math.max(getGateWidth() * 2.7, getOrbVisualRadius() * 4.4, getAheadSpan() * 0.195);
-  const getGateIntervalSec = () => Math.max(0.36, 1.02 - diffFactor * 0.52 - overdrive * 0.12);
+  const getGateIntervalSec = () => Math.max(0.45, 1.05 - diffFactor * 0.45 - overdrive * 0.15);
 
   function pickSpeedKind(): GateSpeedKind {
     const r = Math.random();
@@ -177,18 +177,18 @@ export function createRazorGapGame(
   ): Gate {
     // Proportional passable floor so Mobile & PC share exact gap-to-orb ratio
     const hitD = getOrbHitRadius() * 2;
-    const minPassableGap = hitD * 2.15;
-    const maxGap = Math.max(minPassableGap, hitD * (5.25 - diffFactor * 2.5 - overdrive * 0.45));
+    const minPassableGap = hitD * 2.35;
+    const maxGap = Math.max(minPassableGap, hitD * (5.3 - diffFactor * 2.15 - overdrive * 0.65));
     const speedKind = forcedSpeedKind ?? pickSpeedKind();
     lastSpeedKind = speedKind;
 
-    const baseJawSpeed = 2.45 + diffFactor * 3.25 + overdrive * 1.05;
-    const speedMult = speedKind === 'slow' ? 0.62 : speedKind === 'fast' ? 1.48 : 1.0;
+    const baseJawSpeed = 2.4 + diffFactor * 2.45 + overdrive * 1.05;
+    const speedMult = speedKind === 'slow' ? 0.64 : speedKind === 'fast' ? 1.38 : 1.0;
 
-    // Vertical drift starts mid-game and gets livelier at high tiers
+    // Readable vertical drift starts mid-game and stays fair on fast gates
     const oscAmp =
       !isPairMember && difficulty.tier >= 1
-        ? Math.min(speedKind === 'fast' ? 18 : 26, (maxGap - hitD * 1.65) * 0.42)
+        ? Math.min(speedKind === 'fast' ? 14 : 21, (maxGap - hitD * 1.75) * 0.36)
         : 0;
 
     return {
@@ -288,8 +288,8 @@ export function createRazorGapGame(
 
     if (dashCooldown > 0) return;
 
-    dashTimer = 0.15;
-    dashCooldown = Math.max(0.14, 0.21 - diffFactor * 0.05 - overdrive * 0.02);
+    dashTimer = 0.16;
+    dashCooldown = Math.max(0.16, 0.21 - diffFactor * 0.035 - overdrive * 0.015);
     arcadeAudio.playShot(difficulty.tier);
     particles.burst(orbX - 10, getCenterY(), getEscalatedAccent(ACCENT, difficulty.tier, combo), 10, 'spark', 170);
   }

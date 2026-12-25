@@ -85,10 +85,10 @@ export function createPulseLockGame(
       }
     }
     targetAngle = next;
-    // Shrink smoothly down to a sharp 12.6 deg (0.22 rad) overdrive floor
-    targetSpan = Math.max(0.22, 0.86 - diffFactor * 0.54 - overdrive * 0.11);
-    const speedJitter = difficulty.tier >= 2 ? 0.93 + Math.random() * 0.18 : 1;
-    angularSpeed = Math.min(9.4, (2.9 + diffFactor * 4.4 + overdrive * 1.45) * speedJitter);
+    // Shrink smoothly from 49 deg down to a fair, high-skill 16.6 deg (0.29 rad) master floor
+    targetSpan = Math.max(0.29, 0.86 - diffFactor * 0.46 - overdrive * 0.11);
+    const speedJitter = difficulty.tier >= 4 ? 0.96 + Math.random() * 0.08 : 1;
+    angularSpeed = Math.min(7.3, (2.85 + diffFactor * 3.0 + overdrive * 1.45) * speedJitter);
     direction *= -1;
     spinAccum = 0;
     feintTimer = 0;
