@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   Crown,
+  Info,
   LayoutGrid,
   Radio,
   Swords,
@@ -25,6 +26,8 @@ interface ModePickerModalProps {
   onOpenCup: () => void;
 }
 
+type ModeInfoId = 'rush' | 'koth' | 'gauntlet' | 'cup';
+
 function formatMinSec(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
@@ -41,6 +44,7 @@ export function ModePickerModal({
   const { t, lang } = useLanguage();
   const [rushSlot, setRushSlot] = useState(() => getCurrentHourlyRushSlot());
   const [kothSession, setKothSession] = useState(() => getCurrentKothSession());
+  const [openInfo, setOpenInfo] = useState<ModeInfoId | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -64,6 +68,51 @@ export function ModePickerModal({
   const pick = (fn: () => void) => {
     onClose();
     fn();
+  };
+
+  const toggleInfo = (id: ModeInfoId) => {
+    setOpenInfo((prev) => (prev === id ? null : id));
+  };
+
+  const infoTexts: Record<ModeInfoId, string> = {
+    rush:
+      lang === 'en'
+        ? 'A shared game rotates every hour. Every run adds to your cumulative hourly total on the live scoreboard.'
+        : 'Her saat başı ortak bir oyun seçilir. Yandıkça tur skorun saatlik toplamına eklenir; canlı tabloda zirve için durmadan puan kas.',
+    koth:
+      lang === 'en'
+        ? 'Everyone competes on the same 1-hour game. Your single highest run claims the crown before the hour resets.'
+        : 'Herkes 1 saat boyunca aynı oyunda yarışır. Süre bitmeden en yüksek tek tur skorunu yapan tacı alır; istediğin kadar tekrar dene.',
+    gauntlet:
+      lang === 'en'
+        ? 'Play today’s 4 shared games back-to-back until you fail each stage. Combined score ranks on the daily board.'
+        : 'Günün 4 ortak oyununu art arda oyna. Her oyunda yanana kadar topladığın puanlar birleşir ve günlük sıralamaya yazılır.',
+    cup:
+      lang === 'en'
+        ? 'A fixed 5-game weekly tournament. You only get 3 total attempts — your highest run counts on the cup standings.'
+        : 'Haftanın sabit 5 oyunluk turnuvası. Toplam sadece 3 deneme hakkın var; en yüksek toplam skorun kupa tablosuna işlenir.',
+  };
+
+  const renderInfoButton = (id: ModeInfoId) => {
+    const active = openInfo === id;
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleInfo(id);
+        }}
+        aria-label={lang === 'en' ? 'Mode info' : 'Mod bilgisi'}
+        title={lang === 'en' ? 'How to play' : 'Nasıl oynanır?'}
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+          active
+            ? 'border-amber-500/60 bg-amber-500/20 text-amber-700 dark:text-amber-300'
+            : 'border-zinc-300/80 dark:border-zinc-700 bg-zinc-100/80 dark:bg-zinc-800/80 text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
+        }`}
+      >
+        <Info className="h-3.5 w-3.5" />
+      </button>
+    );
   };
 
   return (
@@ -105,60 +154,80 @@ export function ModePickerModal({
             <div className="mb-2.5 px-0.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
               {lang === 'en' ? 'Live Arenas' : 'Canlı Arenalar'}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-start">
               {/* Skor Yarışı (1H Cumulative) */}
-              <button
-                type="button"
-                onClick={() => pick(onOpenLive)}
-                className="group flex items-center justify-between gap-3 rounded-xl border border-amber-500/35 hover:border-amber-500/70 bg-white/80 dark:bg-zinc-900/75 p-3.5 text-left transition-all"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                    <Radio className="h-5 w-5 animate-pulse" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display text-sm font-bold truncate">
-                        {lang === 'en' ? 'Score Rush' : 'Skor Yarışı'}
-                      </span>
-                      <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                        {formatCountdown(rushSlot.msRemaining)}
-                      </span>
+              <div className="rounded-xl border border-amber-500/35 hover:border-amber-500/70 bg-white/80 dark:bg-zinc-900/75 transition-all overflow-hidden">
+                <div className="flex items-center gap-2 p-3.5">
+                  <button
+                    type="button"
+                    onClick={() => pick(onOpenLive)}
+                    className="group flex flex-1 items-center justify-between gap-2.5 min-w-0 text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                        <Radio className="h-5 w-5 animate-pulse" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-display text-sm font-bold truncate">
+                            {lang === 'en' ? 'Score Rush' : 'Skor Yarışı'}
+                          </span>
+                          <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                            {formatCountdown(rushSlot.msRemaining)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                          {t.games[rushSlot.game.id].title} · {lang === 'en' ? 'Hourly total' : 'Saatlik toplam'}
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                      {t.games[rushSlot.game.id].title} · {lang === 'en' ? 'Hourly total' : 'Saatlik toplam'}
-                    </p>
-                  </div>
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-amber-500 transition-colors" />
+                  </button>
+                  {renderInfoButton('rush')}
                 </div>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-amber-500 transition-colors" />
-              </button>
+                {openInfo === 'rush' && (
+                  <div className="border-t border-amber-500/20 bg-amber-500/8 px-3.5 py-2.5 text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-300">
+                    {infoTexts.rush}
+                  </div>
+                )}
+              </div>
 
               {/* Tepenin Kralı (1H Best Run) */}
-              <button
-                type="button"
-                onClick={() => pick(onOpenKoth)}
-                className="group flex items-center justify-between gap-3 rounded-xl border border-amber-500/35 hover:border-amber-500/70 bg-white/80 dark:bg-zinc-900/75 p-3.5 text-left transition-all"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                    <Crown className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display text-sm font-bold truncate">
-                        {lang === 'en' ? 'King of the Hill' : 'Tepenin Kralı'}
-                      </span>
-                      <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                        {formatMinSec(kothSession.secRemaining)}
-                      </span>
+              <div className="rounded-xl border border-amber-500/35 hover:border-amber-500/70 bg-white/80 dark:bg-zinc-900/75 transition-all overflow-hidden">
+                <div className="flex items-center gap-2 p-3.5">
+                  <button
+                    type="button"
+                    onClick={() => pick(onOpenKoth)}
+                    className="group flex flex-1 items-center justify-between gap-2.5 min-w-0 text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                        <Crown className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-display text-sm font-bold truncate">
+                            {lang === 'en' ? 'King of the Hill' : 'Tepenin Kralı'}
+                          </span>
+                          <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                            {formatMinSec(kothSession.secRemaining)}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                          {t.games[kothSession.game.id].title} · {lang === 'en' ? 'Best run' : 'En iyi tur'}
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                      {t.games[kothSession.game.id].title} · {lang === 'en' ? 'Best run' : 'En iyi tur'}
-                    </p>
-                  </div>
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-amber-500 transition-colors" />
+                  </button>
+                  {renderInfoButton('koth')}
                 </div>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-amber-500 transition-colors" />
-              </button>
+                {openInfo === 'koth' && (
+                  <div className="border-t border-amber-500/20 bg-amber-500/8 px-3.5 py-2.5 text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-300">
+                    {infoTexts.koth}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -167,57 +236,77 @@ export function ModePickerModal({
             <div className="mb-2.5 px-0.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
               {lang === 'en' ? 'Tournaments & Series' : 'Turnuva & Seriler'}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-start">
               {/* Günlük Maraton */}
-              <button
-                type="button"
-                onClick={() => pick(onOpenGauntlet)}
-                className="group flex items-center justify-between gap-3 rounded-xl border border-zinc-400/40 dark:border-zinc-800 hover:border-zinc-500 dark:hover:border-zinc-600 bg-white/80 dark:bg-zinc-900/75 p-3.5 text-left transition-all"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-700 dark:text-rose-300">
-                    <Swords className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="font-display text-sm font-bold truncate block">
-                      {t.gauntletTitle}
-                    </span>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                      {dailyGauntletRec && dailyGauntletRec.bestScore > 0
-                        ? `${lang === 'en' ? 'Best' : 'En iyi'}: ${formatNumber(dailyGauntletRec.bestScore, lang)}`
-                        : t.gauntletSub}
-                    </p>
-                  </div>
+              <div className="rounded-xl border border-zinc-400/40 dark:border-zinc-800 hover:border-zinc-500 dark:hover:border-zinc-600 bg-white/80 dark:bg-zinc-900/75 transition-all overflow-hidden">
+                <div className="flex items-center gap-2 p-3.5">
+                  <button
+                    type="button"
+                    onClick={() => pick(onOpenGauntlet)}
+                    className="group flex flex-1 items-center justify-between gap-2.5 min-w-0 text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                        <Swords className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="font-display text-sm font-bold truncate block">
+                          {t.gauntletTitle}
+                        </span>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                          {dailyGauntletRec && dailyGauntletRec.bestScore > 0
+                            ? `${lang === 'en' ? 'Best' : 'En iyi'}: ${formatNumber(dailyGauntletRec.bestScore, lang)}`
+                            : t.gauntletSub}
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-rose-500 transition-colors" />
+                  </button>
+                  {renderInfoButton('gauntlet')}
                 </div>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-rose-500 transition-colors" />
-              </button>
+                {openInfo === 'gauntlet' && (
+                  <div className="border-t border-rose-500/20 bg-rose-500/8 px-3.5 py-2.5 text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-300">
+                    {infoTexts.gauntlet}
+                  </div>
+                )}
+              </div>
 
               {/* Haftalık Kupa */}
-              <button
-                type="button"
-                onClick={() => pick(onOpenCup)}
-                className="group flex items-center justify-between gap-3 rounded-xl border border-zinc-400/40 dark:border-zinc-800 hover:border-zinc-500 dark:hover:border-zinc-600 bg-white/80 dark:bg-zinc-900/75 p-3.5 text-left transition-all"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                    <Trophy className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display text-sm font-bold truncate">
-                        {lang === 'en' ? 'Weekly Cup' : 'Haftalık Kupa'}
-                      </span>
-                      <span className="rounded-full bg-zinc-200 dark:bg-zinc-800 px-1.5 py-0.5 text-[10px] font-bold text-zinc-600 dark:text-zinc-300">
-                        {lang === 'en' ? '3 Tries' : '3 Hak'}
-                      </span>
+              <div className="rounded-xl border border-zinc-400/40 dark:border-zinc-800 hover:border-zinc-500 dark:hover:border-zinc-600 bg-white/80 dark:bg-zinc-900/75 transition-all overflow-hidden">
+                <div className="flex items-center gap-2 p-3.5">
+                  <button
+                    type="button"
+                    onClick={() => pick(onOpenCup)}
+                    className="group flex flex-1 items-center justify-between gap-2.5 min-w-0 text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                        <Trophy className="h-5 w-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-display text-sm font-bold truncate">
+                            {lang === 'en' ? 'Weekly Cup' : 'Haftalık Kupa'}
+                          </span>
+                          <span className="rounded-full bg-zinc-200 dark:bg-zinc-800 px-1.5 py-0.5 text-[10px] font-bold text-zinc-600 dark:text-zinc-300 shrink-0">
+                            {lang === 'en' ? '3 Tries' : '3 Hak'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                          {lang === 'en' ? '5-game weekly tournament' : '5 oyunluk haftalık turnuva'}
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                      {lang === 'en' ? '5-game weekly tournament' : '5 oyunluk haftalık turnuva'}
-                    </p>
-                  </div>
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-amber-500 transition-colors" />
+                  </button>
+                  {renderInfoButton('cup')}
                 </div>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-amber-500 transition-colors" />
-              </button>
+                {openInfo === 'cup' && (
+                  <div className="border-t border-amber-500/20 bg-amber-500/8 px-3.5 py-2.5 text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-300">
+                    {infoTexts.cup}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

@@ -61,8 +61,17 @@ export function createEchoGridGame(
   let targets: ActiveCell[] = [];
 
   const isEn = () => getCurrentLang() === 'en';
-  const getStepDuration = () => Math.max(0.13, 0.35 - diffFactor * 0.175 - overdrive * 0.045);
+  // Comfortable, readable start (460ms) -> smooth ramp to 220ms (Tier 4) -> 150ms master overdrive
+  const getStepDuration = () => Math.max(0.15, 0.46 - diffFactor * 0.24 - overdrive * 0.07);
   const getCurrentCellIndex = () => SCAN_ORDER[scanPos];
+  // Subtle magnetic dwell on lit target cells so clicking feels fair and responsive
+  const getStepDurationForCurrentCell = () => {
+    const base = getStepDuration();
+    const onTarget = targets.some((t) => t.index === getCurrentCellIndex());
+    if (!onTarget) return base;
+    const dwellBonus = Math.max(0.08, 0.28 - diffFactor * 0.14 - overdrive * 0.06);
+    return base * (1 + dwellBonus);
+  };
 
   function getGridGeom() {
     const size = Math.min(310, Math.max(210, Math.min(width - 56, height - 180)));
@@ -85,18 +94,22 @@ export function createEchoGridGame(
 
   function spawnTarget(avoidCurrent = true): void {
     const current = getCurrentCellIndex();
+    const nextPos = (scanPos + scanDir + SCAN_ORDER.length) % SCAN_ORDER.length;
+    const nextCell = SCAN_ORDER[nextPos];
     const occupied = new Set(targets.map((t) => t.index));
     const candidates: number[] = [];
     for (let i = 0; i < 9; i++) {
       if (occupied.has(i)) continue;
       if (avoidCurrent && i === current) continue;
+      // On early hits, don't spawn literally 1 step ahead of the scanner so player has time to read it
+      if (hits < 6 && i === nextCell) continue;
       candidates.push(i);
     }
     if (candidates.length === 0) return;
     const pick = candidates[Math.floor(Math.random() * candidates.length)];
-    // Smoothly tightens while always giving >1.3 full loops so spawns never feel unfair
-    const loopsAllowed = Math.max(12.0, 15.0 - diffFactor * 2.2 - overdrive * 0.8);
-    const maxLife = Math.max(1.75, getStepDuration() * loopsAllowed);
+    // Early levels guarantee 2 full passes (~21 steps), smoothly tightening toward ~11.5 steps in overdrive
+    const stepsAllowed = Math.max(11.5, 21.0 - diffFactor * 7.5 - overdrive * 2.0);
+    const maxLife = Math.max(2.0, getStepDuration() * stepsAllowed);
     targets.push({
       index: pick,
       life: maxLife,
@@ -218,8 +231,8 @@ export function createEchoGridGame(
 
     scanStepTimer -= dt;
     if (scanStepTimer <= 0) {
-      scanStepTimer = getStepDuration();
       scanPos = (scanPos + scanDir + SCAN_ORDER.length) % SCAN_ORDER.length;
+      scanStepTimer = getStepDurationForCurrentCell();
     }
 
     if (phase !== 'playing') return;
