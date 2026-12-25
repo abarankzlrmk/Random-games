@@ -310,6 +310,9 @@ export class PartyRoomClient {
   private selfId: string;
   private selfName: string;
   private isHost: boolean;
+  private originalHost: boolean;
+  private connectedAt = Date.now();
+  private hostGraceTimer: number | null = null;
   private playersMap = new Map<string, PartyPlayer>();
   private settings: PartyRoomSettings = { ...DEFAULT_PARTY_SETTINGS };
   private matchActive = false;
@@ -334,6 +337,7 @@ export class PartyRoomClient {
     this.selfId = selfId;
     this.selfName = selfName.slice(0, 14) || 'Player';
     this.isHost = isHost;
+    this.originalHost = isHost;
     this.onEvent = onEvent;
     if (initialSettings) {
       this.settings = { ...initialSettings };
@@ -519,10 +523,12 @@ export class PartyRoomClient {
     await new Promise<void>((resolve) => {
       channel.subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
+          this.connectedAt = Date.now();
           await channel.track({
             id: this.selfId,
             name: this.selfName,
             isHost: this.isHost,
+            originalHost: this.originalHost,
             inLobby: this.inLobby,
             roomState: this.roomState,
             ...(this.isHost ? { settings: this.settings } : {}),
@@ -655,6 +661,7 @@ export class PartyRoomClient {
       id: string;
       name: string;
       isHost: boolean;
+      originalHost?: boolean;
       inLobby?: boolean;
       roomState?: 'lobby' | 'playing' | 'podium';
       settings?: PartyRoomSettings;
@@ -662,12 +669,14 @@ export class PartyRoomClient {
     const nextMap = new Map<string, PartyPlayer>();
     let syncedHostSettings: PartyRoomSettings | null = null;
     const presentIds = new Set<string>();
+    const originalHostIds = new Set<string>();
 
     for (const [key, metas] of Object.entries(state)) {
       const meta = metas[0];
       if (!meta) continue;
       if (this.departedIds.has(key) && key !== this.selfId) continue;
       presentIds.add(key);
+      if (meta.originalHost) originalHostIds.add(key);
 
       // Cancel any pending disconnect timer if player reconnected
       const pendingTimer = this.disconnectTimers.get(key);
@@ -742,27 +751,66 @@ export class PartyRoomClient {
       presentIds.add(this.selfId);
     }
 
-    // Deterministic Host Migration: if in lobby and no present human is Host (original host left),
-    // promote the lowest-ID present human so guests are never softlocked!
+    // Deterministic Host Migration + Dual-Host Tiebreaker:
+    // 1) If >1 host exists (e.g. guest connected slightly before original host), keep originalHost or lowest-ID.
+    // 2) If 0 hosts exist after 2.5s grace window, promote lowest-ID present human so room never softlocks!
     if (!this.matchActive) {
       const presentHumans = Array.from(nextMap.values()).filter(
         (p) => !p.isBot && presentIds.has(p.id)
       );
-      const hasHost = presentHumans.some((p) => p.isHost);
-      if (!hasHost && presentHumans.length > 0) {
-        presentHumans.sort((a, b) => a.id.localeCompare(b.id));
-        const promoted = presentHumans[0];
-        promoted.isHost = true;
-        if (promoted.id === this.selfId && !this.isHost) {
-          this.isHost = true;
-          this.onEvent({ type: 'host', isHost: true });
-          void channel.track({
-            id: this.selfId,
-            name: this.selfName,
-            isHost: true,
-            inLobby: this.inLobby,
-            settings: this.settings,
-          });
+      const hosts = presentHumans.filter((p) => p.isHost);
+
+      if (hosts.length > 1) {
+        hosts.sort((a, b) => {
+          const ao = originalHostIds.has(a.id) ? 0 : 1;
+          const bo = originalHostIds.has(b.id) ? 0 : 1;
+          return ao - bo || a.id.localeCompare(b.id);
+        });
+        const winnerHost = hosts[0];
+        for (const h of hosts.slice(1)) {
+          h.isHost = false;
+          if (h.id === this.selfId && this.isHost) {
+            this.isHost = false;
+            this.onEvent({ type: 'host', isHost: false });
+            void channel.track({
+              id: this.selfId,
+              name: this.selfName,
+              isHost: false,
+              originalHost: this.originalHost,
+              inLobby: this.inLobby,
+              roomState: this.roomState,
+            });
+          }
+        }
+        winnerHost.isHost = true;
+      } else if (hosts.length === 0 && presentHumans.length > 0) {
+        const elapsedSinceConnect = Date.now() - this.connectedAt;
+        if (!this.originalHost && elapsedSinceConnect < 2500) {
+          if (this.hostGraceTimer === null) {
+            this.hostGraceTimer = window.setTimeout(() => {
+              this.hostGraceTimer = null;
+              if (this.channel && !this.matchActive) {
+                this.syncFromPresence(this.channel);
+              }
+            }, 2600 - elapsedSinceConnect);
+          }
+        } else {
+          presentHumans.sort((a, b) => a.id.localeCompare(b.id));
+          const promoted = presentHumans[0];
+          promoted.isHost = true;
+          if (promoted.id === this.selfId && !this.isHost) {
+            this.isHost = true;
+            this.onEvent({ type: 'host', isHost: true });
+            void channel.track({
+              id: this.selfId,
+              name: this.selfName,
+              isHost: true,
+              originalHost: this.originalHost,
+              inLobby: this.inLobby,
+              roomState: this.roomState,
+              settings: this.settings,
+            });
+          }
         }
       }
     }
@@ -1036,6 +1084,10 @@ export class PartyRoomClient {
     this.onEvent({ type: 'start', config: fullConfig });
   }
 
+  public getIsHost(): boolean {
+    return this.isHost;
+  }
+
   public getPlayers(): PartyPlayer[] {
     return Array.from(this.playersMap.values()).sort((a, b) => b.totalScore - a.totalScore);
   }
@@ -1047,6 +1099,10 @@ export class PartyRoomClient {
   public disconnect(): void {
     this.clearFinishRetryTimers();
     this.clearDisconnectTimers();
+    if (this.hostGraceTimer !== null) {
+      window.clearTimeout(this.hostGraceTimer);
+      this.hostGraceTimer = null;
+    }
     const ch = this.channel;
     this.channel = null;
     if (ch && supabase) {

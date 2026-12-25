@@ -140,6 +140,7 @@ export default function App() {
       },
       () => {
         void refreshPendingFriends();
+        window.dispatchEvent(new Event('reflexa-friends-updated'));
       }
     );
     return () => {
@@ -147,6 +148,15 @@ export default function App() {
       unsub();
     };
   }, [refreshPendingFriends, user?.id]);
+
+  // Auto-dismiss stale duel invite banner after 60s
+  useEffect(() => {
+    if (!incomingInvite) return;
+    const tid = window.setTimeout(() => {
+      setIncomingInvite((cur) => (cur?.id === incomingInvite.id ? null : cur));
+    }, 60_000);
+    return () => window.clearTimeout(tid);
+  }, [incomingInvite]);
 
   const handleInviteFriend = useCallback(
     async (friendId: string) => {

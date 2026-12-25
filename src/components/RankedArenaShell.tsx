@@ -230,12 +230,32 @@ export function RankedArenaShell({
     return () => window.clearInterval(id);
   }, [arenaTab, hasActiveHistoryMatch, loadRankedHistory, refreshMyElo, user?.id, view]);
 
-  // Cleanup on unmount
+  // Cleanup on unmount & tab close (pagehide)
   useEffect(() => {
+    const onPageHide = () => {
+      if (viewRef.current === 'searching') {
+        void leaveMatchmakingQueue();
+      }
+    };
+    window.addEventListener('pagehide', onPageHide);
     return () => {
+      window.removeEventListener('pagehide', onPageHide);
       if (sprintRetryTimerRef.current !== null) {
         window.clearTimeout(sprintRetryTimerRef.current);
         sprintRetryTimerRef.current = null;
+      }
+      if (
+        (viewRef.current === 'playing' || viewRef.current === 'intermission') &&
+        matchRef.current &&
+        matchRef.current.status === 'active'
+      ) {
+        const currentTotal =
+          matchRef.current.mode === 'marathon'
+            ? accumulatedRef.current + stageScoreRef.current
+            : matchRef.current.mode === 'sprint'
+              ? Math.max(sprintBestRef.current, stageScoreRef.current)
+              : stageScoreRef.current;
+        void submitDuelResult(matchRef.current.id, currentTotal, { abandoned: true });
       }
       void leaveMatchmakingQueue();
       queueUnsubRef.current?.();

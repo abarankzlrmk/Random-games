@@ -99,6 +99,8 @@ export function LiveArenaShell({
       setMsLeft(next.msRemaining);
       if (next.slotKey !== slot.slotKey) {
         setSlot(next);
+        setDbRows([]);
+        setPlayers([]);
         setSavedTotal(0);
         setRunsCount(0);
         setRunScore(0);

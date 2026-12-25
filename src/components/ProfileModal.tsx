@@ -221,8 +221,22 @@ export function ProfileModal({
     fetchHourlyCrownCounts(user.id).then((c) => {
       if (!cancelled) setHourlyCrowns(c);
     });
+    const onFriendsUpdated = () => {
+      if (cancelled) return;
+      void fetchMyFriends().then((list) => {
+        if (!cancelled) setFriends(list);
+      });
+      void fetchFriendRequests().then((reqData) => {
+        if (cancelled) return;
+        setIncomingReqs(reqData.incoming);
+        setOutgoingReqs(reqData.outgoing);
+        onPendingCountChange?.(reqData.incoming.length);
+      });
+    };
+    window.addEventListener('reflexa-friends-updated', onFriendsUpdated);
     return () => {
       cancelled = true;
+      window.removeEventListener('reflexa-friends-updated', onFriendsUpdated);
     };
   }, [open, isSignedIn, user, username, onPendingCountChange]);
 
@@ -345,6 +359,9 @@ export function ProfileModal({
   const handleRespondRequest = async (requesterId: string, accept: boolean) => {
     const res = await respondFriendRequest(requesterId, accept);
     if (res.ok) {
+      if (accept && username) {
+        void sendFriendRequestPing(requesterId, username);
+      }
       setFriendMsg({
         ok: true,
         text: accept

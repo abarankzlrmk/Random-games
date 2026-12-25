@@ -98,6 +98,8 @@ export function KingOfTheHillShell({
         if (next.sessionId !== prev.sessionId) {
           bestRunRef.current = 0;
           runsRef.current = 0;
+          setDbRows([]);
+          setPlayers([]);
           setBestRun(0);
           setRunScore(0);
           setRunsCount(0);

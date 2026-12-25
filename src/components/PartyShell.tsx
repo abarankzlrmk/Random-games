@@ -261,6 +261,8 @@ export function PartyShell({
             }
             setRoundPause(null);
             setRoundFlash(null);
+            setBrEliminatedBanner(null);
+            setResultLocked(false);
             sprintBestRef.current = 0;
             sprintCumRef.current = 0;
             sprintAttemptsRef.current = 1;
@@ -278,7 +280,7 @@ export function PartyShell({
       const res = await client.connect();
       setOnlineRoom(res.online);
       setRoomCode(cleanCode);
-      setIsHost(hostFlag);
+      setIsHost(client.getIsHost());
       setConnecting(false);
       setScreen('lobby');
     },
