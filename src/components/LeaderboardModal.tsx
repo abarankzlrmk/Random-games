@@ -87,11 +87,6 @@ export function LeaderboardModal({
   const lastGameTabRef = useRef<GameId | 'overall'>(
     getEloModeFromTab(initialGameId) ? 'overall' : (initialGameId as GameId | 'overall')
   );
-  const lastEloTabRef = useRef<'elo-marathon' | 'elo-single' | 'elo-sprint'>(
-    getEloModeFromTab(initialGameId)
-      ? (initialGameId as 'elo-marathon' | 'elo-single' | 'elo-sprint')
-      : 'elo-marathon'
-  );
   const [period, setPeriod] = useState<LeaderboardPeriod>(initialPeriod);
   const [entries, setEntries] = useState<ScoreEntry[]>(() => {
     const isSpecial = initialGameId === 'overall' || getEloModeFromTab(initialGameId) !== null;
@@ -302,12 +297,6 @@ export function LeaderboardModal({
     setSelectedTab(tab);
   };
 
-  const selectEloTab = (tab: 'elo-marathon' | 'elo-single' | 'elo-sprint') => {
-    lastEloTabRef.current = tab;
-    setShowHallOfChampions(false);
-    setSelectedTab(tab);
-  };
-
   const getRankBadgeStyle = (rank: number) =>
     rank === 1
       ? 'bg-amber-50 border-amber-300 text-amber-700 dark:bg-amber-500/20 dark:border-amber-400/45 dark:text-amber-300'
@@ -430,82 +419,26 @@ export function LeaderboardModal({
 
               {pickerOpen && (
                 <div className="absolute left-0 top-[calc(100%+6px)] z-30 w-[min(90vw,360px)] rounded-2xl border border-zinc-300 dark:border-zinc-700/80 bg-white dark:bg-[#141418] p-2.5 shadow-2xl animate-modal-in">
-                  {/* Top Quick Boards */}
-                  <div className="grid grid-cols-2 gap-1.5 pb-2 border-b border-zinc-200 dark:border-zinc-800">
+                  {/* Overall Board */}
+                  <div className="pb-2 border-b border-zinc-200 dark:border-zinc-800">
                     <button
                       type="button"
                       onClick={() => {
                         selectGameOrOverallTab('overall');
                         setPickerOpen(false);
                       }}
-                      className={`flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold transition-colors ${
-                        isOverall && !showHallOfChampions
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
+                        isOverall
                           ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                           : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/80 text-zinc-700 dark:text-zinc-200'
                       }`}
                     >
-                      <span className="flex items-center gap-1.5 truncate">
+                      <span className="flex items-center gap-2 truncate">
                         <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                         <span className="truncate">{t.overallTab}</span>
                       </span>
-                      {isOverall && !showHallOfChampions && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      {isOverall && <Check className="h-3.5 w-3.5 shrink-0" />}
                     </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowHallOfChampions(true);
-                        setPickerOpen(false);
-                      }}
-                      className={`flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold transition-colors ${
-                        showHallOfChampions
-                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                          : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/80 text-zinc-700 dark:text-zinc-200'
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5 truncate">
-                        <Crown className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                        <span className="truncate">
-                          {lang === 'en' ? 'Champions' : 'Şampiyonlar'}
-                        </span>
-                      </span>
-                      {showHallOfChampions && <Check className="h-3.5 w-3.5 shrink-0" />}
-                    </button>
-                  </div>
-
-                  {/* 1v1 ELO Ladders */}
-                  <div className="py-2 border-b border-zinc-200 dark:border-zinc-800">
-                    <div className="px-2 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                      {lang === 'en' ? '1v1 Ranked ELO' : '1v1 Dereceli ELO'}
-                    </div>
-                    <div className="grid grid-cols-3 gap-1">
-                      {(
-                        [
-                          { id: 'elo-single', label: lang === 'en' ? 'Single' : 'Tek Oyun' },
-                          { id: 'elo-marathon', label: lang === 'en' ? 'Marathon' : 'Maraton' },
-                          { id: 'elo-sprint', label: '30sn Sprint' },
-                        ] as const
-                      ).map((e) => {
-                        const active = selectedTab === e.id && !showHallOfChampions;
-                        return (
-                          <button
-                            key={e.id}
-                            type="button"
-                            onClick={() => {
-                              selectEloTab(e.id);
-                              setPickerOpen(false);
-                            }}
-                            className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors text-center ${
-                              active
-                                ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
-                                : 'bg-zinc-100/80 dark:bg-zinc-900 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
-                            }`}
-                          >
-                            {e.label}
-                          </button>
-                        );
-                      })}
-                    </div>
                   </div>
 
                   {/* Games 2-Column Clean Grid */}
@@ -513,9 +446,9 @@ export function LeaderboardModal({
                     <div className="px-2 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                       {lang === 'en' ? 'Games' : 'Oyunlar'}
                     </div>
-                    <div className="grid grid-cols-2 gap-1 max-h-[240px] overflow-y-auto pr-0.5">
+                    <div className="grid grid-cols-2 gap-1 max-h-[260px] overflow-y-auto pr-0.5">
                       {games.map((g) => {
-                        const active = selectedTab === g.id && !showHallOfChampions;
+                        const active = selectedTab === g.id;
                         return (
                           <button
                             key={g.id}
