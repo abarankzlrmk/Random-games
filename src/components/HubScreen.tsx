@@ -184,6 +184,8 @@ export function HubScreen({
               </button>
             )}
 
+            <ThemeLangControls compact />
+
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
@@ -580,12 +582,12 @@ export function HubScreen({
               </div>
             </div>
 
-            {/* Drawer Footer: Sound + Theme + Language */}
-            <div className="border-t border-zinc-400/35 dark:border-zinc-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-2">
+            {/* Drawer Footer: Sound */}
+            <div className="border-t border-zinc-400/35 dark:border-zinc-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
               <button
                 type="button"
                 onClick={onToggleMute}
-                className="flex h-10 items-center gap-2 rounded-lg border border-zinc-400/45 dark:border-zinc-700 bg-white/80 dark:bg-zinc-900 px-3 text-xs font-semibold"
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-zinc-400/45 dark:border-zinc-700 bg-white/80 dark:bg-zinc-900 px-3 text-xs font-semibold"
               >
                 {muted ? (
                   <VolumeX className="h-4 w-4 text-rose-500" />
@@ -594,7 +596,6 @@ export function HubScreen({
                 )}
                 <span>{muted ? t.unmute : t.mute}</span>
               </button>
-              <ThemeLangControls compact />
             </div>
           </aside>
         </div>
