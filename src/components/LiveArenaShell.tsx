@@ -388,16 +388,9 @@ export function LiveArenaShell({
         {/* Desktop Right-Side Live Survival Scoreboard */}
         <aside className="hidden lg:flex w-72 xl:w-80 shrink-0 flex-col border-l border-zinc-300/80 dark:border-zinc-800 bg-[#EAEDF1] dark:bg-[#111113]">
           <div className="flex items-center justify-between border-b border-zinc-300/70 dark:border-zinc-800 px-4 py-3">
-            <div>
-              <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>{lang === 'en' ? 'Live Now' : 'Anlık Oynayanlar'}</span>
-              </div>
-              <p className="mt-0.5 text-[11px] text-zinc-500">
-                {lang === 'en'
-                  ? 'Fail = instant removal from board'
-                  : 'Yanan oyuncu tablodan anında silinir'}
-              </p>
+            <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider">
+              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span>{lang === 'en' ? 'Live Now' : 'Anlık Oynayanlar'}</span>
             </div>
             <span className="inline-flex items-center gap-1 rounded-lg bg-zinc-200 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-800 px-2 py-1 font-mono-num text-xs font-bold">
               <Users className="h-3.5 w-3.5 text-emerald-500" />
