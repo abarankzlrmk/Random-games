@@ -883,65 +883,67 @@ export function RankedArenaShell({
   return (
     <div className="flex h-[100dvh] w-full flex-col bg-[#D8DCE2] dark:bg-[#0D0F14] text-zinc-900 dark:text-zinc-50 overflow-hidden select-none">
       {/* Header */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-300/80 dark:border-white/[0.07] bg-[#E2E5EA]/90 dark:bg-[#0D0F14]/90 backdrop-blur-md px-3 sm:px-4 min-h-[58px] z-20">
+      <header className="flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-zinc-300/80 dark:border-white/[0.07] bg-[#E2E5EA]/90 dark:bg-[#0D0F14]/90 backdrop-blur-md px-2.5 sm:px-4 min-h-[54px] sm:min-h-[58px] z-20">
         <button
           type="button"
           onClick={handleSafeBack}
           aria-label={t.backToHub}
           title={t.backToHub}
-          className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 px-2.5 text-xs font-medium"
+          className="flex h-9 w-9 sm:h-10 sm:w-auto items-center justify-center sm:gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 sm:px-2.5 text-xs font-medium shrink-0"
         >
           <ArrowLeft className="w-4 h-4" />
           <span className="hidden sm:inline">{t.backToHub}</span>
         </button>
 
         {view === 'playing' && match ? (
-          <div className="flex items-center gap-3 sm:gap-5">
-            <div className="text-right leading-tight">
-              <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                {myName} ({myEloBefore})
+          <div className="flex items-center gap-2 sm:gap-5 min-w-0">
+            <div className="text-right leading-tight min-w-0">
+              <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 truncate max-w-[76px] sm:max-w-[150px]">
+                {myName}
+                <span className="hidden sm:inline"> ({myEloBefore})</span>
               </div>
-              <div className="font-mono-num text-lg sm:text-xl font-bold">
+              <div className="font-mono-num text-base sm:text-xl font-bold">
                 {formatNumber(liveMyScore, lang)}
               </div>
             </div>
 
             {match.mode === 'sprint' ? (
               <div
-                className={`flex flex-col items-center rounded-xl border px-3 py-1 font-mono-num ${
+                className={`flex flex-col items-center rounded-xl border px-2 sm:px-3 py-0.5 sm:py-1 font-mono-num shrink-0 ${
                   sprintTimeLeft <= 5
                     ? 'border-rose-500/60 bg-rose-500/15 text-rose-500 animate-pulse'
                     : 'border-cyan-500/40 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300'
                 }`}
               >
-                <span className="text-sm font-extrabold">{sprintTimeLeft}s</span>
+                <span className="text-xs sm:text-sm font-extrabold">{sprintTimeLeft}s</span>
                 <span className="text-[9px] uppercase">
-                  {lang === 'en' ? `Run #${sprintAttempts}` : `Deneme #${sprintAttempts}`}
+                  {lang === 'en' ? `#${sprintAttempts}` : `#${sprintAttempts}`}
                 </span>
               </div>
             ) : match.mode === 'marathon' ? (
-              <span className="rounded-full border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 font-mono-num text-xs font-bold text-rose-600 dark:text-rose-300">
+              <span className="rounded-full border border-rose-500/40 bg-rose-500/10 px-2 sm:px-2.5 py-0.5 sm:py-1 font-mono-num text-[11px] sm:text-xs font-bold text-rose-600 dark:text-rose-300 shrink-0">
                 {stageIdx + 1}/{gamesList.length}
               </span>
             ) : (
-              <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+              <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 sm:px-2.5 py-0.5 sm:py-1 text-[10px] sm:text-[11px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
                 VS
               </span>
             )}
 
-            <div className="text-left leading-tight">
-              <div className="text-[10px] font-semibold text-zinc-500">
-                {oppName} ({oppEloBefore})
+            <div className="text-left leading-tight min-w-0">
+              <div className="text-[10px] font-semibold text-zinc-500 truncate max-w-[76px] sm:max-w-[150px]">
+                {oppName}
+                <span className="hidden sm:inline"> ({oppEloBefore})</span>
               </div>
-              <div className="font-mono-num text-lg sm:text-xl font-bold text-zinc-600 dark:text-zinc-300">
+              <div className="font-mono-num text-base sm:text-xl font-bold text-zinc-600 dark:text-zinc-300">
                 {formatNumber(rivalLiveScore, lang)}
               </div>
             </div>
           </div>
         ) : (
-          <div className="flex items-center gap-2 font-display text-sm sm:text-base font-bold">
-            <Shield className="h-4 w-4 text-emerald-500" />
-            <span>{lang === 'en' ? 'Ranked 1v1 ELO Arena' : 'Dereceli 1v1 ELO Arena'}</span>
+          <div className="flex items-center gap-1.5 sm:gap-2 font-display text-sm sm:text-base font-bold truncate">
+            <Shield className="h-4 w-4 text-emerald-500 shrink-0" />
+            <span className="truncate">{lang === 'en' ? 'Ranked 1v1 ELO' : 'Dereceli 1v1 ELO'}</span>
           </div>
         )}
 
@@ -949,7 +951,7 @@ export function RankedArenaShell({
           type="button"
           onClick={onToggleMute}
           aria-label={muted ? t.unmute : t.mute}
-          className="flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800"
+          className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800"
         >
           {muted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4" />}
         </button>
@@ -984,12 +986,12 @@ export function RankedArenaShell({
         {view === 'lobby' && (
           <div className="mx-auto max-w-4xl p-4 sm:p-6 space-y-5">
             {/* Sub-tabs: Find Match vs ELO Ladders vs Match History */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex flex-wrap rounded-xl bg-[#EAEDF1] dark:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 p-1">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5">
+              <div className="grid grid-cols-3 w-full sm:w-auto sm:inline-flex rounded-xl bg-[#EAEDF1] dark:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 p-1 gap-0.5">
                 <button
                   type="button"
                   onClick={() => setArenaTab('modes')}
-                  className={`min-h-[38px] rounded-lg px-3.5 text-xs font-bold transition-colors ${
+                  className={`min-h-[38px] rounded-lg px-2 sm:px-3.5 text-[11px] sm:text-xs font-bold transition-colors truncate ${
                     arenaTab === 'modes'
                       ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
                       : 'text-zinc-600 dark:text-zinc-400'
@@ -1000,14 +1002,14 @@ export function RankedArenaShell({
                 <button
                   type="button"
                   onClick={() => setArenaTab('ladder')}
-                  className={`min-h-[38px] rounded-lg px-3.5 text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                  className={`min-h-[38px] rounded-lg px-2 sm:px-3.5 text-[11px] sm:text-xs font-bold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 truncate ${
                     arenaTab === 'ladder'
                       ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
                       : 'text-zinc-600 dark:text-zinc-400'
                   }`}
                 >
-                  <Trophy className="h-3.5 w-3.5" />
-                  <span>{lang === 'en' ? 'ELO Board' : 'ELO Sıralaması'}</span>
+                  <Trophy className="hidden sm:block h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{lang === 'en' ? 'ELO Board' : 'ELO Sıralaması'}</span>
                 </button>
                 <button
                   type="button"
@@ -1015,16 +1017,16 @@ export function RankedArenaShell({
                     setArenaTab('history');
                     void loadRankedHistory();
                   }}
-                  className={`min-h-[38px] rounded-lg px-3.5 text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                  className={`min-h-[38px] rounded-lg px-2 sm:px-3.5 text-[11px] sm:text-xs font-bold transition-colors flex items-center justify-center gap-1 sm:gap-1.5 truncate ${
                     arenaTab === 'history'
                       ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
                       : 'text-zinc-600 dark:text-zinc-400'
                   }`}
                 >
-                  <History className="h-3.5 w-3.5" />
-                  <span>{lang === 'en' ? 'Match History' : 'Maç Geçmişi'}</span>
+                  <History className="hidden sm:block h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{lang === 'en' ? 'History' : 'Geçmiş'}</span>
                   {hasActiveHistoryMatch && (
-                    <span className="inline-flex h-2 w-2 rounded-full bg-sky-500 animate-pulse" />
+                    <span className="inline-flex h-2 w-2 rounded-full bg-sky-500 animate-pulse shrink-0" />
                   )}
                 </button>
               </div>
@@ -1159,7 +1161,7 @@ export function RankedArenaShell({
                       key={m}
                       type="button"
                       onClick={() => setLadderMode(m)}
-                      className={`min-h-[38px] rounded-lg text-xs font-bold transition-colors ${
+                      className={`min-h-[38px] rounded-lg px-1.5 text-[11px] sm:text-xs font-bold transition-colors truncate ${
                         ladderMode === m
                           ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs border border-zinc-300 dark:border-zinc-700'
                           : 'text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'

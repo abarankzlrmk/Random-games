@@ -340,37 +340,37 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
           <button
             type="button"
             onClick={() => setTab('overview')}
-            className={`min-h-[36px] rounded-lg text-[11px] sm:text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
+            className={`min-h-[36px] rounded-lg px-1 text-[11px] sm:text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
               tab === 'overview'
                 ? 'bg-white dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
                 : 'text-[#52525B] dark:text-zinc-400'
             }`}
           >
-            <Trophy className="h-3.5 w-3.5 shrink-0" />
+            <Trophy className="hidden sm:block h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{lang === 'en' ? 'Radar' : 'Karne'}</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('quests')}
-            className={`min-h-[36px] rounded-lg text-[11px] sm:text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
+            className={`min-h-[36px] rounded-lg px-1 text-[11px] sm:text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
               tab === 'quests'
                 ? 'bg-white dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
                 : 'text-[#52525B] dark:text-zinc-400'
             }`}
           >
-            <Award className="h-3.5 w-3.5 shrink-0" />
+            <Award className="hidden sm:block h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{t.questsTitle}</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('friends')}
-            className={`min-h-[36px] rounded-lg text-[11px] sm:text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
+            className={`min-h-[36px] rounded-lg px-1 text-[11px] sm:text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
               tab === 'friends'
                 ? 'bg-white dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
                 : 'text-[#52525B] dark:text-zinc-400'
             }`}
           >
-            <Users className="h-3.5 w-3.5 shrink-0" />
+            <Users className="hidden sm:block h-3.5 w-3.5 shrink-0" />
             <span className="truncate">
               {lang === 'en' ? `Friends (${friends.length})` : `Arkadaş (${friends.length})`}
             </span>
@@ -378,13 +378,13 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
           <button
             type="button"
             onClick={() => setTab('settings')}
-            className={`min-h-[36px] rounded-lg text-[11px] sm:text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
+            className={`min-h-[36px] rounded-lg px-1 text-[11px] sm:text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
               tab === 'settings'
                 ? 'bg-white dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
                 : 'text-[#52525B] dark:text-zinc-400'
             }`}
           >
-            <Sliders className="h-3.5 w-3.5 shrink-0" />
+            <Sliders className="hidden sm:block h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{lang === 'en' ? 'Style' : 'Stil'}</span>
           </button>
         </div>

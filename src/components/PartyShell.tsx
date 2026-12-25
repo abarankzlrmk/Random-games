@@ -1167,26 +1167,26 @@ export function PartyShell({
   return (
     <div className="flex h-[100dvh] w-full flex-col bg-[#D8DCE2] dark:bg-[#0D0F14] text-zinc-900 dark:text-zinc-50 overflow-hidden select-none">
       {/* Header */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-300/80 dark:border-white/[0.07] bg-[#E2E5EA]/90 dark:bg-[#0D0F14]/90 backdrop-blur-md px-3 sm:px-4 min-h-[58px] z-20">
+      <header className="flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-zinc-300/80 dark:border-white/[0.07] bg-[#E2E5EA]/90 dark:bg-[#0D0F14]/90 backdrop-blur-md px-2.5 sm:px-4 min-h-[54px] sm:min-h-[58px] z-20">
         <button
           type="button"
           onClick={onBackToHub}
           aria-label={t.backToHub}
           title={t.backToHub}
-          className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 px-2.5 text-xs font-medium"
+          className="flex h-9 w-9 sm:h-10 sm:w-auto items-center justify-center sm:gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 sm:px-2.5 text-xs font-medium shrink-0"
         >
           <ArrowLeft className="w-4 h-4" />
           <span className="hidden sm:inline">{t.backToHub}</span>
         </button>
 
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="flex items-center gap-1.5 font-display text-sm sm:text-base font-bold truncate">
+        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 font-display text-xs sm:text-base font-bold truncate">
             <Users className="h-4 w-4 shrink-0 text-indigo-500" />
-            <span className="truncate">
+            <span className={`truncate ${roomCode ? 'hidden min-[380px]:inline' : ''}`}>
               {lang === 'en' ? 'Private Room' : 'Özel Oda'}
             </span>
             {roomCode && (
-              <span className="rounded-md bg-indigo-500/15 border border-indigo-400/40 px-2 py-0.5 font-mono-num text-xs text-indigo-600 dark:text-indigo-300 shrink-0">
+              <span className="rounded-md bg-indigo-500/15 border border-indigo-400/40 px-1.5 sm:px-2 py-0.5 font-mono-num text-[11px] sm:text-xs text-indigo-600 dark:text-indigo-300 shrink-0">
                 {roomCode}
               </span>
             )}
@@ -1194,18 +1194,18 @@ export function PartyShell({
           {screen === 'playing' && (
             isActiveSprint ? (
               <div
-                className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono-num text-xs font-extrabold shrink-0 ${
+                className={`flex items-center gap-1 rounded-full border px-2 sm:px-2.5 py-0.5 font-mono-num text-[11px] sm:text-xs font-extrabold shrink-0 ${
                   sprintTimeLeft <= 5
                     ? 'border-rose-500/60 bg-rose-500/15 text-rose-500 animate-pulse'
                     : 'border-cyan-500/40 bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
                 }`}
               >
-                <Timer className="h-3.5 w-3.5" />
+                <Timer className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                 <span>{sprintTimeLeft}s</span>
               </div>
             ) : (
-              <div className="flex items-center gap-1 rounded-full border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-0.5 font-mono-num text-xs font-bold shrink-0">
-                <Clock className="h-3.5 w-3.5 text-emerald-500" />
+              <div className="flex items-center gap-1 rounded-full border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 sm:px-2.5 py-0.5 font-mono-num text-[11px] sm:text-xs font-bold shrink-0">
+                <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-emerald-500" />
                 <span>{formatDurationMs(elapsedMs)}</span>
               </div>
             )
@@ -1215,7 +1215,7 @@ export function PartyShell({
         <button
           type="button"
           onClick={onToggleMute}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800"
+          className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800"
           aria-label={muted ? t.unmute : t.mute}
         >
           {muted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4" />}

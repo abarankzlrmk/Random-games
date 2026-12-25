@@ -277,32 +277,33 @@ export function KingOfTheHillShell({
   return (
     <div className="flex h-[100dvh] w-full flex-col bg-[#D8DCE2] dark:bg-[#0D0F14] text-zinc-900 dark:text-zinc-50 overflow-hidden select-none">
       {/* Header */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-300/80 dark:border-white/[0.07] bg-[#E2E5EA]/90 dark:bg-[#0D0F14]/90 backdrop-blur-md px-3 sm:px-4 min-h-[58px] z-20">
+      <header className="flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-zinc-300/80 dark:border-white/[0.07] bg-[#E2E5EA]/90 dark:bg-[#0D0F14]/90 backdrop-blur-md px-2.5 sm:px-4 min-h-[54px] sm:min-h-[58px] z-20">
         <button
           type="button"
           onClick={onBackToHub}
-          className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 px-2.5 text-xs font-medium"
+          aria-label={t.backToHub}
+          className="flex h-9 w-9 sm:h-10 sm:w-auto items-center justify-center sm:gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 sm:px-2.5 text-xs font-medium shrink-0"
         >
           <ArrowLeft className="w-4 h-4" />
           <span className="hidden sm:inline">{t.backToHub}</span>
         </button>
 
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/45 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-amber-700 dark:text-amber-300 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+          <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/45 bg-amber-500/15 px-1.5 sm:px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-amber-700 dark:text-amber-300 shrink-0">
             <Crown className="h-3 w-3" />
-            <span>{lang === 'en' ? 'KING OF THE HILL' : 'TEPENİN KRALI'}</span>
+            <span className="hidden sm:inline">{lang === 'en' ? 'KING OF THE HILL' : 'TEPENİN KRALI'}</span>
           </span>
-          <span className="font-display text-sm sm:text-base font-bold truncate">
+          <span className="font-display text-xs sm:text-base font-bold truncate">
             {gt.title}
           </span>
           <span
-            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono-num text-xs font-extrabold shrink-0 ${
+            className={`inline-flex items-center gap-1 rounded-full border px-2 sm:px-2.5 py-0.5 font-mono-num text-[11px] sm:text-xs font-extrabold shrink-0 ${
               session.phase === 'playing' && session.secRemaining <= 15
                 ? 'border-rose-500/60 bg-rose-500/15 text-rose-500 animate-pulse'
                 : 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
             }`}
           >
-            <Timer className="h-3.5 w-3.5" />
+            <Timer className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
             <span>{formatMinSec(session.secRemaining)}</span>
           </span>
         </div>
@@ -311,7 +312,7 @@ export function KingOfTheHillShell({
           type="button"
           onClick={onToggleMute}
           aria-label={muted ? t.unmute : t.mute}
-          className="flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800"
+          className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800"
         >
           {muted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4" />}
         </button>

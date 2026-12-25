@@ -135,27 +135,27 @@ export function HubScreen({
 
   return (
     <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#D8DCE2] dark:bg-[#09090b] text-[#18181B] dark:text-zinc-50 transition-colors duration-200">
-      {/* Minimal Clean Top Bar */}
+      {/* Minimal Clean Top Bar (Fits cleanly down to 320px phones!) */}
       <header className="sticky top-0 z-20 border-b border-zinc-400/40 dark:border-zinc-800/80 bg-[#E2E5EA]/90 dark:bg-[#09090b]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 sm:gap-2 px-3 sm:px-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:py-2.5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
           {/* Brand */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">
               <Zap className="w-4 h-4 fill-current" />
             </div>
-            <span className="font-display text-base sm:text-lg font-bold tracking-[0.06em] text-zinc-900 dark:text-zinc-50 whitespace-nowrap">
+            <span className="hidden min-[350px]:inline font-display text-sm sm:text-lg font-bold tracking-[0.06em] text-zinc-900 dark:text-zinc-50 truncate">
               REFLEXA
             </span>
           </div>
 
-          {/* Right: Leaderboard quick tap + Account + Clean Menu Button */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Right: Leaderboard + Account + Lang/Theme + Menu */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => onOpenLeaderboard('overall')}
               aria-label={t.overallTab}
               title={t.overallTab}
-              className="flex h-10 items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/40 dark:border-zinc-800 px-2.5 sm:px-3 text-xs font-semibold text-amber-800 dark:text-amber-300 transition-colors"
+              className="flex h-9 w-9 sm:h-10 sm:w-auto items-center justify-center sm:gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/40 dark:border-zinc-800 sm:px-3 text-xs font-semibold text-amber-800 dark:text-amber-300 transition-colors shrink-0"
             >
               <Trophy className="h-4 w-4 shrink-0" />
               <span className="hidden sm:inline">{t.overallTab}</span>
@@ -165,7 +165,7 @@ export function HubScreen({
               <button
                 type="button"
                 onClick={openAccountModal}
-                className="flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/45 dark:border-zinc-700 px-2.5 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors max-w-[120px] sm:max-w-[150px]"
+                className="flex h-9 sm:h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/45 dark:border-zinc-700 px-2 sm:px-2.5 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors max-w-[74px] min-[400px]:max-w-[108px] sm:max-w-[150px]"
                 title={t.accountTitle}
               >
                 <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-500" />
@@ -177,7 +177,7 @@ export function HubScreen({
                 onClick={() => openAuthModal('signup')}
                 aria-label={t.authSignInSignUp}
                 title={t.authSignInSignUp}
-                className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 px-3 text-xs font-semibold transition-colors"
+                className="flex h-9 sm:h-10 shrink-0 items-center justify-center gap-1 sm:gap-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 px-2 sm:px-3 text-xs font-semibold transition-colors"
               >
                 <LogIn className="w-3.5 h-3.5 shrink-0" />
                 <span>{lang === 'en' ? 'Sign In' : 'Giriş'}</span>
@@ -191,7 +191,7 @@ export function HubScreen({
               onClick={() => setMenuOpen(true)}
               aria-label={lang === 'en' ? 'Menu' : 'Menü'}
               title={lang === 'en' ? 'Menu' : 'Menü'}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/45 dark:border-zinc-800 text-[#18181B] dark:text-zinc-100 transition-colors"
+              className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/45 dark:border-zinc-800 text-[#18181B] dark:text-zinc-100 transition-colors"
             >
               <Menu className="h-4 w-4" />
             </button>

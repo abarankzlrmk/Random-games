@@ -317,57 +317,57 @@ export function GauntletShell({
   return (
     <div className="flex h-[100dvh] w-full flex-col bg-[#F4F4F5] dark:bg-[#0D0F14] text-zinc-900 dark:text-zinc-50 overflow-hidden select-none">
       {/* Header */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-200/80 dark:border-white/[0.07] bg-[#F4F4F5]/90 dark:bg-[#0D0F14]/90 backdrop-blur-md px-3 sm:px-4 min-h-[58px] z-20">
+      <header className="flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-zinc-200/80 dark:border-white/[0.07] bg-[#F4F4F5]/90 dark:bg-[#0D0F14]/90 backdrop-blur-md px-2.5 sm:px-4 min-h-[54px] sm:min-h-[58px] z-20">
         <button
           type="button"
           onClick={onBackToHub}
           aria-label={t.backToHub}
           title={t.backToHub}
-          className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 px-2.5 text-xs font-medium"
+          className="flex h-9 w-9 sm:h-10 sm:w-auto items-center justify-center sm:gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 sm:px-2.5 text-xs font-medium shrink-0"
         >
           <ArrowLeft className="w-4 h-4" />
           <span className="hidden sm:inline">{t.backToHub}</span>
         </button>
 
-        <div className="flex items-center gap-3 sm:gap-5">
-          <div className="flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/10 px-2.5 py-1 text-xs font-bold text-rose-700 dark:text-rose-300">
-            <Swords className="h-3.5 w-3.5" />
+        <div className="flex items-center gap-2 sm:gap-5 min-w-0">
+          <div className="flex items-center gap-1 rounded-full border border-rose-400/40 bg-rose-500/10 px-2 sm:px-2.5 py-0.5 sm:py-1 text-[11px] sm:text-xs font-bold text-rose-700 dark:text-rose-300 shrink-0">
+            <Swords className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
             <span>
               {stageIdx + 1}/{stages.length}
             </span>
           </div>
 
-          <div className="flex flex-col items-center leading-none">
-            <span className="text-[9px] font-semibold uppercase tracking-widest text-zinc-500">
-              {lang === 'en' ? 'DAILY MARATHON' : 'GÜNLÜK MARATON'}
+          <div className="flex flex-col items-center leading-none min-w-0">
+            <span className="text-[9px] font-semibold uppercase tracking-widest text-zinc-500 truncate">
+              {lang === 'en' ? 'MARATHON' : 'MARATON'}
             </span>
-            <span className="font-mono-num text-xl sm:text-2xl font-bold">
+            <span className="font-mono-num text-lg sm:text-2xl font-bold">
               {formatNumber(liveTotal, lang)}
             </span>
           </div>
 
           {phase === 'playing' && (
-            <div className="flex items-center gap-1 rounded-full border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 px-2.5 py-1 font-mono-num text-xs font-bold">
-              <Clock className="h-3.5 w-3.5 text-emerald-500" />
+            <div className="flex items-center gap-1 rounded-full border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 px-2 sm:px-2.5 py-0.5 sm:py-1 font-mono-num text-[11px] sm:text-xs font-bold shrink-0">
+              <Clock className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-emerald-500" />
               <span>{formatDurationMs(elapsedMs)}</span>
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onOpenDailyBoard}
             aria-label={t.leaderboard}
             title={lang === 'en' ? 'Daily Marathon Board' : 'Günlük Maraton Sıralaması'}
-            className="flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-amber-600 dark:text-amber-400"
+            className={`${phase === 'playing' ? 'hidden sm:flex' : 'flex'} h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-amber-600 dark:text-amber-400`}
           >
             <Trophy className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={onToggleMute}
-            className="flex h-10 w-10 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800"
+            className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800"
             aria-label={muted ? t.unmute : t.mute}
           >
             {muted ? <VolumeX className="w-4 h-4 text-rose-500" /> : <Volume2 className="w-4 h-4" />}
