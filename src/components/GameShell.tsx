@@ -781,8 +781,16 @@ export function GameShell({
               }`}
             >
               <span className="animate-start-hint font-display text-2xl sm:text-4xl md:text-5xl font-bold tracking-tight text-zinc-900/28 dark:text-white/28 select-none">
-                <span className="hidden sm:inline">{t.startClickPrompt}</span>
-                <span className="sm:hidden">{t.startTapPrompt}</span>
+                {game.id === 'power-leap' ? (
+                  <span>
+                    {lang === 'en' ? 'HOLD & RELEASE TO JUMP' : 'BASILI TUT VE BIRAK'}
+                  </span>
+                ) : (
+                  <>
+                    <span className="hidden sm:inline">{t.startClickPrompt}</span>
+                    <span className="sm:hidden">{t.startTapPrompt}</span>
+                  </>
+                )}
               </span>
             </div>
           )}

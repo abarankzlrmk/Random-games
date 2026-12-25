@@ -67,6 +67,7 @@ export function createBladeOrbitGame(
   let bladesLeft = 7;
   let totalStuck = 0;
   let diffFactor = 0;
+  let overdrive = 0;
 
   let discAngle = 0;
   let baseSpeed = 1.6;
@@ -118,10 +119,10 @@ export function createBladeOrbitGame(
     const preCount = Math.min(8, Math.min(maxTotalBlades - 7, 2 + stageNum));
     bladesLeft = Math.min(maxTotalBlades - preCount, 6 + Math.floor(stageNum * 0.8));
 
-    baseSpeed = Math.min(4.4, 2.1 + stageNum * 0.24 + diffFactor * 0.65);
+    baseSpeed = Math.min(6.8, 2.1 + stageNum * 0.28 + diffFactor * 1.05 + overdrive * 0.85);
     currentSpeed = baseSpeed * (stageNum % 2 === 0 ? -1 : 1);
     targetSpeed = currentSpeed;
-    patternTimer = Math.max(0.75, 1.85 - stageNum * 0.1 + Math.random() * 0.5);
+    patternTimer = Math.max(0.5, 1.8 - stageNum * 0.11 - overdrive * 0.14 + Math.random() * 0.45);
     reverseWarningTimer = 0;
     pendingReverseSpeed = 0;
     stuck = [];
@@ -192,6 +193,7 @@ export function createBladeOrbitGame(
     maxCombo = 0;
     totalStuck = 0;
     diffFactor = 0;
+    overdrive = 0;
     discAngle = 0;
     discBounce = 0;
     stageFlash = 0;
@@ -323,6 +325,7 @@ export function createBladeOrbitGame(
 
     const diffState = difficulty.update(dt, totalStuck, phase === 'playing', score);
     diffFactor = diffState.factor;
+    overdrive = diffState.overdrive;
     if (diffState.leveledUp) {
       arcadeAudio.playPhaseUp(diffState.tier);
       const { x: cx, y: cy } = getDiscCenter();
@@ -351,20 +354,20 @@ export function createBladeOrbitGame(
       } else {
         patternTimer -= dt;
         if (patternTimer <= 0) {
-          const liveBase = Math.min(4.6, baseSpeed + diffFactor * 0.75);
+          const liveBase = Math.min(7.2, baseSpeed + diffFactor * 0.95 + overdrive * 0.75);
           const roll = Math.random();
-          if (roll < 0.38) {
-            reverseWarningTimer = 0.22;
+          if (roll < 0.42) {
+            reverseWarningTimer = Math.max(0.14, 0.22 - stage * 0.008);
             pendingReverseSpeed =
-              -Math.sign(targetSpeed || 1) * liveBase * (0.98 + Math.random() * 0.42);
+              -Math.sign(targetSpeed || 1) * liveBase * (1.02 + Math.random() * 0.48);
             arcadeAudio.playWarningTick(0.55);
-          } else if (roll < 0.72) {
+          } else if (roll < 0.76) {
             targetSpeed =
-              Math.sign(targetSpeed || 1) * liveBase * (1.28 + Math.random() * 0.42);
+              Math.sign(targetSpeed || 1) * liveBase * (1.32 + Math.random() * 0.45);
           } else {
-            targetSpeed = Math.sign(targetSpeed || 1) * liveBase * 0.62;
+            targetSpeed = Math.sign(targetSpeed || 1) * liveBase * 0.58;
           }
-          patternTimer = Math.max(0.75, 1.9 - stage * 0.12 + Math.random() * 0.65);
+          patternTimer = Math.max(0.48, 1.8 - stage * 0.12 - overdrive * 0.15 + Math.random() * 0.48);
         }
       }
     }

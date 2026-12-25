@@ -51,6 +51,7 @@ export function createTwinLaneGame(
   let maxCombo = 0;
   let dodged = 0;
   let diffFactor = 0;
+  let overdrive = 0;
 
   let lane: 0 | 1 = 0;
   let visualLane = 0; // smooth 0..1 interpolation
@@ -68,10 +69,10 @@ export function createTwinLaneGame(
     return width / 2 + (ln - 0.5) * lw;
   };
   const getPlayerY = () => Math.min(height - 92, height * 0.76);
-  const getScrollSpeed = () => height * (0.58 + diffFactor * 0.62);
+  const getScrollSpeed = () => height * (0.6 + diffFactor * 0.92 + overdrive * 0.36);
 
   function spawnNext(): void {
-    const flipChance = 0.62 + diffFactor * 0.16;
+    const flipChance = Math.min(0.85, 0.62 + diffFactor * 0.18 + overdrive * 0.05);
     const targetLane: 0 | 1 =
       Math.random() < flipChance ? (lastBarrierLane === 0 ? 1 : 0) : lastBarrierLane;
     lastBarrierLane = targetLane;
@@ -95,7 +96,7 @@ export function createTwinLaneGame(
       });
     }
 
-    const baseInterval = Math.max(0.32, 0.72 - diffFactor * 0.36);
+    const baseInterval = Math.max(0.19, 0.7 - diffFactor * 0.4 - overdrive * 0.1);
     spawnTimer = baseInterval * (0.86 + Math.random() * 0.28);
   }
 
@@ -106,6 +107,7 @@ export function createTwinLaneGame(
     maxCombo = 0;
     dodged = 0;
     diffFactor = 0;
+    overdrive = 0;
     lane = 0;
     visualLane = 0;
     lastSwitchAt = -10;
@@ -160,12 +162,13 @@ export function createTwinLaneGame(
 
     const diff = difficulty.update(dt, dodged * 0.9, phase === 'playing', score);
     diffFactor = diff.factor;
+    overdrive = diff.overdrive;
     if (diff.leveledUp) {
       arcadeAudio.playPhaseUp(diff.tier);
     }
 
-    // Crisp spring lane interpolation
-    visualLane += (lane - visualLane) * Math.min(1, dt * 24);
+    // Crisp spring lane interpolation snaps tighter at high speeds
+    visualLane += (lane - visualLane) * Math.min(1, dt * (24 + diffFactor * 10 + overdrive * 6));
 
     const px = getLaneCenterX(visualLane);
     const py = getPlayerY();

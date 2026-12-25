@@ -54,6 +54,7 @@ export function createBottleStreakGame(
   let baseSpeed = 285;
   let scrollSpeed = 285;
   let diffFactor = 0;
+  let overdrive = 0;
 
   // Brief telegraphed speed burst ("TURBO DALGA") at tier >= 1
   let turboTimer = 0;
@@ -69,11 +70,11 @@ export function createBottleStreakGame(
   const getAheadSpan = () => Math.max(200, width - getCrosshairX());
   const getRailY = () => (height < 420 ? height * 0.68 : height * 0.62);
   const getTargetScale = () => (width < 520 ? 1.08 : 1.15);
-  // Time-normalized belt speed: a bottle crosses the ahead span in identical seconds on Mobile & PC
-  const getTravelTimeSec = () => Math.max(0.88, 1.95 - diffFactor * 1.05);
+  // Time-normalized belt speed: keeps escalating deeply into overdrive
+  const getTravelTimeSec = () => Math.max(0.54, 1.92 - diffFactor * 1.12 - overdrive * 0.26);
   const getSpawnIntervalSec = () => {
-    const minInt = Math.max(0.32, 0.52 - diffFactor * 0.2);
-    const maxInt = Math.max(minInt + 0.14, 0.78 - diffFactor * 0.3);
+    const minInt = Math.max(0.21, 0.52 - diffFactor * 0.24 - overdrive * 0.05);
+    const maxInt = Math.max(minInt + 0.1, 0.76 - diffFactor * 0.34 - overdrive * 0.07);
     return minInt + Math.random() * (maxInt - minInt);
   };
 
@@ -85,7 +86,7 @@ export function createBottleStreakGame(
     const prevWasBomb = targets.length > 0 && targets[targets.length - 1].kind === 'bomb';
     let kind: TargetItem['kind'] = 'bottle';
     const roll = Math.random();
-    const bombChance = Math.min(0.3, 0.14 + diffFactor * 0.16);
+    const bombChance = Math.min(0.38, 0.14 + diffFactor * 0.18 + overdrive * 0.05);
     if (bottlesBroken >= 2 && !prevWasBomb && roll < bombChance) {
       kind = 'bomb';
     } else if (roll > 0.87) {
@@ -119,6 +120,7 @@ export function createBottleStreakGame(
     baseSpeed = getAheadSpan() / 1.95;
     scrollSpeed = baseSpeed;
     diffFactor = 0;
+    overdrive = 0;
     turboTimer = 0;
     turboCooldown = 7;
     laserFlash = 0;
@@ -273,6 +275,7 @@ export function createBottleStreakGame(
 
     const diffState = difficulty.update(dt, bottlesBroken, phase === 'playing', score);
     diffFactor = diffState.factor;
+    overdrive = diffState.overdrive;
     if (diffState.leveledUp) {
       arcadeAudio.playPhaseUp(diffState.tier);
       particles.burst(getCrosshairX(), getRailY() - 30, getEscalatedAccent(ACCENT, diffState.tier, combo), 1, 'ring', 130);
@@ -297,7 +300,7 @@ export function createBottleStreakGame(
     }
 
     baseSpeed = getAheadSpan() / getTravelTimeSec(); // identical screen-crossing time across devices
-    const burstMult = turboTimer > 0 ? 1.24 : 1;
+    const burstMult = turboTimer > 0 ? 1.24 + Math.min(0.2, difficulty.tier * 0.04 + overdrive * 0.04) : 1;
     const targetSpeed = baseSpeed * burstMult;
     scrollSpeed += (targetSpeed - scrollSpeed) * Math.min(1, dt * 4.5);
 

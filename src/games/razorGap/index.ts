@@ -57,6 +57,7 @@ export function createRazorGapGame(
   let maxCombo = 0;
   let gatesCleared = 0;
   let diffFactor = 0;
+  let overdrive = 0;
 
   let orbX = width * 0.2;
   let orbTrail: { x: number; y: number; color: string; alpha: number }[] = [];
@@ -81,7 +82,7 @@ export function createRazorGapGame(
   };
   const getMinReachableSpacing = () =>
     Math.max(getGateWidth() * 2.7, getOrbVisualRadius() * 4.4, getAheadSpan() * 0.195);
-  const getGateIntervalSec = () => Math.max(0.54, 1.04 - diffFactor * 0.48);
+  const getGateIntervalSec = () => Math.max(0.36, 1.02 - diffFactor * 0.52 - overdrive * 0.12);
 
   function pickSpeedKind(): GateSpeedKind {
     const r = Math.random();
@@ -176,18 +177,18 @@ export function createRazorGapGame(
   ): Gate {
     // Proportional passable floor so Mobile & PC share exact gap-to-orb ratio
     const hitD = getOrbHitRadius() * 2;
-    const minPassableGap = hitD * 2.65;
-    const maxGap = Math.max(minPassableGap, hitD * (5.35 - diffFactor * 2.3));
+    const minPassableGap = hitD * 2.15;
+    const maxGap = Math.max(minPassableGap, hitD * (5.25 - diffFactor * 2.5 - overdrive * 0.45));
     const speedKind = forcedSpeedKind ?? pickSpeedKind();
     lastSpeedKind = speedKind;
 
-    const baseJawSpeed = 2.45 + diffFactor * 2.65;
-    const speedMult = speedKind === 'slow' ? 0.62 : speedKind === 'fast' ? 1.42 : 1.0;
+    const baseJawSpeed = 2.45 + diffFactor * 3.25 + overdrive * 1.05;
+    const speedMult = speedKind === 'slow' ? 0.62 : speedKind === 'fast' ? 1.48 : 1.0;
 
-    // Gentle vertical drift starts mid-game and stays modest on fast gates for fairness
+    // Vertical drift starts mid-game and gets livelier at high tiers
     const oscAmp =
       !isPairMember && difficulty.tier >= 1
-        ? Math.min(speedKind === 'fast' ? 13 : 20, (maxGap - hitD * 1.8) * 0.36)
+        ? Math.min(speedKind === 'fast' ? 18 : 26, (maxGap - hitD * 1.65) * 0.42)
         : 0;
 
     return {
@@ -234,6 +235,7 @@ export function createRazorGapGame(
     maxCombo = 0;
     gatesCleared = 0;
     diffFactor = 0;
+    overdrive = 0;
     lastGatePhase = Math.random() * Math.PI * 2;
     lastSpeedKind = 'normal';
     orbX = getOrbX();
@@ -286,8 +288,8 @@ export function createRazorGapGame(
 
     if (dashCooldown > 0) return;
 
-    dashTimer = 0.16;
-    dashCooldown = 0.21;
+    dashTimer = 0.15;
+    dashCooldown = Math.max(0.14, 0.21 - diffFactor * 0.05 - overdrive * 0.02);
     arcadeAudio.playShot(difficulty.tier);
     particles.burst(orbX - 10, getCenterY(), getEscalatedAccent(ACCENT, difficulty.tier, combo), 10, 'spark', 170);
   }
@@ -366,6 +368,7 @@ export function createRazorGapGame(
 
     const diffState = difficulty.update(dt, gatesCleared, phase === 'playing', score);
     diffFactor = diffState.factor;
+    overdrive = diffState.overdrive;
     if (diffState.leveledUp) {
       arcadeAudio.playPhaseUp(diffState.tier);
       particles.burst(orbX, getCenterY(), getEscalatedAccent(ACCENT, diffState.tier, combo), 1, 'ring', 120);

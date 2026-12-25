@@ -81,6 +81,7 @@ export function createPerfectStackGame(
   let perfectStreak = 0;
   let levels = 0;
   let diffFactor = 0;
+  let overdrive = 0;
 
   let baseWidth = Math.min(220, width * 0.42);
   let stack: StackBlock[] = [];
@@ -122,7 +123,7 @@ export function createPerfectStackGame(
       color,
       shade,
     };
-    activeSweepsPerSec = Math.min(1.85, 0.78 + diffFactor * 1.07); // identical sweep time in seconds across all screens
+    activeSweepsPerSec = Math.min(3.05, 0.78 + diffFactor * 1.42 + overdrive * 0.58); // keeps accelerating into overdrive!
     // Alternating rhythm speed layers starting at tier >= 1
     isRhythmLayer =
       (difficulty.tier >= 3 && levels % 2 === 1) ||
@@ -138,6 +139,7 @@ export function createPerfectStackGame(
     perfectStreak = 0;
     levels = 0;
     diffFactor = 0;
+    overdrive = 0;
     cameraY = 0;
     targetCameraY = 0;
     falling = [];
@@ -213,7 +215,10 @@ export function createPerfectStackGame(
 
     levels += 1;
 
-    const perfectTolerance = Math.max(5, Math.round(baseWidth * 0.036));
+    const perfectTolerance = Math.max(
+      3.5,
+      Math.round(baseWidth * (0.036 - diffFactor * 0.008 - overdrive * 0.003))
+    );
     if (absDiff <= perfectTolerance) {
       // Exact alignment!
       combo += 1;
@@ -319,6 +324,7 @@ export function createPerfectStackGame(
 
     const diffState = difficulty.update(dt, levels, phase === 'playing', score);
     diffFactor = diffState.factor;
+    overdrive = diffState.overdrive;
     if (diffState.leveledUp) {
       arcadeAudio.playPhaseUp(diffState.tier);
       particles.burst(
@@ -361,9 +367,9 @@ export function createPerfectStackGame(
 
       let dynamicMult = 1;
       if (isRhythmLayer && phase === 'playing') {
-        // Brisk sweep on outer edges -> tight controllable settle near center
+        // Brisk sweep on outer edges -> snappy surge as difficulty rises
         const distNorm = Math.min(1, Math.abs(active.x - top.x) / Math.max(80, maxOffset));
-        dynamicMult = 0.78 + distNorm * 0.72;
+        dynamicMult = 0.74 + distNorm * (0.82 + diffFactor * 0.34);
       }
 
       const sweepDistance = Math.max(88, maxOffset * 2);

@@ -20,7 +20,11 @@ const ACCENT = '#eab308';
 
 interface Platform {
   x: number;
+  baseX: number;
   w: number;
+  moveAmp: number;
+  moveSpeed: number;
+  movePhase: number;
 }
 
 export function createPowerLeapGame(
@@ -47,9 +51,11 @@ export function createPowerLeapGame(
   let combo = 0;
   let maxCombo = 0;
   let leaps = 0;
+  let overdrive = 0;
+  let restartedAt = 0;
 
-  let curPlat: Platform = { x: 80, w: 92 };
-  let nextPlat: Platform = { x: 260, w: 84 };
+  let curPlat: Platform = { x: 80, baseX: 80, w: 92, moveAmp: 0, moveSpeed: 0, movePhase: 0 };
+  let nextPlat: Platform = { x: 260, baseX: 260, w: 84, moveAmp: 0, moveSpeed: 0, movePhase: 0 };
   let playerX = 126;
   let playerY = 0;
   let charge = 0; // 0..1
@@ -61,13 +67,38 @@ export function createPowerLeapGame(
   const getGroundY = () => height * 0.68;
 
   function spawnNextPlatform(): void {
-    const baseW = Math.max(46, 86 - leaps * 2.2);
+    // Platform narrows progressively down to 28px in late-game overdrive
+    const baseW = Math.max(28, 86 - leaps * 2.5 - overdrive * 7);
     const maxSpan = Math.min(width - 140, 320);
-    const minGap = 55;
+    const minGap = 58;
     const maxGap = Math.max(minGap + 50, maxSpan - baseW);
     const gap = minGap + Math.random() * (maxGap - minGap);
-    curPlat = { x: Math.max(44, width * 0.16), w: Math.max(54, curPlat.w) };
-    nextPlat = { x: curPlat.x + curPlat.w + gap, w: baseW };
+    const curX = Math.max(44, width * 0.16);
+    curPlat = {
+      x: curX,
+      baseX: curX,
+      w: Math.max(46, curPlat.w),
+      moveAmp: 0,
+      moveSpeed: 0,
+      movePhase: 0,
+    };
+
+    // Moving target platforms start appearing from leap 7 onward for true late-game mastery!
+    const canMove = leaps >= 7 && Math.random() < Math.min(0.75, 0.35 + (leaps - 7) * 0.04);
+    const rawNextX = curPlat.x + curPlat.w + gap;
+    const maxLeftRoom = Math.max(0, gap - 36);
+    const maxRightRoom = Math.max(0, width - 24 - (rawNextX + baseW));
+    const moveAmp = canMove ? Math.min(34, maxLeftRoom, maxRightRoom, 14 + leaps * 0.9) : 0;
+    const moveSpeed = canMove ? Math.min(3.4, 1.35 + (leaps - 7) * 0.08 + overdrive * 0.5) : 0;
+
+    nextPlat = {
+      x: rawNextX,
+      baseX: rawNextX,
+      w: baseW,
+      moveAmp,
+      moveSpeed,
+      movePhase: Math.random() * Math.PI * 2,
+    };
     playerX = curPlat.x + curPlat.w * 0.5;
     playerY = getGroundY() - 14;
     charge = 0;
@@ -79,7 +110,10 @@ export function createPowerLeapGame(
     combo = 0;
     maxCombo = 0;
     leaps = 0;
-    curPlat = { x: Math.max(44, width * 0.16), w: 92 };
+    overdrive = 0;
+    restartedAt = performance.now();
+    const curX = Math.max(44, width * 0.16);
+    curPlat = { x: curX, baseX: curX, w: 92, moveAmp: 0, moveSpeed: 0, movePhase: 0 };
     spawnNextPlatform();
     particles.clear();
     texts.clear();
@@ -103,6 +137,8 @@ export function createPowerLeapGame(
 
   function beginCharge(): void {
     if (paused || phase === 'gameover') return;
+    // Ignore accidental trigger from the same click/key that just restarted the run
+    if (performance.now() - restartedAt < 120) return;
     arcadeAudio.unlock();
     if (phase === 'ready') {
       phase = 'charging';
@@ -165,16 +201,24 @@ export function createPowerLeapGame(
     shake.update(dt);
     if (hitStop.consume(dt)) return;
 
+    if (nextPlat.moveAmp > 0 && phase !== 'gameover') {
+      nextPlat.movePhase += nextPlat.moveSpeed * dt;
+      nextPlat.x = nextPlat.baseX + Math.sin(nextPlat.movePhase) * nextPlat.moveAmp;
+    }
+
     if (phase === 'charging') {
-      difficulty.update(dt, leaps * 1.5, true, score);
-      const rate = 0.85 + Math.min(0.55, leaps * 0.025);
+      const diff = difficulty.update(dt, leaps * 1.5, true, score);
+      overdrive = diff.overdrive;
+      // Faster charge speed as leaps climb — demands crisp hold timing
+      const rate = 0.88 + Math.min(0.95, leaps * 0.038) + overdrive * 0.4;
       charge = Math.min(1, charge + dt * rate);
       if (charge >= 1) {
         releaseCharge();
       }
     } else if (phase === 'jumping') {
-      difficulty.update(dt, leaps * 1.5, true, score);
-      jumpProgress = Math.min(1, jumpProgress + dt * 2.7);
+      const diff = difficulty.update(dt, leaps * 1.5, true, score);
+      overdrive = diff.overdrive;
+      jumpProgress = Math.min(1, jumpProgress + dt * 2.85);
       const t = jumpProgress;
       playerX = jumpStartX + (jumpTargetX - jumpStartX) * t;
       const arcHeight = Math.min(140, Math.abs(jumpTargetX - jumpStartX) * 0.42 + 30);
@@ -206,7 +250,14 @@ export function createPowerLeapGame(
             texts.spawn(playerX, getGroundY() - 32, `+${pts}`, '#fde047', 1.0);
           }
           callbacks.onScoreChange(score, combo, mult);
-          curPlat = { x: curPlat.x, w: nextPlat.w };
+          curPlat = {
+            x: curPlat.x,
+            baseX: curPlat.x,
+            w: nextPlat.w,
+            moveAmp: 0,
+            moveSpeed: 0,
+            movePhase: 0,
+          };
           spawnNextPlatform();
           phase = 'idle';
         } else {
@@ -239,9 +290,20 @@ export function createPowerLeapGame(
       ctx.fillRect(p.x + 2, groundY, p.w - 4, 4);
 
       if (highlightCenter) {
-        const cw = Math.max(14, p.w * 0.24);
-        ctx.fillStyle = '#facc15';
+        const cw = Math.max(12, p.w * 0.24);
+        ctx.fillStyle = p.moveAmp > 0 ? '#f59e0b' : '#facc15';
         ctx.fillRect(p.x + (p.w - cw) / 2, groundY, cw, 5);
+        // Subtle motion rail indicator when target platform moves
+        if (p.moveAmp > 0) {
+          ctx.strokeStyle = hexToRgba('#f59e0b', 0.35);
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(p.baseX - p.moveAmp, groundY + 14);
+          ctx.lineTo(p.baseX + p.w + p.moveAmp, groundY + 14);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
       }
     };
 
@@ -280,14 +342,15 @@ export function createPowerLeapGame(
     particles.draw(ctx);
     texts.draw(ctx);
 
-    if (phase === 'ready') {
+    if (phase === 'ready' || (phase === 'idle' && leaps === 0)) {
       drawStartPrompt(
         ctx,
         width,
         height,
         ACCENT,
         isEn() ? 'HOLD TO CHARGE · RELEASE TO LEAP' : 'BASILI TUT · BIRAK VE ZIPLA',
-        time
+        time,
+        true
       );
     }
 
@@ -306,8 +369,10 @@ export function createPowerLeapGame(
   rafId = requestAnimationFrame(loop);
 
   return {
+    // Power Leap strictly charges on genuine hold (pointerdown/keydown) + releases on pointerup/keyup.
+    // Never auto-charge on programmatic triggerAction() calls (e.g. after Restart).
     triggerAction: () => {
-      if (phase === 'ready') beginCharge();
+      arcadeAudio.unlock();
     },
     restart: () => {
       reset();

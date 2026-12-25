@@ -46,29 +46,37 @@ export function createSignalSnapGame(
   let maxCombo = 0;
   let roundsCleared = 0;
   let diffFactor = 0;
+  let overdrive = 0;
 
   let litCount = 0;
   let lightTimer = 0;
   let holdTimer = 0;
   let fakeFlashTimer = 0;
-  let fakeUsed = false;
+  let fakesUsed = 0;
   let goElapsed = 0;
   let resultPause = 0;
   let lastReactionMs: number | null = null;
   let reactionTimes: number[] = [];
-  let deadlineSec = 0.82;
+  let deadlineSec = 0.68;
 
   const isEn = () => getCurrentLang() === 'en';
 
   function startRound(): void {
     roundState = 'arming';
     litCount = 0;
-    lightTimer = 0.28;
-    holdTimer = 0.55 + Math.random() * Math.max(0.6, 1.45 - diffFactor * 0.55);
+    lightTimer = Math.max(0.11, 0.28 - diffFactor * 0.13 - overdrive * 0.03);
+    // Unpredictable hold duration: gets sharper & trickier (can snap quickly or drag out to bait false starts)
+    const minHold = Math.max(0.26, 0.55 - diffFactor * 0.24 - overdrive * 0.04);
+    const maxExtra = Math.max(0.75, 1.45 - diffFactor * 0.35 + (roundsCleared >= 8 ? 0.35 : 0));
+    holdTimer = minHold + Math.random() * maxExtra;
     fakeFlashTimer = 0;
-    fakeUsed = false;
+    fakesUsed = 0;
     goElapsed = 0;
-    deadlineSec = Math.max(0.36, 0.82 - diffFactor * 0.42);
+    // Keeps tightening past Tier 4 down to a genuine pro-reflex 195ms ceiling!
+    deadlineSec = Math.max(
+      0.195,
+      0.68 - Math.min(0.32, roundsCleared * 0.022) - diffFactor * 0.13 - overdrive * 0.055
+    );
   }
 
   function reset(): void {
@@ -78,6 +86,7 @@ export function createSignalSnapGame(
     maxCombo = 0;
     roundsCleared = 0;
     diffFactor = 0;
+    overdrive = 0;
     lastReactionMs = null;
     reactionTimes = [];
     roundState = 'arming';
@@ -180,7 +189,7 @@ export function createSignalSnapGame(
 
       callbacks.onScoreChange(score, combo, mult);
       roundState = 'result';
-      resultPause = Math.max(0.32, 0.58 - diffFactor * 0.22);
+      resultPause = Math.max(0.22, 0.52 - diffFactor * 0.22 - overdrive * 0.05);
     }
   }
 
@@ -195,6 +204,7 @@ export function createSignalSnapGame(
 
     const diff = difficulty.update(dt, roundsCleared * 2.2, phase === 'playing', score);
     diffFactor = diff.factor;
+    overdrive = diff.overdrive;
     if (diff.leveledUp) {
       arcadeAudio.playPhaseUp(diff.tier);
     }
@@ -213,22 +223,25 @@ export function createSignalSnapGame(
         if (litCount >= 5) {
           roundState = 'holding';
         } else {
-          lightTimer = Math.max(0.18, 0.36 - diffFactor * 0.14);
+          lightTimer = Math.max(0.11, 0.34 - diffFactor * 0.18 - overdrive * 0.04);
         }
       }
     } else if (roundState === 'holding') {
       holdTimer -= dt;
-      // Occasional amber feint at higher difficulty to test nerves
+      // Amber feints escalate with tier/rounds (up to 2 feints per hold at high difficulty!)
+      const maxFakes = difficulty.tier >= 3 || roundsCleared >= 12 ? 2 : 1;
+      const feintRate = 1.6 + diffFactor * 1.4 + overdrive * 0.6;
       if (
-        !fakeUsed &&
-        difficulty.tier >= 1 &&
-        holdTimer > 0.38 &&
-        holdTimer < 0.75 &&
-        Math.random() < dt * 1.4
+        fakesUsed < maxFakes &&
+        fakeFlashTimer <= 0 &&
+        (difficulty.tier >= 1 || roundsCleared >= 3) &&
+        holdTimer > 0.28 &&
+        holdTimer < 1.15 &&
+        Math.random() < dt * feintRate
       ) {
-        fakeUsed = true;
-        fakeFlashTimer = 0.22;
-        arcadeAudio.playWarningTick(0.4);
+        fakesUsed += 1;
+        fakeFlashTimer = Math.max(0.14, 0.22 - diffFactor * 0.06);
+        arcadeAudio.playWarningTick(0.5);
       }
       if (holdTimer <= 0) {
         roundState = 'go';
@@ -368,10 +381,20 @@ export function createSignalSnapGame(
       }
     }
 
-    // Average ms HUD pill top-left
-    if (reactionTimes.length > 0) {
-      const avg = Math.round(reactionTimes.reduce((a, b) => a + b, 0) / reactionTimes.length);
-      const pillText = isEn() ? `AVG ${avg} MS` : `ORT ${avg} MS`;
+    // Live reaction window & average ms HUD pill top-left
+    if (phase === 'playing') {
+      const avg =
+        reactionTimes.length > 0
+          ? Math.round(reactionTimes.reduce((a, b) => a + b, 0) / reactionTimes.length)
+          : null;
+      const limitMs = Math.round(deadlineSec * 1000);
+      const pillText = avg
+        ? isEn()
+          ? `LIMIT ${limitMs}MS · AVG ${avg}MS`
+          : `LİMİT ${limitMs}MS · ORT ${avg}MS`
+        : isEn()
+          ? `LIMIT ${limitMs}MS`
+          : `LİMİT ${limitMs}MS`;
       ctx.save();
       ctx.font = '700 11px "JetBrains Mono", monospace';
       const tw = ctx.measureText(pillText).width + 20;

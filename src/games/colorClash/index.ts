@@ -58,6 +58,7 @@ export function createColorClashGame(
   let maxCombo = 0;
   let cardsCleared = 0;
   let diffFactor = 0;
+  let overdrive = 0;
 
   let wordColor: ColorOption = COLORS[2];
   let inkColor: ColorOption = COLORS[2];
@@ -73,9 +74,10 @@ export function createColorClashGame(
 
   function spawnCard(): void {
     const wordIdx = Math.floor(Math.random() * COLORS.length);
-    // Keep match rate lively (~52%) and never allow >2 mismatches in a row
+    // Keep match rate sharp (~52% early -> ~44% late for more traps, never >2 traps in a row)
     const forceMatch = consecutiveMismatches >= 2;
-    const match = forceMatch || Math.random() < 0.52;
+    const matchChance = Math.max(0.43, 0.52 - diffFactor * 0.07 - overdrive * 0.02);
+    const match = forceMatch || Math.random() < matchChance;
     let inkIdx = wordIdx;
     if (!match) {
       inkIdx = (wordIdx + 1 + Math.floor(Math.random() * (COLORS.length - 1))) % COLORS.length;
@@ -86,8 +88,9 @@ export function createColorClashGame(
     wordColor = COLORS[wordIdx];
     inkColor = COLORS[inkIdx];
     isMatch = match;
-    const baseDur = Math.max(0.82, 2.15 - diffFactor * 1.15);
-    cardDuration = firstCard ? Math.max(2.6, baseDur) : baseDur;
+    // Escalates down to a genuine rapid-fire 460ms pro Stroop ceiling
+    const baseDur = Math.max(0.46, 2.05 - diffFactor * 1.25 - overdrive * 0.32);
+    cardDuration = firstCard ? Math.max(2.4, baseDur) : baseDur;
     firstCard = false;
     cardTimer = cardDuration;
     cardPop = 1;
@@ -100,6 +103,7 @@ export function createColorClashGame(
     maxCombo = 0;
     cardsCleared = 0;
     diffFactor = 0;
+    overdrive = 0;
     consecutiveMismatches = 0;
     wordColor = COLORS[2];
     inkColor = COLORS[2];
@@ -199,6 +203,7 @@ export function createColorClashGame(
 
     const diff = difficulty.update(dt, cardsCleared * 1.4, phase === 'playing', score);
     diffFactor = diff.factor;
+    overdrive = diff.overdrive;
     if (diff.leveledUp) {
       arcadeAudio.playPhaseUp(diff.tier);
     }

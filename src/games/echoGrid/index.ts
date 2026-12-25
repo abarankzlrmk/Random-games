@@ -53,6 +53,7 @@ export function createEchoGridGame(
   let maxCombo = 0;
   let hits = 0;
   let diffFactor = 0;
+  let overdrive = 0;
 
   let scanPos = 0;
   let scanDir = 1;
@@ -60,7 +61,7 @@ export function createEchoGridGame(
   let targets: ActiveCell[] = [];
 
   const isEn = () => getCurrentLang() === 'en';
-  const getStepDuration = () => Math.max(0.15, 0.34 - diffFactor * 0.17);
+  const getStepDuration = () => Math.max(0.088, 0.33 - diffFactor * 0.19 - overdrive * 0.052);
   const getCurrentCellIndex = () => SCAN_ORDER[scanPos];
 
   function getGridGeom() {
@@ -93,8 +94,9 @@ export function createEchoGridGame(
     }
     if (candidates.length === 0) return;
     const pick = candidates[Math.floor(Math.random() * candidates.length)];
-    // Give at least ~1.8 full scan loops to reach it
-    const maxLife = Math.max(2.6, getStepDuration() * 14.5);
+    // Forces first-pass catches at high speeds
+    const loopsAllowed = Math.max(10.2, 14.5 - diffFactor * 3.5 - overdrive * 0.8);
+    const maxLife = Math.max(1.3, getStepDuration() * loopsAllowed);
     targets.push({
       index: pick,
       life: maxLife,
@@ -110,6 +112,7 @@ export function createEchoGridGame(
     maxCombo = 0;
     hits = 0;
     diffFactor = 0;
+    overdrive = 0;
     scanPos = 0;
     scanDir = 1;
     scanStepTimer = getStepDuration();
@@ -174,14 +177,16 @@ export function createEchoGridGame(
       }
 
       // Reverse scan direction periodically at higher tiers for spice
-      if (difficulty.tier >= 2 && hits % 5 === 0) {
+      const reverseEvery = difficulty.tier >= 4 ? 3 : 4;
+      if (difficulty.tier >= 2 && hits % reverseEvery === 0) {
         scanDir *= -1;
         texts.spawn(width / 2, height * 0.2, isEn() ? 'REVERSE!' : 'TERS YÖN!', '#f59e0b', 1.05);
       }
 
       callbacks.onScoreChange(score, combo, mult);
       spawnTarget(true);
-      if (difficulty.tier >= 2 && targets.length < 2 && Math.random() < 0.4) {
+      const maxTargets = difficulty.tier >= 4 ? 3 : 2;
+      if (difficulty.tier >= 2 && targets.length < maxTargets && Math.random() < 0.45 + overdrive * 0.12) {
         spawnTarget(true);
       }
     } else {
@@ -206,6 +211,7 @@ export function createEchoGridGame(
 
     const diff = difficulty.update(dt, hits * 1.4, phase === 'playing', score);
     diffFactor = diff.factor;
+    overdrive = diff.overdrive;
     if (diff.leveledUp) {
       arcadeAudio.playPhaseUp(diff.tier);
     }

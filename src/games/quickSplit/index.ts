@@ -26,31 +26,41 @@ interface ComparisonPair {
 
 function generatePair(level: number): ComparisonPair {
   const makeExpr = (tier: number): { text: string; val: number } => {
-    const mode = Math.floor(Math.random() * (tier < 4 ? 2 : 3));
+    const modeCount = tier < 3 ? 2 : tier < 14 ? 3 : 4;
+    const mode = Math.floor(Math.random() * modeCount);
     if (mode === 0) {
-      const a = 12 + Math.floor(Math.random() * (35 + tier * 6));
-      const b = 5 + Math.floor(Math.random() * (25 + tier * 4));
+      const a = 14 + Math.floor(Math.random() * (35 + tier * 7));
+      const b = 6 + Math.floor(Math.random() * (25 + tier * 5));
       return { text: `${a} + ${b}`, val: a + b };
     }
     if (mode === 1) {
-      const a = 40 + Math.floor(Math.random() * (55 + tier * 5));
-      const b = 8 + Math.floor(Math.random() * 32);
+      const a = 45 + Math.floor(Math.random() * (55 + tier * 6));
+      const b = 9 + Math.floor(Math.random() * (32 + Math.min(45, tier * 2)));
       return { text: `${a} - ${b}`, val: a - b };
     }
-    const a = 4 + Math.floor(Math.random() * 8);
-    const b = 4 + Math.floor(Math.random() * 9);
-    return { text: `${a} × ${b}`, val: a * b };
+    if (mode === 2) {
+      const a = 4 + Math.floor(Math.random() * Math.min(12, 6 + Math.floor(tier / 3)));
+      const b = 4 + Math.floor(Math.random() * Math.min(11, 7 + Math.floor(tier / 4)));
+      return { text: `${a} × ${b}`, val: a * b };
+    }
+    // Late-game combo expression: a × b - c
+    const a = 5 + Math.floor(Math.random() * 8);
+    const b = 5 + Math.floor(Math.random() * 8);
+    const c = 4 + Math.floor(Math.random() * 16);
+    return { text: `${a}×${b} - ${c}`, val: a * b - c };
   };
 
   let L = makeExpr(level);
   let R = makeExpr(level);
+  // Narrow the value difference at higher levels so comparisons get genuinely close!
+  const maxSpread = Math.max(3, 18 - Math.floor(level * 0.65));
   let guard = 0;
-  while ((L.val === R.val || Math.abs(L.val - R.val) > 18) && guard < 20) {
+  while ((L.val === R.val || Math.abs(L.val - R.val) > maxSpread) && guard < 28) {
     R = makeExpr(level);
     guard += 1;
   }
   if (L.val === R.val) {
-    R = { text: `${R.val + 3}`, val: R.val + 3 };
+    R = { text: `${R.val + 2}`, val: R.val + 2 };
   }
   return {
     leftText: L.text,
@@ -83,6 +93,7 @@ export function createQuickSplitGame(
   let combo = 0;
   let maxCombo = 0;
   let solved = 0;
+  let overdrive = 0;
   let pair: ComparisonPair = generatePair(0);
   let timer = 3.2;
   let maxTimer = 3.2;
@@ -93,7 +104,7 @@ export function createQuickSplitGame(
 
   function nextPair(): void {
     pair = generatePair(solved);
-    maxTimer = Math.max(1.25, 3.1 - solved * 0.06);
+    maxTimer = Math.max(0.72, 3.0 - solved * 0.078 - overdrive * 0.16);
     timer = maxTimer;
   }
 
@@ -103,6 +114,7 @@ export function createQuickSplitGame(
     combo = 0;
     maxCombo = 0;
     solved = 0;
+    overdrive = 0;
     pair = { leftText: '14 + 9', rightText: '30 - 5', higher: 'right' };
     maxTimer = 3.1;
     timer = 3.1;
@@ -203,7 +215,8 @@ export function createQuickSplitGame(
     if (hitStop.consume(dt)) return;
 
     if (phase === 'playing') {
-      difficulty.update(dt, solved * 1.5, true, score);
+      const diff = difficulty.update(dt, solved * 1.5, true, score);
+      overdrive = diff.overdrive;
       timer -= dt;
       if (timer <= 0) {
         endGame(isEn() ? 'Too slow!' : 'Süre bitti!');

@@ -55,6 +55,7 @@ export function createPulseLockGame(
   let maxCombo = 0;
   let locksCleared = 0;
   let diffFactor = 0;
+  let overdrive = 0;
 
   let needleAngle = -Math.PI / 2;
   let direction = 1;
@@ -84,9 +85,10 @@ export function createPulseLockGame(
       }
     }
     targetAngle = next;
-    // Shrink smoothly with a fair floor of ~19.5 deg (0.34 rad)
-    targetSpan = Math.max(0.34, 0.86 - diffFactor * 0.52);
-    angularSpeed = Math.min(6.6, 2.9 + diffFactor * 3.55);
+    // Shrink smoothly down to a sharp 12.6 deg (0.22 rad) overdrive floor
+    targetSpan = Math.max(0.22, 0.86 - diffFactor * 0.54 - overdrive * 0.11);
+    const speedJitter = difficulty.tier >= 2 ? 0.93 + Math.random() * 0.18 : 1;
+    angularSpeed = Math.min(9.4, (2.9 + diffFactor * 4.4 + overdrive * 1.45) * speedJitter);
     direction *= -1;
     spinAccum = 0;
     feintTimer = 0;
@@ -100,6 +102,7 @@ export function createPulseLockGame(
     maxCombo = 0;
     locksCleared = 0;
     diffFactor = 0;
+    overdrive = 0;
     needleAngle = -Math.PI / 2;
     direction = 1;
     angularSpeed = 2.9;
@@ -221,6 +224,7 @@ export function createPulseLockGame(
 
     const diffState = difficulty.update(dt, locksCleared, phase === 'playing', score);
     diffFactor = diffState.factor;
+    overdrive = diffState.overdrive;
     if (diffState.leveledUp) {
       arcadeAudio.playPhaseUp(diffState.tier);
       particles.burst(
@@ -248,13 +252,14 @@ export function createPulseLockGame(
       spinAccum += Math.abs(step);
     }
 
-    // Occasional subtle reverse feint when lingering too long on tier >= 1
+    // Reverse feint triggers briskly if lingering at high tiers
+    const feintSpinLimit = difficulty.tier >= 3 ? Math.PI * 1.85 : Math.PI * 2.25;
     if (
       phase === 'playing' &&
       difficulty.tier >= 1 &&
-      spinAccum > Math.PI * 2.3 &&
+      spinAccum > feintSpinLimit &&
       feintTimer <= 0 &&
-      shortestAngleDiff(needleAngle, targetAngle) > 1.35
+      shortestAngleDiff(needleAngle, targetAngle) > 1.25
     ) {
       direction *= -1;
       spinAccum = 0;

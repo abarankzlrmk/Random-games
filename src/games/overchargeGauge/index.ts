@@ -47,6 +47,7 @@ export function createOverchargeGaugeGame(
   let hits = 0;
   let stability = 3;
   let diffFactor = 0;
+  let overdrive = 0;
 
   let needlePos = 0.1; // 0..1
   let needleDir = 1;
@@ -83,7 +84,7 @@ export function createOverchargeGaugeGame(
   };
 
   function relocateSweetSpot(preferAheadOfDir = false): void {
-    sweetWidth = Math.max(0.11, 0.21 - Math.pow(diffFactor, 1.15) * 0.1);
+    sweetWidth = Math.max(0.075, 0.21 - Math.pow(diffFactor, 1.1) * 0.115 - overdrive * 0.022);
     let next = sweetCenter;
     for (let i = 0; i < 20; i++) {
       const cand = 0.13 + Math.random() * 0.58; // safely inside [0.13, 0.71]
@@ -117,6 +118,7 @@ export function createOverchargeGaugeGame(
     hits = 0;
     stability = 3;
     diffFactor = 0;
+    overdrive = 0;
     needlePos = 0.08;
     needleDir = 1;
     needleSpeed = 0.6;
@@ -261,6 +263,7 @@ export function createOverchargeGaugeGame(
 
     const diffState = difficulty.update(dt, hits, phase === 'playing', score);
     diffFactor = diffState.factor;
+    overdrive = diffState.overdrive;
     if (diffState.leveledUp) {
       arcadeAudio.playPhaseUp(diffState.tier);
       particles.burst(
@@ -276,8 +279,8 @@ export function createOverchargeGaugeGame(
     if (phase === 'gameover') return;
     if (hitStop.consume(dt)) return;
 
-    // Smooth, readable needle speed scaling (0.60 -> 1.48 sweeps/s)
-    needleSpeed = Math.min(1.48, 0.6 + Math.pow(diffFactor, 1.18) * 0.88);
+    // Smooth, relentless needle speed scaling into overdrive (0.62 -> 2.35 sweeps/s)
+    needleSpeed = Math.min(2.35, 0.62 + Math.pow(diffFactor, 1.1) * 1.18 + overdrive * 0.42);
     needlePos += needleDir * needleSpeed * dt;
 
     // Only arm red-wall penalty once the needle actually sweeps rightward PAST the sweet spot
@@ -285,9 +288,9 @@ export function createOverchargeGaugeGame(
       armedRedWall = true;
     }
 
-    // Gentle sweet-spot drift kicks in once player builds flow (tier >= 2)
-    if (phase === 'playing' && difficulty.tier >= 2) {
-      const driftSpeed = 0.055 + (difficulty.tier - 2) * 0.035;
+    // Sweet-spot drift begins gently at tier 1 and escalates strongly in late game
+    if (phase === 'playing' && difficulty.tier >= 1) {
+      const driftSpeed = 0.05 + (difficulty.tier - 1) * 0.042 + overdrive * 0.055;
       sweetCenter += driftDir * driftSpeed * dt;
       const minC = 0.12 + sweetWidth / 2;
       const maxC = RED_ZONE_START - 0.04 - sweetWidth / 2;
@@ -300,9 +303,9 @@ export function createOverchargeGaugeGame(
       }
     }
 
-    // Core Pressure buildup during active play (prevents stalling forever, fairer early window)
+    // Core Pressure buildup during active play (intensifies into overdrive)
     if (phase === 'playing') {
-      const pressureRate = 0.14 + Math.pow(diffFactor, 1.15) * 0.22;
+      const pressureRate = 0.15 + Math.pow(diffFactor, 1.1) * 0.28 + overdrive * 0.13;
       pressure = Math.min(1, pressure + pressureRate * dt);
 
       if (pressure >= 0.72) {

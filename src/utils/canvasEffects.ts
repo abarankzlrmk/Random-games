@@ -489,7 +489,8 @@ export function drawStartPrompt(
   h: number,
   accentHex: string,
   shortHint: string,
-  time: number
+  time: number,
+  hideDefaultAction = false
 ): void {
   const dark = isDarkTheme();
   const pulse = 0.72 + 0.28 * Math.sin(time * 4.5);
@@ -500,7 +501,9 @@ export function drawStartPrompt(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const y = h < 420 ? h - 22 : h - 38;
-  const text = `${shortHint}  •  ${TRANSLATIONS[getCurrentLang()].tapSpace}`;
+  const text = hideDefaultAction
+    ? shortHint
+    : `${shortHint}  •  ${TRANSLATIONS[getCurrentLang()].tapSpace}`;
   const metrics = ctx.measureText(text);
   const pillW = Math.min(w - 24, metrics.width + 28);
   ctx.fillStyle = dark ? 'rgba(19, 22, 31, 0.88)' : 'rgba(255, 255, 255, 0.94)';

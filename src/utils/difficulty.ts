@@ -74,8 +74,26 @@ export function getEscalatedAccent(baseHex: string, tier: number, combo: number)
   return baseHex;
 }
 
+/**
+ * Returns continuous post-Tier-4 overdrive escalation (0 up to Tier 4,
+ * then smoothly rises 0..2.0 with score, progress, and survival time)
+ * so high-score runs keep getting genuinely harder instead of plateauing.
+ */
+export function getOverdriveFactor(
+  progress: number,
+  timeElapsed: number,
+  score = 0
+): number {
+  const progOver = Math.max(0, (progress - 30) / 40);
+  const scoreOver = Math.max(0, (score - 5500) / 9000);
+  const timeOver = Math.max(0, (timeElapsed - 50) / 70);
+  const raw = Math.max(progOver, scoreOver, timeOver * 0.85);
+  return Math.min(2.0, Math.pow(raw, 0.88));
+}
+
 export interface DifficultyUpdateResult {
   factor: number;
+  overdrive: number;
   tier: number;
   leveledUp: boolean;
   label: string | null;
@@ -131,6 +149,7 @@ export class DifficultyTracker {
 
     return {
       factor: getDifficultyFactor(progress, this.elapsed, score),
+      overdrive: getOverdriveFactor(progress, this.elapsed, score),
       tier: this.tier,
       leveledUp,
       label,

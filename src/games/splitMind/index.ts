@@ -49,6 +49,8 @@ export function createSplitMindGame(
   let combo = 0;
   let maxCombo = 0;
   let dodges = 0;
+  let diffFactor = 0;
+  let overdrive = 0;
 
   let leftLane: 0 | 1 = 0;
   let rightLane: 0 | 1 = 1;
@@ -72,6 +74,8 @@ export function createSplitMindGame(
     combo = 0;
     maxCombo = 0;
     dodges = 0;
+    diffFactor = 0;
+    overdrive = 0;
     leftLane = 0;
     rightLane = 1;
     leftX = getLaneX('left', leftLane);
@@ -152,14 +156,27 @@ export function createSplitMindGame(
 
     if (phase !== 'playing') return;
 
-    difficulty.update(dt, dodges * 1.2, true, score);
-    const speed = 250 + Math.min(260, dodges * 5.5 + difficulty.tier * 28);
+    const diff = difficulty.update(dt, dodges * 1.2, true, score);
+    diffFactor = diff.factor;
+    overdrive = diff.overdrive;
+    // Height-normalized speed so Mobile & PC escalate identically into intense overdrive
+    const speed = height * (0.48 + Math.min(1.02, dodges * 0.015 + diffFactor * 0.42 + overdrive * 0.32));
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
       const side: 'left' | 'right' = Math.random() < 0.5 ? 'left' : 'right';
       const lane: 0 | 1 = Math.random() < 0.5 ? 0 : 1;
       obstacles.push({ side, lane, y: -24, passed: false });
-      spawnTimer = Math.max(0.42, 1.05 - dodges * 0.015);
+
+      // True Split-Mind challenge at Tier 2+: occasional simultaneous obstacles on BOTH sides!
+      const dualChance =
+        dodges >= 10 ? Math.min(0.45, 0.16 + diffFactor * 0.18 + overdrive * 0.1) : 0;
+      if (Math.random() < dualChance) {
+        const otherSide: 'left' | 'right' = side === 'left' ? 'right' : 'left';
+        const otherLane: 0 | 1 = Math.random() < 0.5 ? 0 : 1;
+        obstacles.push({ side: otherSide, lane: otherLane, y: -24 - (Math.random() < 0.5 ? 0 : 48), passed: false });
+      }
+
+      spawnTimer = Math.max(0.24, 0.96 - dodges * 0.018 - overdrive * 0.08);
     }
 
     const playerY = height * 0.78;
