@@ -227,24 +227,30 @@ export interface PartyMatchConfig {
   seed: string;
   games: GameId[];
   settings: PartyRoomSettings;
+  participants?: Array<{ id: string; name: string; isHost: boolean; isBot?: boolean }>;
+}
+
+export interface PartyScorePayload {
+  matchId?: string;
+  playerId: string;
+  playerName?: string;
+  roundIndex: number;
+  gameId: GameId;
+  roundScore: number;
+  maxCombo: number;
+  durationMs: number;
+  totalScore: number;
+  finishedRound: boolean;
+  finishedMatch: boolean;
+  perGame?: Partial<Record<GameId, DuelPlayerGameStat>>;
+  perRound?: Record<number, DuelPlayerGameStat>;
 }
 
 export type PartyEvent =
   | { type: 'players'; players: PartyPlayer[] }
   | { type: 'settings'; settings: PartyRoomSettings }
   | { type: 'start'; config: PartyMatchConfig }
-  | {
-      type: 'score';
-      playerId: string;
-      roundIndex: number;
-      gameId: GameId;
-      roundScore: number;
-      maxCombo: number;
-      durationMs: number;
-      totalScore: number;
-      finishedRound: boolean;
-      finishedMatch: boolean;
-    };
+  | ({ type: 'score' } & PartyScorePayload);
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -265,6 +271,9 @@ export class PartyRoomClient {
   private playersMap = new Map<string, PartyPlayer>();
   private settings: PartyRoomSettings = { ...DEFAULT_PARTY_SETTINGS };
   private matchActive = false;
+  private currentMatchId: string | null = null;
+  private lastSelfScorePayload: PartyScorePayload | null = null;
+  private finishRetryTimers: number[] = [];
   private onEvent: (ev: PartyEvent) => void;
 
   constructor(
@@ -389,51 +398,102 @@ export class PartyRoomClient {
       })
       .on('broadcast', { event: 'party_start' }, ({ payload }) => {
         if (payload && payload.config) {
-          this.matchActive = true;
-          this.resetPlayersForMatch();
-          this.onEvent({ type: 'start', config: payload.config as PartyMatchConfig });
+          const cfg = payload.config as PartyMatchConfig;
+          this.beginMatchState(cfg);
+          this.onEvent({ type: 'start', config: cfg });
+        }
+      })
+      .on('broadcast', { event: 'party_sync_request' }, ({ payload }) => {
+        if (
+          this.channel &&
+          this.lastSelfScorePayload &&
+          (!payload?.matchId || !this.currentMatchId || payload.matchId === this.currentMatchId)
+        ) {
+          void this.channel.send({
+            type: 'broadcast',
+            event: 'party_score',
+            payload: this.lastSelfScorePayload,
+          });
         }
       })
       .on('broadcast', { event: 'party_score' }, ({ payload }) => {
         if (!payload || !payload.playerId) return;
-        const p = this.playersMap.get(payload.playerId);
-        const gameId = payload.gameId as GameId;
-        const roundScore = Number(payload.roundScore) || 0;
-        const maxCombo = Number(payload.maxCombo) || 0;
-        const durationMs = Number(payload.durationMs) || 0;
-        const totalScore = Number(payload.totalScore) || 0;
-        const roundIndex = Number(payload.roundIndex) || 0;
-        const finishedRound = Boolean(payload.finishedRound);
-        const finishedMatch = Boolean(payload.finishedMatch);
-
-        if (p) {
-          p.roundScore = roundScore;
-          p.roundIndex = roundIndex;
-          p.totalScore = totalScore;
-          p.finishedRound = finishedRound;
-          p.finishedMatch = finishedMatch;
-          if (gameId) {
-            const stat = { score: roundScore, maxCombo, durationMs };
-            p.perGame = {
-              ...p.perGame,
-              [gameId]: stat,
-            };
-            p.perRound = {
-              ...(p.perRound ?? {}),
-              [roundIndex]: stat,
-            };
-          }
-          this.emitPlayers();
+        const incoming = payload as PartyScorePayload;
+        if (incoming.matchId && this.currentMatchId && incoming.matchId !== this.currentMatchId) {
+          return;
         }
+        const gameId = incoming.gameId as GameId;
+        const roundScore = Number(incoming.roundScore) || 0;
+        const maxCombo = Number(incoming.maxCombo) || 0;
+        const durationMs = Number(incoming.durationMs) || 0;
+        const totalScore = Number(incoming.totalScore) || 0;
+        const roundIndex = Number(incoming.roundIndex) || 0;
+        const finishedRound = Boolean(incoming.finishedRound);
+        const finishedMatch = Boolean(incoming.finishedMatch);
+
+        let p = this.playersMap.get(incoming.playerId);
+        if (!p) {
+          p = {
+            id: incoming.playerId,
+            name: (incoming.playerName || 'Player').slice(0, 14),
+            isHost: false,
+            totalScore: 0,
+            roundScore: 0,
+            roundIndex: 0,
+            finishedRound: false,
+            finishedMatch: false,
+            perGame: {},
+            perRound: {},
+          };
+          this.playersMap.set(incoming.playerId, p);
+        }
+
+        // Monotonic / final-state guard: never overwrite a finished match with an out-of-order in-flight update
+        if (p.finishedMatch && !finishedMatch) {
+          return;
+        }
+        if (p.finishedMatch && finishedMatch && totalScore < p.totalScore) {
+          return;
+        }
+        if (!p.finishedMatch && !finishedMatch && roundIndex < p.roundIndex) {
+          return;
+        }
+
+        if (incoming.playerName) {
+          p.name = incoming.playerName.slice(0, 14);
+        }
+        p.roundScore = roundScore;
+        p.roundIndex = roundIndex;
+        p.totalScore = finishedMatch ? totalScore : Math.max(p.totalScore, totalScore);
+        p.finishedRound = finishedRound;
+        p.finishedMatch = finishedMatch;
+        if (incoming.perGame && typeof incoming.perGame === 'object') {
+          p.perGame = { ...p.perGame, ...incoming.perGame };
+        }
+        if (incoming.perRound && typeof incoming.perRound === 'object') {
+          p.perRound = { ...(p.perRound ?? {}), ...incoming.perRound };
+        }
+        if (gameId) {
+          const stat = { score: roundScore, maxCombo, durationMs };
+          p.perGame = {
+            ...p.perGame,
+            [gameId]: stat,
+          };
+          p.perRound = {
+            ...(p.perRound ?? {}),
+            [roundIndex]: stat,
+          };
+        }
+        this.emitPlayers();
         this.onEvent({
           type: 'score',
-          playerId: payload.playerId,
+          ...incoming,
           roundIndex,
           gameId,
           roundScore,
           maxCombo,
           durationMs,
-          totalScore,
+          totalScore: p.totalScore,
           finishedRound,
           finishedMatch,
         });
@@ -508,6 +568,110 @@ export class PartyRoomClient {
     this.emitPlayers();
   }
 
+  private clearFinishRetryTimers(): void {
+    for (const tid of this.finishRetryTimers) {
+      window.clearTimeout(tid);
+    }
+    this.finishRetryTimers = [];
+  }
+
+  private beginMatchState(config: PartyMatchConfig): void {
+    this.clearFinishRetryTimers();
+    this.matchActive = true;
+    this.currentMatchId = config.matchId;
+    this.lastSelfScorePayload = null;
+    if (Array.isArray(config.participants)) {
+      for (const part of config.participants) {
+        if (!this.playersMap.has(part.id)) {
+          this.playersMap.set(part.id, {
+            id: part.id,
+            name: part.name || 'Player',
+            isHost: Boolean(part.isHost),
+            isBot: part.isBot,
+            totalScore: 0,
+            roundScore: 0,
+            roundIndex: 0,
+            finishedRound: false,
+            finishedMatch: false,
+            perGame: {},
+            perRound: {},
+          });
+        }
+      }
+    }
+    this.resetPlayersForMatch();
+  }
+
+  public returnToLobby(): void {
+    this.clearFinishRetryTimers();
+    this.matchActive = false;
+    this.currentMatchId = null;
+    this.lastSelfScorePayload = null;
+  }
+
+  public requestScoreSync(): void {
+    if (!this.channel) return;
+    void this.channel.send({
+      type: 'broadcast',
+      event: 'party_sync_request',
+      payload: { matchId: this.currentMatchId, from: this.selfId },
+    });
+  }
+
+  public mergeExternalPlayers(
+    records: Array<{
+      id: string;
+      name: string;
+      isBot?: boolean;
+      totalScore: number;
+      finishedMatch?: boolean;
+      perGame?: Partial<Record<GameId, DuelPlayerGameStat>>;
+    }>
+  ): void {
+    let changed = false;
+    for (const rec of records) {
+      if (!rec.id) continue;
+      let p = this.playersMap.get(rec.id);
+      if (!p) {
+        p = {
+          id: rec.id,
+          name: rec.name || 'Player',
+          isHost: false,
+          isBot: rec.isBot,
+          totalScore: Number(rec.totalScore) || 0,
+          roundScore: 0,
+          roundIndex: 0,
+          finishedRound: Boolean(rec.finishedMatch),
+          finishedMatch: Boolean(rec.finishedMatch),
+          perGame: rec.perGame ? { ...rec.perGame } : {},
+          perRound: {},
+        };
+        this.playersMap.set(rec.id, p);
+        changed = true;
+        continue;
+      }
+      if (rec.id === this.selfId) continue;
+      const incomingScore = Number(rec.totalScore) || 0;
+      const incomingFinished = Boolean(rec.finishedMatch);
+      if (
+        (incomingFinished && !p.finishedMatch) ||
+        (incomingFinished && incomingScore !== p.totalScore) ||
+        (!p.finishedMatch && incomingScore > p.totalScore)
+      ) {
+        p.totalScore = incomingScore;
+        p.finishedMatch = p.finishedMatch || incomingFinished;
+        p.finishedRound = p.finishedRound || incomingFinished;
+        if (rec.perGame) {
+          p.perGame = { ...p.perGame, ...rec.perGame };
+        }
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.emitPlayers();
+    }
+  }
+
   public updatePlayerProgress(args: {
     playerId: string;
     roundIndex: number;
@@ -542,25 +706,59 @@ export class PartyRoomClient {
       this.emitPlayers();
     }
     if (args.playerId === this.selfId && this.channel) {
+      const payload: PartyScorePayload = {
+        ...args,
+        matchId: this.currentMatchId ?? undefined,
+        playerName: this.selfName,
+        perGame: p ? { ...p.perGame } : undefined,
+        perRound: p?.perRound ? { ...p.perRound } : undefined,
+      };
+      this.lastSelfScorePayload = payload;
       void this.channel.send({
         type: 'broadcast',
         event: 'party_score',
-        payload: args,
+        payload,
       });
+
+      // Re-broadcast final match snapshot twice to survive transient mobile WebSocket drops
+      if (args.finishedMatch) {
+        this.clearFinishRetryTimers();
+        for (const delayMs of [1200, 3000]) {
+          const tid = window.setTimeout(() => {
+            if (this.channel && this.lastSelfScorePayload?.finishedMatch) {
+              void this.channel.send({
+                type: 'broadcast',
+                event: 'party_score',
+                payload: this.lastSelfScorePayload,
+              });
+            }
+          }, delayMs);
+          this.finishRetryTimers.push(tid);
+        }
+      }
     }
   }
 
   public broadcastStart(config: PartyMatchConfig): void {
-    this.matchActive = true;
-    this.resetPlayersForMatch();
+    const participants = Array.from(this.playersMap.values()).map((p) => ({
+      id: p.id,
+      name: p.name,
+      isHost: p.isHost,
+      isBot: p.isBot,
+    }));
+    const fullConfig: PartyMatchConfig = {
+      ...config,
+      participants,
+    };
+    this.beginMatchState(fullConfig);
     if (this.channel) {
       void this.channel.send({
         type: 'broadcast',
         event: 'party_start',
-        payload: { config },
+        payload: { config: fullConfig },
       });
     }
-    this.onEvent({ type: 'start', config });
+    this.onEvent({ type: 'start', config: fullConfig });
   }
 
   public getPlayers(): PartyPlayer[] {
@@ -572,6 +770,7 @@ export class PartyRoomClient {
   }
 
   public disconnect(): void {
+    this.clearFinishRetryTimers();
     if (this.channel && supabase) {
       void supabase.removeChannel(this.channel);
       this.channel = null;

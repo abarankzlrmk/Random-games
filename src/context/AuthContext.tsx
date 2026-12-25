@@ -210,6 +210,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    // Strip leftover OAuth cancellation/error params from URL so returning from Google OAuth stays clean
+    if (typeof window !== 'undefined') {
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashStr = window.location.hash || '';
+      const hasOAuthError =
+        searchParams.has('error') ||
+        searchParams.has('error_code') ||
+        hashStr.includes('error=');
+      if (hasOAuthError) {
+        searchParams.delete('error');
+        searchParams.delete('error_code');
+        searchParams.delete('error_description');
+        const nextSearch = searchParams.toString();
+        const nextHash = hashStr.includes('error=') ? '' : hashStr;
+        const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${nextHash}`;
+        window.history.replaceState(null, '', cleanUrl);
+      }
+    }
+
     if (!supabase) {
       setLoading(false);
       return;

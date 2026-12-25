@@ -154,21 +154,52 @@ export async function leaveMatchmakingQueue(): Promise<void> {
   }
 }
 
-export async function fetchDuelMatch(matchId: string): Promise<DuelMatchRow | null> {
-  if (!supabase) return null;
-  try {
-    const { data, error } = await supabase
-      .from('duel_matches')
-      .select('*')
-      .eq('id', matchId)
-      .maybeSingle();
-    if (!error && data) {
-      return data as DuelMatchRow;
+export async function fetchDuelMatch(
+  matchId: string
+): Promise<{ match: DuelMatchRow | null; error?: string }> {
+  if (!supabase) return { match: null, error: 'Supabase not configured' };
+
+  let lastError: string | undefined;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // 1. Prefer SECURITY DEFINER RPC (works even if table GRANTs are restrictive)
+    try {
+      const { data, error } = await supabase.rpc('get_duel_match', {
+        p_match_id: matchId,
+      });
+      if (!error && data && typeof data === 'object' && 'id' in data) {
+        return { match: data as DuelMatchRow };
+      }
+      if (error && error.code !== 'PGRST202') {
+        lastError = error.message;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : 'RPC error';
     }
-  } catch {
-    // ignore
+
+    // 2. Fallback to direct table select
+    try {
+      const { data, error } = await supabase
+        .from('duel_matches')
+        .select('*')
+        .eq('id', matchId)
+        .maybeSingle();
+      if (!error && data) {
+        return { match: data as DuelMatchRow };
+      }
+      if (error) {
+        lastError = error.message;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : 'Network error';
+    }
+
+    if (attempt < 2) {
+      await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+    }
   }
-  return null;
+
+  return { match: null, error: lastError };
 }
 
 export async function submitDuelResult(

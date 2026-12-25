@@ -55,6 +55,7 @@ import { formatDurationMs, formatNumber } from '../utils/format';
 import { recordSpecialMilestone } from '../utils/progression';
 import {
   fetchDuelHistory,
+  fetchPartyMatchState,
   saveDuelMatch,
   type DuelMatchRecord,
   type DuelPlayerGameStat,
@@ -83,7 +84,8 @@ export function PartyShell({
   const { t, lang } = useLanguage();
   const { user, username } = useAuth();
 
-  const selfId = useMemo(() => `p-${Math.random().toString(36).slice(2, 9)}`, []);
+  const fallbackGuestId = useMemo(() => `p-${Math.random().toString(36).slice(2, 9)}`, []);
+  const selfId = user?.id ? `u-${user.id}` : fallbackGuestId;
   const [playerName, setPlayerName] = useState(
     () => username || (lang === 'en' ? 'Racer' : 'Yarışçı')
   );
@@ -345,6 +347,46 @@ export function PartyShell({
     }, 350);
     return () => window.clearTimeout(tId);
   }, [screen, matchConfig, players, persistMatchToHistory]);
+
+  // Live podium score reconciliation: request peer re-broadcast + poll authoritative DB merge
+  // so both players always see the exact same final scores & winner even if a WebSocket packet dropped!
+  useEffect(() => {
+    if (screen !== 'podium' || !matchConfig) return;
+    clientRef.current?.requestScoreSync();
+
+    let cancelled = false;
+    let ticks = 0;
+    const poll = async () => {
+      if (cancelled || !user?.id) return;
+      ticks += 1;
+      const state = await fetchPartyMatchState(matchConfig.matchId);
+      if (cancelled || !state) return;
+      if (state.players.length > 0) {
+        clientRef.current?.mergeExternalPlayers(state.players);
+      }
+      if (state.isComplete && ticks >= 2) {
+        window.clearInterval(intervalId);
+      }
+    };
+
+    const firstTimer = window.setTimeout(() => {
+      void poll();
+    }, 900);
+    const intervalId = window.setInterval(() => {
+      if (ticks >= 20) {
+        window.clearInterval(intervalId);
+        return;
+      }
+      clientRef.current?.requestScoreSync();
+      void poll();
+    }, 3000);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(firstTimer);
+      window.clearInterval(intervalId);
+    };
+  }, [screen, matchConfig, user?.id]);
 
   const finishRound = useCallback(
     (earned: number, reportedMaxCombo: number) => {
@@ -778,7 +820,11 @@ export function PartyShell({
     }
   };
 
-  const sortedPlayers = [...players].sort((a, b) => b.totalScore - a.totalScore);
+  const sortedPlayers = [...players].sort((a, b) => {
+    const scoreA = a.id === selfId ? Math.max(myTotal, a.totalScore) : a.totalScore;
+    const scoreB = b.id === selfId ? Math.max(myTotal, b.totalScore) : b.totalScore;
+    return scoreB - scoreA || a.name.localeCompare(b.name);
+  });
   const currentRoundGame = matchConfig ? getGameById(matchConfig.games[roundIdx] ?? 'razor-gap') : null;
 
   const isActiveSprint = matchConfig?.settings.format === 'sprint';
@@ -1981,7 +2027,10 @@ export function PartyShell({
                   <button
                     type="button"
                     disabled={resultLocked}
-                    onClick={() => setScreen('lobby')}
+                    onClick={() => {
+                      clientRef.current?.returnToLobby();
+                      setScreen('lobby');
+                    }}
                     className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold disabled:opacity-60"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />

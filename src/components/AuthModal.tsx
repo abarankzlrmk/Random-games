@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Loader2,
   Mail,
@@ -59,6 +59,45 @@ export function AuthModal() {
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const googleTimeoutRef = useRef<number | null>(null);
+
+  const clearGoogleBusy = () => {
+    if (googleTimeoutRef.current !== null) {
+      window.clearTimeout(googleTimeoutRef.current);
+      googleTimeoutRef.current = null;
+    }
+    setGoogleBusy(false);
+  };
+
+  // Reset OAuth loading state if user cancels Google login, hits browser Back (bfcache),
+  // returns to this tab, or reopens the modal.
+  useEffect(() => {
+    if (!authModalOpen) {
+      clearGoogleBusy();
+      setBusy(false);
+      return;
+    }
+    const resetIfReturning = () => {
+      clearGoogleBusy();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        clearGoogleBusy();
+      }
+    };
+    window.addEventListener('pageshow', resetIfReturning);
+    window.addEventListener('focus', resetIfReturning);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pageshow', resetIfReturning);
+      window.removeEventListener('focus', resetIfReturning);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (googleTimeoutRef.current !== null) {
+        window.clearTimeout(googleTimeoutRef.current);
+        googleTimeoutRef.current = null;
+      }
+    };
+  }, [authModalOpen]);
 
   if (!authModalOpen) return null;
 
@@ -88,15 +127,25 @@ export function AuthModal() {
   const handleGoogle = async () => {
     setError(null);
     setGoogleBusy(true);
+    if (googleTimeoutRef.current !== null) {
+      window.clearTimeout(googleTimeoutRef.current);
+    }
+    // Safety net: if redirect doesn't happen or is blocked/cancelled, unlock UI automatically
+    googleTimeoutRef.current = window.setTimeout(() => {
+      googleTimeoutRef.current = null;
+      setGoogleBusy(false);
+    }, 8000);
+
     const res = await signInWithGoogle();
     if (!res.ok) {
       setError(getErrorText(res.errorCode, res.errorMessage));
-      setGoogleBusy(false);
+      clearGoogleBusy();
     }
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    clearGoogleBusy();
     setError(null);
     setResetSent(false);
     setBusy(true);
@@ -125,6 +174,7 @@ export function AuthModal() {
   };
 
   const switchTab = (tab: 'login' | 'signup') => {
+    clearGoogleBusy();
     setError(null);
     setResetMode(false);
     setResetSent(false);
@@ -132,6 +182,8 @@ export function AuthModal() {
   };
 
   const handleClose = () => {
+    clearGoogleBusy();
+    setBusy(false);
     setResetMode(false);
     setResetSent(false);
     setError(null);
@@ -389,7 +441,7 @@ export function AuthModal() {
 
               <button
                 type="submit"
-                disabled={busy || googleBusy}
+                disabled={busy}
                 className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#18181B] hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 text-sm font-semibold transition-colors disabled:opacity-60"
               >
                 {busy && <Loader2 className="h-4 w-4 animate-spin" />}

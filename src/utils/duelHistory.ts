@@ -80,8 +80,49 @@ export function getLocalDuelHistory(): DuelMatchRecord[] {
 export function saveDuelMatchLocal(record: DuelMatchRecord): DuelMatchRecord[] {
   const existing = getLocalDuelHistory();
   const matchKey = record.matchId || record.id;
+  const prev = existing.find((m) => (m.matchId || m.id) === matchKey);
+
+  // Merge players with any previous local snapshot of the same match so a rival never disappears
+  let nextRecord = record;
+  if (prev && prev.players.length > 0) {
+    const byId = new Map<string, DuelPlayerRecord>();
+    for (const p of prev.players) {
+      byId.set(p.id, { ...p });
+    }
+    for (const p of record.players) {
+      const old = byId.get(p.id);
+      if (!old) {
+        byId.set(p.id, { ...p });
+      } else {
+        byId.set(p.id, {
+          ...old,
+          ...p,
+          totalScore:
+            p.isSelf || p.finishedMatch
+              ? p.totalScore
+              : Math.max(old.totalScore, p.totalScore),
+          finishedMatch: Boolean(old.finishedMatch || p.finishedMatch),
+          perGame: { ...old.perGame, ...p.perGame },
+        });
+      }
+    }
+    const mergedPlayers = Array.from(byId.values());
+    const evalRes = recomputeOutcomeAndRanks(
+      mergedPlayers,
+      record.selfPlayerId ?? prev.selfPlayerId
+    );
+    nextRecord = {
+      ...record,
+      mode: evalRes.players.length <= 2 ? '1v1' : 'party',
+      outcome: evalRes.outcome,
+      selfScore: evalRes.selfScore,
+      players: evalRes.players,
+      isComplete: evalRes.players.every((p) => p.isBot || p.finishedMatch !== false),
+    };
+  }
+
   const deduped = [
-    record,
+    nextRecord,
     ...existing.filter((m) => (m.matchId || m.id) !== matchKey),
   ].slice(0, 50);
   try {
@@ -90,6 +131,30 @@ export function saveDuelMatchLocal(record: DuelMatchRecord): DuelMatchRecord[] {
     // ignore storage errors
   }
   return deduped;
+}
+
+export async function fetchPartyMatchState(matchId: string): Promise<{
+  players: DuelPlayerRecord[];
+  isComplete: boolean;
+} | null> {
+  if (!supabase || !matchId) return null;
+  try {
+    const { data, error } = await supabase.rpc('get_party_match_state', {
+      p_match_id: matchId,
+    });
+    if (!error && data && typeof data === 'object' && 'players' in data) {
+      const d = data as { players?: DuelPlayerRecord[]; isComplete?: boolean };
+      if (Array.isArray(d.players)) {
+        return {
+          players: d.players,
+          isComplete: Boolean(d.isComplete),
+        };
+      }
+    }
+  } catch {
+    // RPC may not exist before migration
+  }
+  return null;
 }
 
 export async function saveDuelMatch(

@@ -102,6 +102,7 @@ export function RankedArenaShell({
   const finishedAtMsRef = useRef<number>(0);
   const forfeitRequestedRef = useRef<boolean>(false);
   const playedOutcomeMatchIdRef = useRef<string | null>(null);
+  const enteringMatchIdRef = useRef<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -171,11 +172,23 @@ export function RankedArenaShell({
 
   const enterMatchedDuel = useCallback(
     async (matchId: string) => {
+      if (enteringMatchIdRef.current === matchId) return;
+      enteringMatchIdRef.current = matchId;
       queueUnsubRef.current?.();
       queueUnsubRef.current = null;
-      const row = await fetchDuelMatch(matchId);
+      const { match: row, error: fetchErr } = await fetchDuelMatch(matchId);
       if (!row || !user) {
-        setQueueError(lang === 'en' ? 'Could not load match.' : 'Maç yüklenemedi.');
+        enteringMatchIdRef.current = null;
+        const isPermErr = (fetchErr ?? '').toLowerCase().includes('permission denied');
+        setQueueError(
+          isPermErr
+            ? lang === 'en'
+              ? 'Database permission missing for duel_matches. Run the latest SQL migration in Supabase.'
+              : 'Veritabanı izni eksik (duel_matches). Supabase SQL Editor üzerinden son SQL migrasyonunu çalıştırın.'
+            : lang === 'en'
+              ? `Could not load match.${fetchErr ? ` (${fetchErr})` : ''}`
+              : `Maç yüklenemedi.${fetchErr ? ` (${fetchErr})` : ''}`
+        );
         setView('lobby');
         return;
       }
@@ -246,6 +259,7 @@ export function RankedArenaShell({
       setQueueError(null);
       setSearchSec(0);
       setSearchWindow(EXPAND_STEPS[0]);
+      enteringMatchIdRef.current = null;
       setView('searching');
 
       queueUnsubRef.current?.();
@@ -397,8 +411,30 @@ export function RankedArenaShell({
         void handleClaimForfeit();
       }
     }, 1000);
-    return () => window.clearInterval(tick);
-  }, [handleClaimForfeit, match, view]);
+
+    // Fallback poll every 4s in case Realtime UPDATE missed opponent's finish
+    const pollId = window.setInterval(() => {
+      const activeId = matchRef.current?.id;
+      if (!activeId || matchRef.current?.status !== 'active') return;
+      void fetchDuelMatch(activeId).then(({ match: fresh }) => {
+        if (!fresh) return;
+        setMatch(fresh);
+        if (fresh.status === 'completed') {
+          if (user && playedOutcomeMatchIdRef.current !== fresh.id) {
+            playedOutcomeMatchIdRef.current = fresh.id;
+            if (fresh.winner_id === user.id) playDuelVictory();
+            else if (fresh.winner_id !== null) playDuelDefeat();
+          }
+          void refreshMyElo();
+        }
+      });
+    }, 4000);
+
+    return () => {
+      window.clearInterval(tick);
+      window.clearInterval(pollId);
+    };
+  }, [handleClaimForfeit, match?.id, match?.status, refreshMyElo, user, view]);
 
   const finishMatchRef = useRef(finishMatchAndSubmit);
   finishMatchRef.current = finishMatchAndSubmit;
@@ -423,7 +459,7 @@ export function RankedArenaShell({
       });
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [match, sprintStarted, view]);
+  }, [match?.id, match?.mode, sprintStarted, view]);
 
   // Marathon intermission auto-advance
   useEffect(() => {
@@ -579,7 +615,7 @@ export function RankedArenaShell({
       restoreSeedRef.current?.();
       restoreSeedRef.current = null;
     };
-  }, [currentGame, currentGameId, gamesList.length, match, stageIdx, view]);
+  }, [currentGame, currentGameId, gamesList.length, match?.id, match?.mode, match?.seed, stageIdx, view]);
 
   // Keyboard bindings
   useEffect(() => {
