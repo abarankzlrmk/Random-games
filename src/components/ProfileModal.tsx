@@ -4,13 +4,31 @@ import {
   CheckCircle2,
   Crown,
   Flame,
+  Lock,
   Palette,
   Sliders,
   Sparkles,
+  Trash2,
   Trophy,
+  UserPlus,
+  Users,
   Volume2,
   X,
 } from 'lucide-react';
+import {
+  addFriendByUsername,
+  fetchMyFriends,
+  removeFriend,
+  type FriendSummary,
+} from '../services/friends';
+import {
+  COSMETIC_FRAMES,
+  COSMETIC_TITLES,
+  getEquippedCosmetics,
+  isFrameUnlocked,
+  isTitleUnlocked,
+  saveEquippedCosmetics,
+} from '../utils/cosmetics';
 import {
   fetchPublicPlayerProfile,
   type PlayerGameMetric,
@@ -116,8 +134,13 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
   const { user, username, userBestScores, openAuthModal, openAccountModal } = useAuth();
   const isSignedIn = Boolean(user && username);
 
-  const [tab, setTab] = useState<'overview' | 'quests' | 'settings'>('overview');
+  const [tab, setTab] = useState<'overview' | 'quests' | 'friends' | 'settings'>('overview');
   const [prefs, setPrefs] = useState(() => getUserPreferences());
+  const [cosmetics, setCosmetics] = useState(() => getEquippedCosmetics());
+  const [friends, setFriends] = useState<FriendSummary[]>([]);
+  const [friendInput, setFriendInput] = useState('');
+  const [friendMsg, setFriendMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [friendBusy, setFriendBusy] = useState(false);
   const [metricsByGame, setMetricsByGame] = useState<Map<GameId, PlayerGameMetric>>(new Map());
   const [weeklyBadges, setWeeklyBadges] = useState<WeeklyChampionBadge[]>([]);
 
@@ -128,6 +151,9 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
       if (cancelled) return;
       setMetricsByGame(new Map(res.games.map((g) => [g.gameId, g])));
       setWeeklyBadges(res.weeklyBadges);
+    });
+    fetchMyFriends().then((list) => {
+      if (!cancelled) setFriends(list);
     });
     return () => {
       cancelled = true;
@@ -173,6 +199,52 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
     }
   };
 
+  const activeFrame =
+    COSMETIC_FRAMES.find((f) => f.id === cosmetics.frameId) ?? COSMETIC_FRAMES[0];
+  const activeTitle =
+    COSMETIC_TITLES.find((ct) => ct.id === cosmetics.titleId) ?? COSMETIC_TITLES[0];
+
+  const handleAddFriend = async () => {
+    if (!friendInput.trim() || friendBusy) return;
+    setFriendBusy(true);
+    setFriendMsg(null);
+    const res = await addFriendByUsername(friendInput.trim());
+    setFriendBusy(false);
+    if (res.ok) {
+      setFriendInput('');
+      setFriendMsg({
+        ok: true,
+        text: lang === 'en' ? `Added ${res.username}!` : `${res.username} eklendi!`,
+      });
+      const updated = await fetchMyFriends();
+      setFriends(updated);
+    } else {
+      setFriendMsg({
+        ok: false,
+        text:
+          res.error === 'user_not_found'
+            ? lang === 'en'
+              ? 'User not found.'
+              : 'Kullanıcı bulunamadı.'
+            : res.error === 'cannot_add_self'
+              ? lang === 'en'
+                ? 'You cannot add yourself.'
+                : 'Kendini ekleyemezsin.'
+              : lang === 'en'
+                ? 'Could not add friend.'
+                : 'Arkadaş eklenemedi.',
+      });
+    }
+  };
+
+  const handleRemoveFriend = async (friendId: string) => {
+    if (!user?.id) return;
+    const ok = await removeFriend(friendId, user.id);
+    if (ok) {
+      setFriends((prev) => prev.filter((f) => f.friendId !== friendId));
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-3 sm:p-4"
@@ -187,11 +259,13 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
         {/* Header */}
         <div className="flex items-center justify-between gap-2 border-b border-zinc-400/40 dark:border-zinc-800 px-5 py-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 font-display font-bold">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950 font-display font-bold ${activeFrame.ringClass}`}
+            >
               {(username || t.guestBadge).slice(0, 2).toUpperCase()}
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <h2 className="font-display text-base sm:text-lg font-bold truncate text-[#18181B] dark:text-zinc-50">
                   {isSignedIn ? username : t.guestBadge}
                 </h2>
@@ -199,6 +273,9 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
                   className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${rankInfo.tier.pillClass}`}
                 >
                   {rankInfo.rankTitle}
+                </span>
+                <span className="rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+                  {lang === 'en' ? activeTitle.en : activeTitle.tr}
                 </span>
               </div>
               <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[#52525B] dark:text-zinc-400">
@@ -250,42 +327,56 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
         </div>
 
         {/* Sub-tabs */}
-        <div className="grid grid-cols-3 gap-1 border-b border-zinc-400/40 dark:border-zinc-800 bg-[#D5D9E0]/60 dark:bg-[#0c0c0e] p-2">
+        <div className="grid grid-cols-4 gap-1 border-b border-zinc-400/40 dark:border-zinc-800 bg-[#D5D9E0]/60 dark:bg-[#0c0c0e] p-2">
           <button
             type="button"
             onClick={() => setTab('overview')}
-            className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+            className={`min-h-[36px] rounded-lg text-[11px] sm:text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
               tab === 'overview'
                 ? 'bg-white dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
                 : 'text-[#52525B] dark:text-zinc-400'
             }`}
           >
-            <Trophy className="h-3.5 w-3.5" />
-            <span>{lang === 'en' ? 'Reflex Radar' : 'Refleks Karnesi'}</span>
+            <Trophy className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{lang === 'en' ? 'Radar' : 'Karne'}</span>
           </button>
           <button
             type="button"
             onClick={() => setTab('quests')}
-            className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+            className={`min-h-[36px] rounded-lg text-[11px] sm:text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
               tab === 'quests'
                 ? 'bg-white dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
                 : 'text-[#52525B] dark:text-zinc-400'
             }`}
           >
-            <Award className="h-3.5 w-3.5" />
-            <span>{t.questsTitle}</span>
+            <Award className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{t.questsTitle}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('friends')}
+            className={`min-h-[36px] rounded-lg text-[11px] sm:text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
+              tab === 'friends'
+                ? 'bg-white dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
+                : 'text-[#52525B] dark:text-zinc-400'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">
+              {lang === 'en' ? `Friends (${friends.length})` : `Arkadaş (${friends.length})`}
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setTab('settings')}
-            className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+            className={`min-h-[36px] rounded-lg text-[11px] sm:text-xs font-semibold transition-colors flex items-center justify-center gap-1 ${
               tab === 'settings'
                 ? 'bg-white dark:bg-zinc-800 text-[#18181B] dark:text-zinc-50 shadow-xs'
                 : 'text-[#52525B] dark:text-zinc-400'
             }`}
           >
-            <Sliders className="h-3.5 w-3.5" />
-            <span>{lang === 'en' ? 'Style & Feel' : 'Stil & His'}</span>
+            <Sliders className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{lang === 'en' ? 'Style' : 'Stil'}</span>
           </button>
         </div>
 
@@ -550,6 +641,73 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
                 </div>
               </div>
 
+              {/* Unlockable Profile Titles & Frames */}
+              <div className="rounded-xl border border-zinc-400/40 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/50 p-4 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wider text-zinc-500">
+                  {lang === 'en' ? 'Player Title' : 'Oyuncu Ünvanı'}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {COSMETIC_TITLES.map((ct) => {
+                    const unlocked = isTitleUnlocked(ct, prog);
+                    const active = cosmetics.titleId === ct.id;
+                    return (
+                      <button
+                        key={ct.id}
+                        type="button"
+                        disabled={!unlocked}
+                        onClick={() => {
+                          const next = { ...cosmetics, titleId: ct.id };
+                          setCosmetics(next);
+                          void saveEquippedCosmetics(next, user?.id);
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? 'border-indigo-500 bg-indigo-600 text-white'
+                            : unlocked
+                              ? 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200'
+                              : 'border-zinc-200 dark:border-zinc-800 opacity-45 cursor-not-allowed text-zinc-400'
+                        }`}
+                      >
+                        {!unlocked && <Lock className="h-3 w-3" />}
+                        <span>{lang === 'en' ? ct.en : ct.tr}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="text-xs font-bold uppercase tracking-wider text-zinc-500 pt-2">
+                  {lang === 'en' ? 'Avatar Frame' : 'Profil Çerçevesi'}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {COSMETIC_FRAMES.map((cf) => {
+                    const unlocked = isFrameUnlocked(cf, prog);
+                    const active = cosmetics.frameId === cf.id;
+                    return (
+                      <button
+                        key={cf.id}
+                        type="button"
+                        disabled={!unlocked}
+                        onClick={() => {
+                          const next = { ...cosmetics, frameId: cf.id };
+                          setCosmetics(next);
+                          void saveEquippedCosmetics(next, user?.id);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950'
+                            : unlocked
+                              ? 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-200'
+                              : 'border-zinc-200 dark:border-zinc-800 opacity-45 cursor-not-allowed text-zinc-400'
+                        }`}
+                      >
+                        {!unlocked && <Lock className="h-3 w-3" />}
+                        <span>{lang === 'en' ? cf.en : cf.tr}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Haptics & Reduced Motion */}
               <div className="space-y-2 rounded-xl border border-zinc-400/40 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/50 p-4">
                 <label className="flex items-center justify-between gap-3 cursor-pointer">
@@ -593,6 +751,111 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
                   />
                 </label>
               </div>
+            </div>
+          )}
+
+          {tab === 'friends' && (
+            <div className="space-y-3">
+              {!isSignedIn ? (
+                <div className="rounded-xl border border-dashed border-zinc-400/50 dark:border-zinc-800 p-6 text-center space-y-2">
+                  <p className="text-xs text-zinc-500">
+                    {lang === 'en'
+                      ? 'Sign in to add friends and compare scores & ELO!'
+                      : 'Arkadaş eklemek ve skor/ELO karşılaştırmak için giriş yap!'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      openAuthModal('signup');
+                    }}
+                    className="rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 px-4 py-2 text-xs font-bold"
+                  >
+                    {t.authSignInSignUp}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      maxLength={14}
+                      value={friendInput}
+                      onChange={(e) => setFriendInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void handleAddFriend();
+                      }}
+                      placeholder={lang === 'en' ? 'Friend nickname…' : 'Arkadaş kullanıcı adı…'}
+                      className="min-h-[42px] flex-1 rounded-lg border border-zinc-400/60 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={friendBusy || friendInput.trim().length < 2}
+                      onClick={() => void handleAddFriend()}
+                      className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 text-xs font-bold disabled:opacity-50"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      <span>{lang === 'en' ? 'Add' : 'Ekle'}</span>
+                    </button>
+                  </div>
+
+                  {friendMsg && (
+                    <div
+                      className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
+                        friendMsg.ok
+                          ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                          : 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                      }`}
+                    >
+                      {friendMsg.text}
+                    </div>
+                  )}
+
+                  {friends.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-zinc-400/40 dark:border-zinc-800 py-8 text-center text-xs text-zinc-500">
+                      {lang === 'en'
+                        ? 'No friends added yet. Add a rival by their nickname!'
+                        : 'Henüz arkadaş eklemedin. Kullanıcı adıyla rakip ekle!'}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {friends.map((f, idx) => (
+                        <div
+                          key={f.friendId}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-zinc-300/70 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/60 px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono-num text-[11px] font-bold text-zinc-400">
+                                #{idx + 1}
+                              </span>
+                              <span className="truncate text-xs font-bold">{f.username}</span>
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap gap-2 font-mono-num text-[10px] text-zinc-500">
+                              <span>
+                                {lang === 'en' ? 'Rating' : 'Puan'}:{' '}
+                                <strong className="text-zinc-800 dark:text-zinc-200">
+                                  {formatNumber(f.totalRating, lang)}
+                                </strong>
+                              </span>
+                              <span>·</span>
+                              <span>ELO {f.eloSingle} / {f.eloMarathon} / {f.eloSprint}</span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveFriend(f.friendId)}
+                            aria-label="Remove friend"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>

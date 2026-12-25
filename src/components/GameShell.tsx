@@ -703,6 +703,25 @@ export function GameShell({
         </div>
       </header>
 
+      {/* Live Ghost Race Pace Bar (PB / Challenge Target) */}
+      {started && !gameOver && (challenge?.targetScore || personalBest > 0) && (
+        <div className="relative h-1.5 w-full bg-zinc-200 dark:bg-zinc-900 shrink-0 overflow-hidden">
+          {(() => {
+            const ghostTarget = challenge?.targetScore || personalBest;
+            const pct = Math.min(100, Math.round((score / Math.max(1, ghostTarget)) * 100));
+            const ahead = score > ghostTarget;
+            return (
+              <div
+                className={`h-full transition-all duration-200 ${
+                  ahead ? 'bg-emerald-500' : combo >= 5 ? 'bg-amber-500' : 'bg-indigo-500'
+                }`}
+                style={{ width: `${pct}%` }}
+              />
+            );
+          })()}
+        </div>
+      )}
+
       {/* Friend Challenge Banner */}
       {challenge && challenge.gameId === game.id && (
         <div

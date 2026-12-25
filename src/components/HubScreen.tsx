@@ -56,6 +56,7 @@ interface HubScreenProps {
   onOpenGauntlet: () => void;
   onOpenParty: (tab?: 'play' | 'history') => void;
   onOpenRanked: (tab?: 'modes' | 'ladder' | 'history') => void;
+  onOpenCup: () => void;
   onToggleMute: () => void;
 }
 
@@ -70,6 +71,7 @@ export function HubScreen({
   onOpenGauntlet,
   onOpenParty,
   onOpenRanked,
+  onOpenCup,
   onToggleMute,
 }: HubScreenProps) {
   const { t, lang } = useLanguage();
@@ -605,6 +607,18 @@ export function HubScreen({
                 <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
                   {lang === 'en' ? 'Boards & Profile' : 'Sıralamalar & Profil'}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(onOpenCup)}
+                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Trophy className="h-4 w-4 text-amber-500" />
+                    <span>{lang === 'en' ? 'Weekly Cup (3 Tries)' : 'Haftalık Kupa (3 Hak)'}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
 
                 <button
                   type="button"

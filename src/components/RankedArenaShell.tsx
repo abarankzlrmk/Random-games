@@ -29,6 +29,7 @@ import { arcadeAudio } from '../utils/audio';
 import { playDuelDefeat, playDuelVictory, playMatchFound } from '../utils/sound';
 import { formatNumber } from '../utils/format';
 import { formatRelativeTime } from '../utils/storage';
+import { getEloTier } from '../utils/eloTiers';
 import { installScopedSeed } from '../utils/prng';
 import {
   claimDuelForfeit,
@@ -44,6 +45,7 @@ import {
   submitDuelResult,
   subscribeToDuelMatch,
   subscribeToQueueMatched,
+  subscribeToRankedPresence,
   type DuelMatchRow,
   type EloLeaderboardEntry,
   type PlayerEloProfile,
@@ -88,7 +90,12 @@ export function RankedArenaShell({
   const [rankedHistory, setRankedHistory] = useState<DuelMatchRow[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
+  const [livePresence, setLivePresence] = useState<{ online: number; searching: number }>({
+    online: 1,
+    searching: 0,
+  });
   const [inspectedPlayer, setInspectedPlayer] = useState<PlayerProfileTarget | null>(null);
+  const presenceRef = useRef<{ setSearching: (s: boolean) => void; unsubscribe: () => void } | null>(null);
 
   // Queue state
   const [searchSec, setSearchSec] = useState(0);
@@ -157,6 +164,23 @@ export function RankedArenaShell({
   useEffect(() => {
     void refreshMyElo();
   }, [refreshMyElo]);
+
+  // Live online / searching presence counter
+  useEffect(() => {
+    const key = user?.id || `guest-${Math.random().toString(36).slice(2, 8)}`;
+    const sub = subscribeToRankedPresence(key, (counts) => {
+      setLivePresence(counts);
+    });
+    presenceRef.current = sub;
+    return () => {
+      sub.unsubscribe();
+      presenceRef.current = null;
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
+    presenceRef.current?.setSearching(view === 'searching');
+  }, [view]);
 
   // Load selected ELO leaderboard tab
   const loadLadder = useCallback(async (mode: RankedMode) => {
@@ -1005,18 +1029,42 @@ export function RankedArenaShell({
                 </button>
               </div>
 
-              {!isSignedIn && (
-                <button
-                  type="button"
-                  onClick={() => openAuthModal('signup')}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-500 text-zinc-950 px-3.5 text-xs font-bold"
-                >
-                  <LogIn className="h-3.5 w-3.5" />
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
                   <span>
-                    {lang === 'en' ? 'Sign in to play Ranked' : 'Dereceli için Giriş Yap'}
+                    {lang === 'en'
+                      ? `${livePresence.online} online · ${livePresence.searching} searching`
+                      : `${livePresence.online} çevrimiçi · ${livePresence.searching} rakip arıyor`}
                   </span>
-                </button>
-              )}
+                </span>
+                {(() => {
+                  let streak = 0;
+                  for (const m of rankedHistory) {
+                    if (m.status !== 'completed') continue;
+                    if (m.winner_id === user?.id) streak += 1;
+                    else break;
+                  }
+                  return streak >= 2 ? (
+                    <span className="inline-flex min-h-[34px] items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
+                      <Flame className="h-3.5 w-3.5" />
+                      <span>{lang === 'en' ? `${streak} Win Streak` : `${streak} Galibiyet Serisi`}</span>
+                    </span>
+                  ) : null;
+                })()}
+                {!isSignedIn && (
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal('signup')}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-500 text-zinc-950 px-3.5 text-xs font-bold"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>
+                      {lang === 'en' ? 'Sign in to play Ranked' : 'Dereceli için Giriş Yap'}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {queueError && (
@@ -1031,6 +1079,7 @@ export function RankedArenaShell({
                   const Icon = c.icon;
                   const elo = getModeElo(eloProfile, c.id);
                   const rec = getModeRecord(eloProfile, c.id);
+                  const tier = getEloTier(elo, lang);
                   return (
                     <div
                       key={c.id}
@@ -1038,8 +1087,15 @@ export function RankedArenaShell({
                     >
                       <div>
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-900/10 dark:bg-white/10">
-                            <Icon className="h-5 w-5" />
+                          <div className="flex items-center gap-2">
+                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-900/10 dark:bg-white/10">
+                              <Icon className="h-5 w-5" />
+                            </div>
+                            <span
+                              className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${tier.badgeClass}`}
+                            >
+                              {tier.label}
+                            </span>
                           </div>
                           <div className="text-right">
                             <div className="font-mono-num text-xl font-extrabold text-[#18181B] dark:text-zinc-50">
@@ -1052,6 +1108,26 @@ export function RankedArenaShell({
                             </div>
                           </div>
                         </div>
+
+                        {/* Tier Progress Bar */}
+                        {tier.nextLabel && (
+                          <div className="mt-3">
+                            <div className="flex items-center justify-between text-[10px] font-semibold text-zinc-500 mb-1">
+                              <span>{tier.label}</span>
+                              <span>
+                                {lang === 'en'
+                                  ? `${tier.pointsToNext} ELO to ${tier.nextLabel}`
+                                  : `${tier.nextLabel} için +${tier.pointsToNext} ELO`}
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-zinc-300/60 dark:bg-zinc-800 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all ${tier.barClass}`}
+                                style={{ width: `${tier.progressPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
 
                         <h2 className="mt-4 font-display text-lg font-bold">{c.title}</h2>
                         <div className="mt-1 inline-block rounded-md bg-zinc-900/5 dark:bg-white/5 px-2 py-0.5 font-mono-num text-[10px] font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-300">
@@ -1221,7 +1297,64 @@ export function RankedArenaShell({
                         : 'Henüz dereceli maçın yok. Rakip bulup ilk ELO maçını oyna!'}
                     </div>
                   ) : (
-                    rankedHistory.map((m) => {
+                    <>
+                      {/* Last-20 Matches ELO Trend Sparkline */}
+                      {(() => {
+                        const completed = [...rankedHistory]
+                          .filter((m) => m.status === 'completed')
+                          .slice(0, 20)
+                          .reverse();
+                        if (completed.length < 2) return null;
+                        const points = completed.map((m) => {
+                          const meP1 = m.player1_id === user?.id;
+                          const before = meP1 ? m.player1_elo_before : m.player2_elo_before;
+                          const delta = (meP1 ? m.player1_elo_delta : m.player2_elo_delta) ?? 0;
+                          return Math.max(100, before + delta);
+                        });
+                        const minV = Math.min(...points) - 10;
+                        const maxV = Math.max(...points) + 10;
+                        const span = Math.max(20, maxV - minV);
+                        const w = 320;
+                        const h = 54;
+                        const poly = points
+                          .map((val, i) => {
+                            const x = (i / Math.max(1, points.length - 1)) * w;
+                            const y = h - ((val - minV) / span) * (h - 10) - 5;
+                            return `${x.toFixed(1)},${y.toFixed(1)}`;
+                          })
+                          .join(' ');
+                        const net = points[points.length - 1] - points[0];
+                        return (
+                          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/60 p-3 mb-2">
+                            <div className="flex items-center justify-between text-[11px] font-bold mb-1.5">
+                              <span className="text-zinc-500 uppercase tracking-wider text-[10px]">
+                                {lang === 'en'
+                                  ? `ELO Trend (Last ${points.length} Matches)`
+                                  : `ELO Gelişim Grafiği (Son ${points.length} Maç)`}
+                              </span>
+                              <span
+                                className={`font-mono-num ${
+                                  net >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                {net >= 0 ? `+${net}` : net} ELO
+                              </span>
+                            </div>
+                            <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-12 overflow-visible">
+                              <polyline
+                                fill="none"
+                                stroke={net >= 0 ? '#10b981' : '#f43f5e'}
+                                strokeWidth="2.5"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                points={poly}
+                              />
+                            </svg>
+                          </div>
+                        );
+                      })()}
+
+                      {rankedHistory.map((m) => {
                       const meIsP1 = m.player1_id === user?.id;
                       const myRowScore = meIsP1 ? m.player1_score : m.player2_score;
                       const oppRowScore = meIsP1 ? m.player2_score : m.player1_score;
@@ -1561,7 +1694,8 @@ export function RankedArenaShell({
                           )}
                         </div>
                       );
-                    })
+                    })}
+                    </>
                   )}
                 </div>
               </div>

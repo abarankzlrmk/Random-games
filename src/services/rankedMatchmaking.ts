@@ -408,3 +408,40 @@ export function subscribeToDuelMatch(
     },
   };
 }
+
+export function subscribeToRankedPresence(
+  selfKey: string,
+  onCounts: (counts: { online: number; searching: number }) => void
+): { setSearching: (searching: boolean) => void; unsubscribe: () => void } {
+  if (!supabase) {
+    return { setSearching: () => {}, unsubscribe: () => {} };
+  }
+  let currentSearching = false;
+  const ch: RealtimeChannel = supabase.channel('reflexa-ranked-presence', {
+    config: { presence: { key: selfKey } },
+  });
+
+  const emitCounts = () => {
+    const state = ch.presenceState<{ searching?: boolean }>();
+    const entries = Object.values(state);
+    const online = entries.length;
+    const searching = entries.filter((metas) => Boolean(metas[0]?.searching)).length;
+    onCounts({ online, searching });
+  };
+
+  ch.on('presence', { event: 'sync' }, emitCounts).subscribe((status) => {
+    if (status === 'SUBSCRIBED') {
+      void ch.track({ searching: currentSearching, at: Date.now() });
+    }
+  });
+
+  return {
+    setSearching: (searching: boolean) => {
+      currentSearching = searching;
+      void ch.track({ searching, at: Date.now() });
+    },
+    unsubscribe: () => {
+      void supabase?.removeChannel(ch);
+    },
+  };
+}

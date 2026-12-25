@@ -15,6 +15,7 @@ export type PartyPresetId =
   | 'classic-marathon'
   | 'grand-marathon'
   | 'sprint-30'
+  | 'battle-royale'
   | 'custom';
 
 export interface PartyRoomSettings {
@@ -40,6 +41,10 @@ export const ALL_PARTY_GAME_IDS: GameId[] = [
   'color-clash',
   'twin-lane',
   'echo-grid',
+  'memory-flash',
+  'quick-split',
+  'split-mind',
+  'power-leap',
 ];
 
 export const DEFAULT_PARTY_SETTINGS: PartyRoomSettings = {
@@ -92,6 +97,19 @@ export function createPresetSettings(preset: Exclude<PartyPresetId, 'custom'>): 
       sprintScoring: 'best',
       seriesBestOf: 1,
       presetId: 'sprint-30',
+    };
+  }
+  if (preset === 'battle-royale') {
+    return {
+      format: 'marathon',
+      roundCount: 5,
+      selectedGames: [...ALL_PARTY_GAME_IDS],
+      orderMode: 'shuffled',
+      lifeRule: 'one-life',
+      sprintDurationSec: 30,
+      sprintScoring: 'best',
+      seriesBestOf: 1,
+      presetId: 'battle-royale',
     };
   }
   return {

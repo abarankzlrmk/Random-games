@@ -316,5 +316,67 @@ export function GameCardPreview({ gameId, accent }: Props) {
           </div>
         </div>
       );
+
+    case 'memory-flash':
+      return (
+        <div className={frameClass} style={frameStyle}>
+          <div className="grid grid-cols-4 gap-1">
+            {Array.from({ length: 16 }).map((_, cell) => {
+              const lit = cell === 1 || cell === 5 || cell === 10 || cell === 14;
+              return (
+                <div
+                  key={cell}
+                  className={`h-4 w-4 rounded-sm border ${
+                    lit
+                      ? 'border-sky-400 bg-sky-500/60 shadow-[0_0_6px_rgba(14,165,233,0.6)]'
+                      : 'border-zinc-400/35 dark:border-zinc-700 bg-zinc-200/70 dark:bg-zinc-900'
+                  }`}
+                />
+              );
+            })}
+          </div>
+        </div>
+      );
+
+    case 'quick-split':
+      return (
+        <div className={frameClass} style={frameStyle}>
+          <div className="flex items-center gap-2">
+            <div className="flex h-12 w-16 items-center justify-center rounded-lg border border-zinc-400/50 dark:border-zinc-700 bg-white/80 dark:bg-zinc-900 font-mono-num text-xs font-extrabold">
+              14+9
+            </div>
+            <span className="font-mono-num text-xs font-black text-orange-500">VS</span>
+            <div className="flex h-12 w-16 items-center justify-center rounded-lg border-2 border-orange-500 bg-orange-500/15 font-mono-num text-xs font-extrabold text-orange-600 dark:text-orange-300">
+              30-5
+            </div>
+          </div>
+        </div>
+      );
+
+    case 'split-mind':
+      return (
+        <div className={frameClass} style={frameStyle}>
+          <div className="relative flex h-full w-32 items-end justify-around border-x border-violet-500/40 px-2 pb-3">
+            <div className="absolute inset-y-0 left-1/2 w-px border-l border-dashed border-zinc-400/60 dark:border-zinc-600" />
+            <div className="absolute left-3 top-4 h-2.5 w-6 rounded bg-rose-500" />
+            <div className="absolute right-3 top-8 h-2.5 w-6 rounded bg-rose-500" />
+            <div className="h-3.5 w-3.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
+            <div className="h-3.5 w-3.5 rounded-full bg-purple-400 shadow-[0_0_8px_#a855f7]" />
+          </div>
+        </div>
+      );
+
+    case 'power-leap':
+      return (
+        <div className={frameClass} style={frameStyle}>
+          <div className="relative flex h-full w-36 items-end justify-between px-3 pb-2">
+            <div className="h-6 w-10 rounded-t bg-zinc-500 dark:bg-zinc-700" />
+            <div className="absolute left-9 bottom-12 h-3.5 w-3.5 rounded-full bg-yellow-400 shadow-[0_0_10px_#eab308]" />
+            <div className="relative h-6 w-10 rounded-t bg-zinc-500 dark:bg-zinc-700">
+              <div className="mx-auto h-1 w-4 bg-yellow-400" />
+            </div>
+          </div>
+        </div>
+      );
   }
 }

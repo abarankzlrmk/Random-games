@@ -10,12 +10,14 @@ export interface ShareCardOptions {
   playerName: string;
   extraStat?: string;
   modeLabel?: string;
+  format?: 'post' | 'story';
   lang: Lang;
 }
 
 export function renderShareCardDataUrl(opts: ShareCardOptions): string {
+  const isStory = opts.format === 'story';
   const w = 1080;
-  const h = 1350;
+  const h = isStory ? 1920 : 1350;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;

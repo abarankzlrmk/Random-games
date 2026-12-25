@@ -35,6 +35,10 @@ const VALID_GAME_IDS = new Set<GameId>([
   'color-clash',
   'twin-lane',
   'echo-grid',
+  'memory-flash',
+  'quick-split',
+  'split-mind',
+  'power-leap',
 ]);
 
 const MAX_SCORE_LIMIT = 250000;

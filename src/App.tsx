@@ -33,6 +33,9 @@ const PartyShell = lazy(() =>
 const RankedArenaShell = lazy(() =>
   import('./components/RankedArenaShell').then((m) => ({ default: m.RankedArenaShell }))
 );
+const WeekendCupShell = lazy(() =>
+  import('./components/WeekendCupShell').then((m) => ({ default: m.WeekendCupShell }))
+);
 const LeaderboardModal = lazy(() =>
   import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal }))
 );
@@ -166,6 +169,14 @@ export default function App() {
             onBackToHub={() => goTo({ view: 'hub' })}
           />
         </Suspense>
+      ) : route.view === 'cup' ? (
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <WeekendCupShell
+            muted={profile.muted}
+            onToggleMute={handleToggleMute}
+            onBackToHub={() => goTo({ view: 'hub' })}
+          />
+        </Suspense>
       ) : (
         <HubScreen
           games={GAMES}
@@ -188,6 +199,10 @@ export default function App() {
             arcadeAudio.unlock();
             setRankedInitialTab(tab);
             goTo({ view: 'ranked' });
+          }}
+          onOpenCup={() => {
+            arcadeAudio.unlock();
+            goTo({ view: 'cup' });
           }}
           onToggleMute={handleToggleMute}
         />

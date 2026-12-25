@@ -35,6 +35,7 @@ export function ShareCardModal({
 }: ShareCardModalProps) {
   const { t, lang } = useLanguage();
   const [dataUrl, setDataUrl] = useState<string>('');
+  const [cardFormat, setCardFormat] = useState<'post' | 'story'>('story');
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -49,10 +50,11 @@ export function ShareCardModal({
       playerName,
       extraStat,
       modeLabel,
+      format: cardFormat,
       lang,
     });
     setDataUrl(url);
-  }, [open, gameTitle, accent, score, maxCombo, rankTitle, playerName, extraStat, modeLabel, lang]);
+  }, [open, gameTitle, accent, score, maxCombo, rankTitle, playerName, extraStat, modeLabel, cardFormat, lang]);
 
   if (!open) return null;
 
@@ -118,6 +120,31 @@ export function ShareCardModal({
         <h3 className="font-display text-base font-bold text-[#18181B] dark:text-zinc-50">
           {t.shareScoreBtn} & {t.challengeFriendBtn}
         </h3>
+
+        <div className="mt-2.5 grid grid-cols-2 gap-1 rounded-lg bg-[#D5D9E0] dark:bg-zinc-900 p-1">
+          <button
+            type="button"
+            onClick={() => setCardFormat('story')}
+            className={`min-h-[32px] rounded-md text-[11px] font-bold transition-colors ${
+              cardFormat === 'story'
+                ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                : 'text-zinc-500'
+            }`}
+          >
+            9:16 Story / WhatsApp
+          </button>
+          <button
+            type="button"
+            onClick={() => setCardFormat('post')}
+            className={`min-h-[32px] rounded-md text-[11px] font-bold transition-colors ${
+              cardFormat === 'post'
+                ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                : 'text-zinc-500'
+            }`}
+          >
+            4:5 Post
+          </button>
+        </div>
 
         {dataUrl && (
           <div className="mt-3 overflow-hidden rounded-xl border border-zinc-300 dark:border-zinc-800 bg-zinc-950">

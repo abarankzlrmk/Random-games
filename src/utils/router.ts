@@ -16,7 +16,8 @@ export type AppRoute =
     }
   | { view: 'gauntlet' }
   | { view: 'party'; roomCode?: string }
-  | { view: 'ranked' };
+  | { view: 'ranked' }
+  | { view: 'cup' };
 
 const ALL_GAME_IDS = new Set<string>([
   'bottle-streak',
@@ -29,6 +30,10 @@ const ALL_GAME_IDS = new Set<string>([
   'color-clash',
   'twin-lane',
   'echo-grid',
+  'memory-flash',
+  'quick-split',
+  'split-mind',
+  'power-leap',
 ]);
 
 export function isValidGameId(id: string | null | undefined): id is GameId {
@@ -61,6 +66,10 @@ export function parseCurrentRoute(): AppRoute {
 
   if (segments[0] === 'ranked') {
     return { view: 'ranked' };
+  }
+
+  if (segments[0] === 'cup') {
+    return { view: 'cup' };
   }
 
   if (segments[0] === 'party') {
@@ -112,6 +121,7 @@ export function buildRouteUrl(route: AppRoute): string {
   if (route.view === 'hub') return '/';
   if (route.view === 'gauntlet') return '/gauntlet';
   if (route.view === 'ranked') return '/ranked';
+  if (route.view === 'cup') return '/cup';
   if (route.view === 'party') {
     return route.roomCode ? `/party/${encodeURIComponent(route.roomCode)}` : '/party';
   }

@@ -870,6 +870,12 @@ export function PartyShell({
       sub: lang === 'en' ? '30s · Endless' : '30sn · Sınırsız',
       icon: Timer,
     },
+    {
+      id: 'battle-royale',
+      label: lang === 'en' ? 'Battle Royale' : 'Eleme Modu',
+      sub: lang === 'en' ? '5 Games · Knockout' : '5 Oyun · Son Kalan',
+      icon: Crown,
+    },
   ];
 
   const getStartButtonLabel = () => {

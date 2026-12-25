@@ -8,7 +8,11 @@ export type GameId =
   | 'signal-snap'
   | 'color-clash'
   | 'twin-lane'
-  | 'echo-grid';
+  | 'echo-grid'
+  | 'memory-flash'
+  | 'quick-split'
+  | 'split-mind'
+  | 'power-leap';
 
 export type GameMode = 'normal' | 'daily' | 'practice';
 
