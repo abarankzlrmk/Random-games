@@ -883,6 +883,15 @@ export function PartyShell({
   };
 
   const sortedPlayers = [...players].sort((a, b) => {
+    if (matchConfig?.settings.eliminationMode) {
+      const aElim = Boolean(a.eliminated);
+      const bElim = Boolean(b.eliminated);
+      if (aElim !== bElim) return aElim ? 1 : -1;
+      if (aElim && bElim) {
+        const roundDiff = (b.eliminatedRound ?? 0) - (a.eliminatedRound ?? 0);
+        if (roundDiff !== 0) return roundDiff;
+      }
+    }
     const scoreA = a.id === selfId ? Math.max(myTotal, a.totalScore) : a.totalScore;
     const scoreB = b.id === selfId ? Math.max(myTotal, b.totalScore) : b.totalScore;
     return scoreB - scoreA || a.name.localeCompare(b.name);
@@ -2044,14 +2053,14 @@ export function PartyShell({
               </div>
               <h2 className="font-display text-2xl font-bold">
                 {matchConfig?.settings.eliminationMode
-                  ? sortedPlayers[0]?.id === selfId
+                  ? sortedPlayers.find((p) => p.id === selfId)?.eliminated
                     ? lang === 'en'
-                      ? 'Battle Royale Champion!'
-                      : 'Battle Royale Şampiyonu!'
-                    : sortedPlayers.find((p) => p.id === selfId)?.eliminated
+                      ? 'Eliminated!'
+                      : 'Elendin!'
+                    : sortedPlayers[0]?.id === selfId
                       ? lang === 'en'
-                        ? 'Eliminated!'
-                        : 'Elendin!'
+                        ? 'Battle Royale Champion!'
+                        : 'Battle Royale Şampiyonu!'
                       : lang === 'en'
                         ? 'Battle Royale Results'
                         : 'Battle Royale Sonucu'
@@ -2100,6 +2109,11 @@ export function PartyShell({
                       <span className="flex items-center gap-2 text-sm font-semibold">
                         <span className="font-mono-num w-6">#{idx + 1}</span>
                         <span>{p.name}</span>
+                        {p.eliminated && (
+                          <span className="rounded bg-rose-500/15 border border-rose-500/35 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-rose-500">
+                            {lang === 'en' ? `OUT R${p.eliminatedRound ?? '?'}` : `ELENDİ T${p.eliminatedRound ?? '?'}`}
+                          </span>
+                        )}
                       </span>
                       <span className="font-mono-num text-base font-bold">
                         {formatNumber(p.id === selfId ? myTotal : p.totalScore, lang)}
