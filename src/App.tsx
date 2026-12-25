@@ -36,6 +36,9 @@ const RankedArenaShell = lazy(() =>
 const WeekendCupShell = lazy(() =>
   import('./components/WeekendCupShell').then((m) => ({ default: m.WeekendCupShell }))
 );
+const LiveArenaShell = lazy(() =>
+  import('./components/LiveArenaShell').then((m) => ({ default: m.LiveArenaShell }))
+);
 const LeaderboardModal = lazy(() =>
   import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal }))
 );
@@ -179,6 +182,14 @@ export default function App() {
             onBackToHub={() => goTo({ view: 'hub' })}
           />
         </Suspense>
+      ) : route.view === 'live' ? (
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <LiveArenaShell
+            muted={profile.muted}
+            onToggleMute={handleToggleMute}
+            onBackToHub={() => goTo({ view: 'hub' })}
+          />
+        </Suspense>
       ) : (
         <HubScreen
           games={GAMES}
@@ -206,6 +217,10 @@ export default function App() {
           onOpenCup={() => {
             arcadeAudio.unlock();
             goTo({ view: 'cup' });
+          }}
+          onOpenLive={() => {
+            arcadeAudio.unlock();
+            goTo({ view: 'live' });
           }}
           onToggleMute={handleToggleMute}
         />

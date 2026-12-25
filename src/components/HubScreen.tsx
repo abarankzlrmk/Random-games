@@ -4,12 +4,12 @@ import {
   Award,
   Calendar,
   ChevronRight,
-  Clock,
   Crown,
   Flame,
   History,
   LogIn,
   Menu,
+  Radio,
   Shield,
   Swords,
   Trophy,
@@ -37,7 +37,6 @@ import { formatNumber } from '../utils/format';
 import {
   formatCountdown,
   getDailyGauntletLocalRecord,
-  getDailyLocalRecord,
   getMsUntilNextUtcMidnight,
   getTodayDailyChallenge,
   getTodayDailyGauntlet,
@@ -57,6 +56,7 @@ interface HubScreenProps {
   onOpenParty: (tab?: 'play' | 'history', preset?: 'battle-royale') => void;
   onOpenRanked: (tab?: 'modes' | 'ladder' | 'history') => void;
   onOpenCup: () => void;
+  onOpenLive: () => void;
   onToggleMute: () => void;
 }
 
@@ -72,6 +72,7 @@ export function HubScreen({
   onOpenParty,
   onOpenRanked,
   onOpenCup,
+  onOpenLive,
   onToggleMute,
 }: HubScreenProps) {
   const { t, lang } = useLanguage();
@@ -135,7 +136,6 @@ export function HubScreen({
 
   const daily = getTodayDailyChallenge();
   const dailyGauntlet = getTodayDailyGauntlet();
-  const dailyRec = getDailyLocalRecord(daily.dateKey);
   const dailyGauntletRec = getDailyGauntletLocalRecord(dailyGauntlet.dateKey);
   const prog = getProgression();
   const questsDone = getDailyQuests(prog).filter((q) => q.completed).length;
@@ -277,33 +277,30 @@ export function HubScreen({
             </div>
           </button>
 
-          {/* 3. Daily Challenge */}
+          {/* 3. Live Arena (Real-time shared game survival scoreboard!) */}
           <button
             type="button"
-            onClick={() => onPlayGame(daily.game.id, 'daily')}
-            className="group flex flex-col justify-between rounded-2xl border border-amber-500/40 hover:border-amber-500/70 bg-gradient-to-br from-amber-500/14 via-[#EAEDF1] to-[#EAEDF1] dark:from-amber-500/14 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
+            onClick={onOpenLive}
+            className="group flex flex-col justify-between rounded-2xl border border-amber-500/45 hover:border-amber-500/75 bg-gradient-to-br from-amber-500/15 via-[#EAEDF1] to-[#EAEDF1] dark:from-amber-500/15 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
           >
             <div className="flex items-center justify-between gap-1.5 w-full">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300">
-                <Calendar className="h-4 w-4" />
+                <Radio className="h-4 w-4 animate-pulse" />
               </div>
-              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-semibold text-zinc-600 dark:text-zinc-400">
-                <Clock className="h-3 w-3 shrink-0" />
-                {countdown}
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
+                <span>{lang === 'en' ? 'LIVE' : 'CANLI'}</span>
               </span>
             </div>
             <div className="mt-2.5 min-w-0">
               <div className="flex items-center justify-between gap-1">
                 <span className="font-display text-sm sm:text-base font-bold truncate">
-                  {t.dailyChallengeTitle}
+                  {lang === 'en' ? 'Live Arena' : 'Canlı Arena'}
                 </span>
                 <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </div>
               <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
-                {t.games[daily.game.id].title}
-                {dailyRec && dailyRec.bestScore > 0
-                  ? ` · ${formatNumber(dailyRec.bestScore, lang)}`
-                  : ''}
+                {t.games[daily.game.id].title} · {countdown}
               </p>
             </div>
           </button>
