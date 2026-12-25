@@ -3,10 +3,13 @@ import {
   ArrowUpRight,
   Award,
   Calendar,
+  ChevronRight,
   Clock,
   Crown,
   Flame,
+  History,
   LogIn,
+  Menu,
   Shield,
   Swords,
   Trophy,
@@ -14,6 +17,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
 import type { GameDefinition, GameId, GameMode, ScoreEntry, SkillCategory } from '../types/arcade';
@@ -50,8 +54,8 @@ interface HubScreenProps {
   onOpenDailyBoard: (tab: DailyBoardTab) => void;
   onOpenProfile: () => void;
   onOpenGauntlet: () => void;
-  onOpenParty: () => void;
-  onOpenRanked: () => void;
+  onOpenParty: (tab?: 'play' | 'history') => void;
+  onOpenRanked: (tab?: 'modes' | 'ladder' | 'history') => void;
   onToggleMute: () => void;
 }
 
@@ -72,6 +76,7 @@ export function HubScreen({
   const { user, username, userBestScores, openAuthModal, openAccountModal } = useAuth();
   const isSignedIn = Boolean(user && username);
 
+  const [menuOpen, setMenuOpen] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'all' | SkillCategory>('all');
   const [countdown, setCountdown] = useState(() => formatCountdown(getMsUntilNextUtcMidnight()));
   const [topByGame, setTopByGame] = useState<Partial<Record<GameId, ScoreEntry | null>>>(() => {
@@ -89,6 +94,15 @@ export function HubScreen({
     }, 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -127,13 +141,18 @@ export function HubScreen({
   const filteredGames =
     categoryFilter === 'all' ? games : games.filter((g) => g.category === categoryFilter);
 
+  const runMenuAction = (fn: () => void) => {
+    setMenuOpen(false);
+    fn();
+  };
+
   return (
     <div className="min-h-[100dvh] w-full overflow-x-clip bg-[#D8DCE2] dark:bg-[#09090b] text-[#18181B] dark:text-zinc-50 transition-colors duration-200">
-      {/* Frosted Minimal Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-zinc-400/50 dark:border-zinc-800/80 bg-[#E2E5EA]/90 dark:bg-[#09090b]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 sm:gap-2 px-3 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
+      {/* Minimal Clean Top Bar */}
+      <header className="sticky top-0 z-20 border-b border-zinc-400/40 dark:border-zinc-800/80 bg-[#E2E5EA]/90 dark:bg-[#09090b]/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
           {/* Brand */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">
               <Zap className="w-4 h-4 fill-current" />
             </div>
@@ -142,27 +161,24 @@ export function HubScreen({
             </span>
           </div>
 
-          {/* Right Utility Controls */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            <ThemeLangControls compact />
+          {/* Right: Leaderboard quick tap + Account + Clean Menu Button */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={onToggleMute}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/40 dark:border-zinc-800 text-[#52525B] dark:text-zinc-300 hover:text-[#18181B] dark:hover:text-zinc-50 transition-colors"
-              title={muted ? t.unmute : t.mute}
-              aria-label={muted ? t.unmute : t.mute}
+              onClick={() => onOpenLeaderboard('overall')}
+              aria-label={t.overallTab}
+              title={t.overallTab}
+              className="flex h-10 items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/40 dark:border-zinc-800 px-2.5 sm:px-3 text-xs font-semibold text-amber-800 dark:text-amber-300 transition-colors"
             >
-              {muted ? (
-                <VolumeX className="w-4 h-4 text-rose-500" />
-              ) : (
-                <Volume2 className="w-4 h-4" />
-              )}
+              <Trophy className="h-4 w-4 shrink-0" />
+              <span className="hidden sm:inline">{t.overallTab}</span>
             </button>
+
             {isSignedIn ? (
               <button
                 type="button"
                 onClick={openAccountModal}
-                className="flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/50 dark:border-zinc-700 px-2.5 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors max-w-[120px] sm:max-w-[140px]"
+                className="flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/45 dark:border-zinc-700 px-2.5 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors max-w-[120px] sm:max-w-[150px]"
                 title={t.accountTitle}
               >
                 <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-500" />
@@ -174,274 +190,202 @@ export function HubScreen({
                 onClick={() => openAuthModal('signup')}
                 aria-label={t.authSignInSignUp}
                 title={t.authSignInSignUp}
-                className="flex h-10 w-10 sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 px-0 sm:px-3 text-xs font-semibold transition-colors"
+                className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#18181B] hover:bg-zinc-800 text-white dark:bg-zinc-100 dark:hover:bg-white dark:text-zinc-950 px-3 text-xs font-semibold transition-colors"
               >
                 <LogIn className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">{t.authSignInSignUp}</span>
+                <span>{lang === 'en' ? 'Sign In' : 'Giriş'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label={lang === 'en' ? 'Menu' : 'Menü'}
+              title={lang === 'en' ? 'Menu' : 'Menü'}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/45 dark:border-zinc-800 text-[#18181B] dark:text-zinc-100 transition-colors"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </header>
 
+      {/* Main Content */}
       <div
         className={`mx-auto max-w-6xl px-4 sm:px-6 pt-4 sm:pt-5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] ${
           nudgeVisible
             ? 'pb-40 sm:pb-32'
-            : 'pb-[max(1.5rem,env(safe-area-inset-bottom))]'
+            : 'pb-[max(1.75rem,env(safe-area-inset-bottom))]'
         }`}
       >
-        {/* Profile, Rating, Streak & Quests Strip */}
-        <section className="flex flex-wrap items-center justify-between gap-2 mb-4 sm:mb-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onOpenProfile}
-              className="flex min-h-[40px] items-center gap-2 rounded-lg bg-[#EAEDF1] dark:bg-[#111113] hover:bg-[#D5D9E0] dark:hover:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 px-3 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors"
-            >
-              <Flame className="h-3.5 w-3.5 text-amber-500" />
-              <span>{t.streakDays(prog.streakDays)}</span>
-              <span className="text-zinc-400 dark:text-zinc-600">·</span>
-              <Award className="h-3.5 w-3.5 text-emerald-500" />
-              <span>{questsDone}/3</span>
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onOpenLeaderboard('overall')}
-              className="group flex min-h-[40px] items-center gap-2.5 rounded-lg bg-[#EAEDF1] dark:bg-[#111113] hover:bg-[#D5D9E0] dark:hover:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 hover:border-amber-500/50 dark:hover:border-amber-400/40 px-3 py-1.5 text-left transition-colors"
-            >
-              <div className="leading-tight">
-                <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-[#52525B] dark:text-zinc-400">
-                  <span>{t.totalPoints}</span>
-                  <span>·</span>
-                  <span className={`font-semibold ${rankInfo.tier.textClass}`}>
-                    {rankInfo.rankTitle}
-                  </span>
-                </div>
-                <div className="font-mono-num text-sm font-bold text-[#18181B] dark:text-zinc-50">
-                  {formatNumber(rating.total, lang)}
-                </div>
+        {/* Compact 2x2 / 4-col Quick Mode Dock (Games stay immediately visible above the fold on mobile!) */}
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mb-6">
+          {/* 1. Ranked 1v1 */}
+          <button
+            type="button"
+            onClick={() => onOpenRanked('modes')}
+            className="group flex flex-col justify-between rounded-2xl border border-emerald-500/40 hover:border-emerald-500/70 bg-gradient-to-br from-emerald-500/14 via-[#EAEDF1] to-[#EAEDF1] dark:from-emerald-500/14 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
+          >
+            <div className="flex items-center justify-between gap-1.5 w-full">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                <Shield className="h-4 w-4" />
               </div>
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-400">
-                <Trophy className="h-3.5 w-3.5" />
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenLeaderboard('overall')}
-              className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 dark:bg-amber-500/10 dark:hover:bg-amber-500/20 border border-amber-500/35 dark:border-amber-400/30 px-3 text-xs font-semibold text-amber-800 dark:text-amber-300 transition-colors shrink-0"
-            >
-              <Crown className="h-3.5 w-3.5 shrink-0" />
-              <span className="whitespace-nowrap">{t.overallTab}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenProfile}
-              className="flex min-h-[40px] whitespace-nowrap items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-[#111113] hover:bg-[#D5D9E0] dark:hover:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 px-3 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors shrink-0"
-            >
-              <User className="w-3.5 h-3.5 shrink-0 text-zinc-500" />
-              <span>{t.profileTitle}</span>
-            </button>
-          </div>
-        </section>
-
-        {/* Featured Modes Row: Daily Challenge + Daily Marathon + 1v1 ELO Arena (Locked identical height across TR/EN) */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 mb-6 items-stretch">
-          {/* Daily Challenge Card (5 cols) */}
-          <div className="lg:col-span-5 h-full min-h-[152px] flex flex-col justify-between rounded-2xl border border-amber-500/40 bg-gradient-to-br from-amber-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-amber-500/12 dark:via-[#111113] dark:to-[#111113] p-4 shadow-xs">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-500/15 border border-amber-500/35 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-                  <Calendar className="h-3 w-3 shrink-0" />
-                  <span>{t.dailyChallengeTitle}</span>
-                </div>
-                <h2 className="mt-2 font-display text-lg font-bold text-[#18181B] dark:text-zinc-50 truncate">
-                  {t.games[daily.game.id].title}
-                </h2>
-                <p className="text-xs text-[#52525B] dark:text-zinc-400 truncate">
-                  {t.dailyChallengeSub}
-                </p>
-              </div>
-              <div className="flex flex-col items-end text-right shrink-0">
-                <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono-num text-[11px] font-semibold text-zinc-600 dark:text-zinc-400">
-                  <Clock className="h-3 w-3 shrink-0" />
-                  {countdown}
-                </span>
-                {dailyRec && dailyRec.bestScore > 0 && (
-                  <span className="mt-1 whitespace-nowrap rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-                    {formatNumber(dailyRec.bestScore, lang)}
-                  </span>
-                )}
-              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span>ELO</span>
+              </span>
             </div>
-
-            <div className="mt-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pt-3 border-t border-amber-500/20">
-              <div className="flex items-center gap-1.5 font-mono-num text-[10px] font-semibold shrink-0 whitespace-nowrap">
-                <span className="rounded bg-orange-500/15 text-orange-700 dark:text-orange-300 px-1.5 py-0.5">
-                  🥉 {formatNumber(daily.targets.bronze, lang)}
+            <div className="mt-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-display text-sm sm:text-base font-bold truncate">
+                  {lang === 'en' ? 'Ranked 1v1' : 'Dereceli 1v1'}
                 </span>
-                <span className="rounded bg-zinc-400/20 text-zinc-700 dark:text-zinc-300 px-1.5 py-0.5">
-                  🥈 {formatNumber(daily.targets.silver, lang)}
-                </span>
-                <span className="rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 px-1.5 py-0.5">
-                  🥇 {formatNumber(daily.targets.gold, lang)}
-                </span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </div>
-              <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
-                <button
-                  type="button"
-                  onClick={() => onOpenDailyBoard('challenge')}
-                  className="flex h-[36px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 px-3 text-xs font-bold transition-colors"
-                >
-                  <Trophy className="h-3.5 w-3.5 shrink-0" />
-                  <span>{lang === 'en' ? 'Board' : 'Sıralama'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onPlayGame(daily.game.id, 'daily')}
-                  className="flex h-[36px] shrink-0 whitespace-nowrap items-center gap-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 px-3.5 text-xs font-bold transition-colors"
-                >
-                  <span>{t.dailyChallengePlay}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Daily Reflex Marathon Card (3 cols) */}
-          <div className="lg:col-span-3 h-full min-h-[152px] flex flex-col justify-between rounded-2xl border border-rose-500/35 bg-gradient-to-br from-rose-500/12 via-[#EAEDF1] to-[#EAEDF1] dark:from-rose-500/12 dark:via-[#111113] dark:to-[#111113] p-4 text-left">
-            <div className="min-w-0">
-              <div className="flex items-center justify-between gap-2 h-8">
-                <div className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400">
-                  <Swords className="h-4 w-4" />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenDailyBoard('gauntlet')}
-                  className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-md border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] font-bold text-rose-700 dark:text-rose-300 hover:bg-rose-500/20"
-                >
-                  <Trophy className="h-3 w-3 shrink-0" />
-                  <span>{lang === 'en' ? 'Board' : 'Sıralama'}</span>
-                </button>
-              </div>
-              <h3 className="mt-2 font-display text-base font-bold text-[#18181B] dark:text-zinc-50 truncate">
-                {t.gauntletTitle}
-              </h3>
-              <p className="mt-0.5 text-xs text-[#52525B] dark:text-zinc-400 truncate">
-                {t.gauntletSub}
+              <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
+                {lang === 'en' ? 'Find live opponent' : 'Canlı rakip bul'}
               </p>
-              <div className="mt-2 flex items-center gap-1.5 h-4">
+            </div>
+          </button>
+
+          {/* 2. Private Room (Front & Center!) */}
+          <button
+            type="button"
+            onClick={() => onOpenParty('play')}
+            className="group flex flex-col justify-between rounded-2xl border border-indigo-500/40 hover:border-indigo-500/70 bg-gradient-to-br from-indigo-500/14 via-[#EAEDF1] to-[#EAEDF1] dark:from-indigo-500/14 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
+          >
+            <div className="flex items-center justify-between gap-1.5 w-full">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/20 text-indigo-700 dark:text-indigo-300">
+                <Users className="h-4 w-4" />
+              </div>
+              <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-800 dark:text-indigo-300">
+                VS
+              </span>
+            </div>
+            <div className="mt-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-display text-sm sm:text-base font-bold truncate">
+                  {lang === 'en' ? 'Private Room' : 'Özel Oda'}
+                </span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </div>
+              <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
+                {lang === 'en' ? 'Play with a friend' : 'Arkadaşınla kapış'}
+              </p>
+            </div>
+          </button>
+
+          {/* 3. Daily Challenge */}
+          <button
+            type="button"
+            onClick={() => onPlayGame(daily.game.id, 'daily')}
+            className="group flex flex-col justify-between rounded-2xl border border-amber-500/40 hover:border-amber-500/70 bg-gradient-to-br from-amber-500/14 via-[#EAEDF1] to-[#EAEDF1] dark:from-amber-500/14 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
+          >
+            <div className="flex items-center justify-between gap-1.5 w-full">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                <Calendar className="h-4 w-4" />
+              </div>
+              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-semibold text-zinc-600 dark:text-zinc-400">
+                <Clock className="h-3 w-3 shrink-0" />
+                {countdown}
+              </span>
+            </div>
+            <div className="mt-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-display text-sm sm:text-base font-bold truncate">
+                  {t.dailyChallengeTitle}
+                </span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </div>
+              <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
+                {t.games[daily.game.id].title}
+                {dailyRec && dailyRec.bestScore > 0
+                  ? ` · ${formatNumber(dailyRec.bestScore, lang)}`
+                  : ''}
+              </p>
+            </div>
+          </button>
+
+          {/* 4. Daily Marathon */}
+          <button
+            type="button"
+            onClick={onOpenGauntlet}
+            className="group flex flex-col justify-between rounded-2xl border border-rose-500/40 hover:border-rose-500/70 bg-gradient-to-br from-rose-500/14 via-[#EAEDF1] to-[#EAEDF1] dark:from-rose-500/14 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
+          >
+            <div className="flex items-center justify-between gap-1.5 w-full">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-500/20 text-rose-700 dark:text-rose-300">
+                <Swords className="h-4 w-4" />
+              </div>
+              <div className="flex items-center gap-1">
                 {dailyGauntlet.stages.map((g) => (
                   <span
                     key={g.id}
-                    title={t.games[g.id].title}
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    className="h-2 w-2 rounded-full"
                     style={{ backgroundColor: g.accent }}
                   />
                 ))}
-                {dailyGauntletRec && dailyGauntletRec.bestScore > 0 && (
-                  <span className="ml-auto whitespace-nowrap font-mono-num text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-                    {formatNumber(dailyGauntletRec.bestScore, lang)}
-                  </span>
-                )}
               </div>
             </div>
-            <div className="mt-3 pt-3 border-t border-rose-500/20 flex items-center h-[49px]">
-              <button
-                type="button"
-                onClick={onOpenGauntlet}
-                className="group flex w-full h-[36px] items-center justify-between whitespace-nowrap text-xs font-bold text-rose-700 dark:text-rose-400"
-              >
-                <span>{t.gauntletPlay}</span>
-                <ArrowUpRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-              </button>
-            </div>
-          </div>
-
-          {/* 1v1 ELO Arena Hero Card (4 cols, primary ranked entry + subtle Private Room action) */}
-          <div
-            onClick={onOpenRanked}
-            className="lg:col-span-4 h-full min-h-[152px] flex flex-col justify-between rounded-2xl border border-emerald-500/45 hover:border-emerald-500/75 bg-gradient-to-br from-emerald-500/15 via-[#EAEDF1] to-[#EAEDF1] dark:from-emerald-500/14 dark:via-[#111113] dark:to-[#111113] p-4 text-left shadow-[0_0_24px_-8px_rgba(16,185,129,0.32)] dark:shadow-[0_0_28px_-8px_rgba(16,185,129,0.26)] transition-all cursor-pointer"
-          >
-            <div className="min-w-0 w-full">
-              <div className="flex items-center justify-between gap-2 h-8">
-                <div className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/20 border border-emerald-500/35 text-emerald-700 dark:text-emerald-300">
-                  <Shield className="h-4 w-4" />
-                </div>
-                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>{lang === 'en' ? 'Ranked' : 'Dereceli'}</span>
+            <div className="mt-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-display text-sm sm:text-base font-bold truncate">
+                  {t.gauntletTitle}
                 </span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </div>
-              <h3 className="mt-2 font-display text-base font-bold text-[#18181B] dark:text-zinc-50 truncate">
-                1v1 ELO Arena
-              </h3>
-              <p className="mt-0.5 text-xs text-[#52525B] dark:text-zinc-400 truncate">
-                {lang === 'en'
-                  ? '3 Ladders · Live Matchmaking'
-                  : '3 Lig · Anlık Rakip Eşleştirme'}
+              <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
+                {dailyGauntletRec && dailyGauntletRec.bestScore > 0
+                  ? `${lang === 'en' ? 'Best' : 'En iyi'}: ${formatNumber(dailyGauntletRec.bestScore, lang)}`
+                  : t.gauntletSub}
               </p>
             </div>
-            <div className="mt-3 pt-3 border-t border-emerald-500/20 flex items-center justify-between gap-2 whitespace-nowrap">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenRanked();
-                }}
-                className="flex h-[36px] shrink-0 whitespace-nowrap items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-zinc-950 px-3.5 text-xs font-bold transition-colors active:scale-[0.99]"
-              >
-                <span>{lang === 'en' ? 'Find ELO Match' : 'ELO Maç Bul'}</span>
-                <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenParty();
-                }}
-                className="inline-flex h-[36px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[#52525B] dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-900/5 dark:hover:bg-white/5 transition-colors"
-              >
-                <Users className="h-3.5 w-3.5 shrink-0" />
-                <span>{lang === 'en' ? 'Private Room' : 'Özel Oda'}</span>
-              </button>
-            </div>
-          </div>
+          </button>
         </section>
 
-        {/* Category Filter Strip */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar mb-4">
-          {(
-            [
-              { id: 'all', label: `${t.allGamesFilter} (${games.length})` },
-              { id: 'speed', label: t.categoryLabels.speed },
-              { id: 'precision', label: t.categoryLabels.precision },
-              { id: 'rhythm', label: t.categoryLabels.rhythm },
-              { id: 'composure', label: t.categoryLabels.composure },
-            ] as const
-          ).map((cat) => (
+        {/* Games Section Header + Category Filter Pills */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-sm font-bold uppercase tracking-wider text-[#52525B] dark:text-zinc-400">
+              {lang === 'en' ? `Mini-Games (${filteredGames.length})` : `Oyunlar (${filteredGames.length})`}
+            </h2>
             <button
-              key={cat.id}
               type="button"
-              onClick={() => setCategoryFilter(cat.id)}
-              className={`shrink-0 whitespace-nowrap min-h-[36px] rounded-full border px-3.5 text-xs font-semibold transition-colors ${
-                categoryFilter === cat.id
-                  ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950'
-                  : 'border-zinc-400/50 dark:border-zinc-800 bg-[#EAEDF1] dark:bg-[#111113] text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-zinc-100'
-              }`}
+              onClick={() => setMenuOpen(true)}
+              className="sm:hidden inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400"
             >
-              {cat.label}
+              <History className="h-3.5 w-3.5" />
+              <span>{lang === 'en' ? 'History & More' : 'Geçmiş & Menü'}</span>
             </button>
-          ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {(
+              [
+                { id: 'all', label: t.allGamesFilter },
+                { id: 'speed', label: t.categoryLabels.speed },
+                { id: 'precision', label: t.categoryLabels.precision },
+                { id: 'rhythm', label: t.categoryLabels.rhythm },
+                { id: 'composure', label: t.categoryLabels.composure },
+              ] as const
+            ).map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategoryFilter(cat.id)}
+                className={`shrink-0 whitespace-nowrap min-h-[34px] rounded-full border px-3 text-xs font-semibold transition-colors ${
+                  categoryFilter === cat.id
+                    ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950'
+                    : 'border-zinc-400/45 dark:border-zinc-800 bg-[#EAEDF1] dark:bg-[#111113] text-[#52525B] dark:text-zinc-400 hover:text-[#18181B] dark:hover:text-zinc-100'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* 10 Mini-Game Cards Grid */}
-        <main className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {/* 10 Mini-Game Cards Grid — Clean & Airy */}
+        <main className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
           {filteredGames.map((game) => {
             const gt = t.games[game.id];
             const pb = isSignedIn
@@ -456,16 +400,16 @@ export function HubScreen({
               <article
                 key={game.id}
                 onClick={() => onPlayGame(game.id, 'normal')}
-                className="group relative flex flex-col rounded-xl bg-[#EAEDF1] dark:bg-[#111113] border border-zinc-400/40 dark:border-zinc-800 hover:border-zinc-400/80 dark:hover:border-zinc-600 shadow-[0_1px_3px_rgba(0,0,0,0.06)] hover:shadow-md hover:-translate-y-0.5 dark:shadow-none dark:hover:shadow-none p-4 transition-all duration-150 cursor-pointer"
+                className="group relative flex flex-col rounded-2xl bg-[#EAEDF1] dark:bg-[#111113] border border-zinc-400/35 dark:border-zinc-800/90 hover:border-zinc-400/80 dark:hover:border-zinc-600 shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-md hover:-translate-y-0.5 dark:shadow-none p-3.5 sm:p-4 transition-all duration-150 cursor-pointer"
               >
-                {/* Top badge row */}
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
+                {/* Top Row: Category Dot + Scoreboard Icon */}
+                <div className="flex items-center justify-between mb-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
                     <span
                       className="h-2 w-2 rounded-full shrink-0"
                       style={{ backgroundColor: game.accent }}
                     />
-                    <span className="font-mono-num text-[10px] font-semibold tracking-wider uppercase text-zinc-500 dark:text-zinc-400">
+                    <span className="font-mono-num text-[10px] font-semibold tracking-wider uppercase text-zinc-500 dark:text-zinc-400 truncate">
                       {gt.badge}
                     </span>
                     {game.isNew && (
@@ -480,7 +424,7 @@ export function HubScreen({
                       e.stopPropagation();
                       onOpenLeaderboard(game.id);
                     }}
-                    className="flex min-h-[44px] min-w-[44px] -my-2 -mr-2 items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/80 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+                    className="flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors shrink-0"
                     title={t.leaderboard}
                   >
                     <Trophy className="w-3.5 h-3.5" />
@@ -491,63 +435,234 @@ export function HubScreen({
                 {/* Animated Preview */}
                 <GameCardPreview gameId={game.id} accent={game.accent} />
 
-                {/* Title & Tagline */}
-                <div className="mt-4 flex-1">
-                  <h2 className="font-display text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
+                {/* Title & Short Tagline */}
+                <div className="mt-3 flex-1">
+                  <h3 className="font-display text-base sm:text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
                     {gt.title}
-                  </h2>
-                  <p className="text-[11px] font-medium text-[#52525B] dark:text-zinc-400 mt-0.5">
-                    {gt.subtitle}
-                  </p>
-                  <p className="mt-2 text-xs leading-relaxed text-[#52525B] dark:text-zinc-400 line-clamp-2 min-h-[39px]">
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#52525B] dark:text-zinc-400 line-clamp-2">
                     {gt.tagline}
                   </p>
                 </div>
 
-                {/* Hairline Scores Row */}
-                <div className="mt-4 grid grid-cols-2 gap-3 border-t border-zinc-400/40 dark:border-zinc-800/80 pt-3">
-                  <div>
-                    <div className="text-[10px] font-medium uppercase tracking-wider text-[#52525B] dark:text-zinc-500 truncate whitespace-nowrap">
-                      {t.personalBest}
-                    </div>
-                    <div className="font-mono-num text-sm font-semibold text-[#18181B] dark:text-zinc-100 mt-0.5">
-                      {pb > 0 ? formatNumber(pb, lang) : '—'}
-                    </div>
-                  </div>
-                  <div className="border-l border-zinc-400/40 dark:border-zinc-800/80 pl-3 min-w-0">
-                    <div className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider text-amber-700 dark:text-amber-400 whitespace-nowrap">
-                      <Crown className="w-3 h-3 shrink-0" />
-                      <span className="truncate">{t.rank1}</span>
-                    </div>
-                    <div className="font-mono-num text-sm font-semibold text-[#18181B] dark:text-zinc-100 mt-0.5 truncate">
-                      {top ? formatNumber(top.score, lang) : '—'}
-                    </div>
-                    {top && (
-                      <div className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-xs font-semibold text-amber-800 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-300">
-                        <User className="h-3 w-3 shrink-0 opacity-80" />
-                        <span className="truncate">{top.nickname}</span>
+                {/* Compact PB / #1 Row + Play Action */}
+                <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-zinc-400/30 dark:border-zinc-800/80 pt-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div>
+                      <div className="text-[9px] font-semibold uppercase tracking-wider text-zinc-500">
+                        {t.personalBest}
                       </div>
-                    )}
+                      <div className="font-mono-num text-xs font-bold text-[#18181B] dark:text-zinc-100">
+                        {pb > 0 ? formatNumber(pb, lang) : '—'}
+                      </div>
+                    </div>
+                    <div className="h-6 w-px bg-zinc-400/35 dark:bg-zinc-800" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                        <Crown className="h-2.5 w-2.5 shrink-0" />
+                        <span className="truncate">{top ? top.nickname : t.rank1}</span>
+                      </div>
+                      <div className="font-mono-num text-xs font-bold text-[#18181B] dark:text-zinc-100">
+                        {top ? formatNumber(top.score, lang) : '—'}
+                      </div>
+                    </div>
                   </div>
-                </div>
 
-                {/* Play Button */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onPlayGame(game.id, 'normal');
-                  }}
-                  className="mt-3.5 flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-400/60 bg-[#D5D9E0] text-[#18181B] hover:border-[#18181B] hover:bg-[#18181B] hover:text-white dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-100 dark:hover:border-zinc-100 dark:hover:text-zinc-950 text-sm font-medium transition-all duration-150 active:scale-[0.99]"
-                >
-                  <span>{t.play}</span>
-                  <ArrowUpRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                </button>
+                  <span className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-[#D5D9E0] group-hover:bg-[#18181B] group-hover:text-white dark:bg-zinc-800 dark:group-hover:bg-zinc-100 dark:group-hover:text-zinc-950 px-3 text-xs font-semibold transition-colors">
+                    <span>{t.play}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </span>
+                </div>
               </article>
             );
           })}
         </main>
       </div>
+
+      {/* Slide-Over Navigation & Settings Drawer */}
+      {menuOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-[2px]"
+          onClick={() => setMenuOpen(false)}
+        >
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label={lang === 'en' ? 'Navigation Menu' : 'Menü'}
+            onClick={(e) => e.stopPropagation()}
+            className="flex h-full w-full max-w-[320px] flex-col bg-[#EAEDF1] dark:bg-[#111113] border-l border-zinc-400/45 dark:border-zinc-800 shadow-2xl animate-modal-in"
+          >
+            {/* Drawer Header */}
+            <div className="flex items-center justify-between border-b border-zinc-400/35 dark:border-zinc-800 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3.5">
+              <div className="flex items-center gap-2">
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">
+                  <Zap className="h-3.5 w-3.5 fill-current" />
+                </div>
+                <span className="font-display text-sm font-bold tracking-wider">REFLEXA</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                aria-label={t.close}
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-zinc-500 hover:bg-zinc-300/60 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-5">
+              {/* Compact Player Progress Card */}
+              <button
+                type="button"
+                onClick={() => runMenuAction(onOpenProfile)}
+                className="w-full rounded-2xl border border-zinc-400/40 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/70 p-3.5 text-left hover:border-zinc-500/60 dark:hover:border-zinc-700 transition-colors"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                      {t.totalPoints} ·{' '}
+                      <span className={rankInfo.tier.textClass}>{rankInfo.rankTitle}</span>
+                    </div>
+                    <div className="mt-0.5 font-mono-num text-xl font-extrabold">
+                      {formatNumber(rating.total, lang)}
+                    </div>
+                  </div>
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                    <User className="h-4 w-4" />
+                  </div>
+                </div>
+                <div className="mt-2.5 flex items-center gap-3 border-t border-zinc-200 dark:border-zinc-800 pt-2.5 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400">
+                  <span className="inline-flex items-center gap-1">
+                    <Flame className="h-3.5 w-3.5 text-amber-500" />
+                    {t.streakDays(prog.streakDays)}
+                  </span>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Award className="h-3.5 w-3.5 text-emerald-500" />
+                    {lang === 'en' ? `Quests ${questsDone}/3` : `Görev ${questsDone}/3`}
+                  </span>
+                </div>
+              </button>
+
+              {/* Online & Match History Shortcuts */}
+              <div className="space-y-1">
+                <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                  {lang === 'en' ? 'Online & History' : 'Online & Geçmiş'}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(() => onOpenRanked('modes'))}
+                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Shield className="h-4 w-4 text-emerald-500" />
+                    <span>{lang === 'en' ? 'Ranked 1v1 ELO Arena' : 'Dereceli 1v1 ELO Arena'}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(() => onOpenRanked('history'))}
+                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <History className="h-4 w-4 text-emerald-500" />
+                    <span>{lang === 'en' ? 'Ranked Match History' : 'Dereceli Maç Geçmişi'}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(() => onOpenParty('play'))}
+                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Users className="h-4 w-4 text-indigo-500" />
+                    <span>{lang === 'en' ? 'Private Room (1v1)' : 'Özel Oda Kur / Katıl'}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(() => onOpenParty('history'))}
+                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <History className="h-4 w-4 text-indigo-500" />
+                    <span>{lang === 'en' ? 'Private Room History' : 'Özel Oda Geçmişi'}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
+              </div>
+
+              {/* Leaderboards & Profile */}
+              <div className="space-y-1">
+                <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                  {lang === 'en' ? 'Boards & Profile' : 'Sıralamalar & Profil'}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(() => onOpenLeaderboard('overall'))}
+                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Crown className="h-4 w-4 text-amber-500" />
+                    <span>{t.overallTab}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(() => onOpenDailyBoard('challenge'))}
+                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Calendar className="h-4 w-4 text-amber-500" />
+                    <span>{lang === 'en' ? 'Daily Leaderboards' : 'Günlük Sıralamalar'}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(onOpenProfile)}
+                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <User className="h-4 w-4 text-zinc-500" />
+                    <span>{t.profileTitle}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
+              </div>
+            </div>
+
+            {/* Drawer Footer: Sound + Theme + Language */}
+            <div className="border-t border-zinc-400/35 dark:border-zinc-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={onToggleMute}
+                className="flex h-10 items-center gap-2 rounded-lg border border-zinc-400/45 dark:border-zinc-700 bg-white/80 dark:bg-zinc-900 px-3 text-xs font-semibold"
+              >
+                {muted ? (
+                  <VolumeX className="h-4 w-4 text-rose-500" />
+                ) : (
+                  <Volume2 className="h-4 w-4" />
+                )}
+                <span>{muted ? t.unmute : t.mute}</span>
+              </button>
+              <ThemeLangControls compact />
+            </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

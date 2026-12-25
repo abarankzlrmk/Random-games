@@ -65,6 +65,7 @@ import { formatRelativeTime } from '../utils/storage';
 
 interface PartyShellProps {
   initialRoomCode?: string;
+  initialTab?: 'play' | 'history';
   muted: boolean;
   onToggleMute: () => void;
   onBackToHub: () => void;
@@ -77,6 +78,7 @@ const NEXT_GAME_MICRO_PAUSE_MS = 500;
 
 export function PartyShell({
   initialRoomCode,
+  initialTab = 'play',
   muted,
   onToggleMute,
   onBackToHub,
@@ -92,7 +94,7 @@ export function PartyShell({
   const [roomCode, setRoomCode] = useState(initialRoomCode ?? '');
   const [joinInput, setJoinInput] = useState(initialRoomCode ?? '');
   const [isHost, setIsHost] = useState(false);
-  const [entryTab, setEntryTab] = useState<'play' | 'history'>('play');
+  const [entryTab, setEntryTab] = useState<'play' | 'history'>(initialTab);
   const [screen, setScreen] = useState<
     'entry' | 'lobby' | 'playing' | 'podium' | 'history'
   >('entry');

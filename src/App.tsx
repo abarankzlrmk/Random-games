@@ -55,6 +55,8 @@ export default function App() {
   const [leaderboardTarget, setLeaderboardTarget] = useState<GameId | 'overall' | null>(null);
   const [dailyBoardTab, setDailyBoardTab] = useState<DailyBoardTab | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [rankedInitialTab, setRankedInitialTab] = useState<'modes' | 'ladder' | 'history'>('modes');
+  const [partyInitialTab, setPartyInitialTab] = useState<'play' | 'history'>('play');
   const [showNudge, setShowNudge] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
 
@@ -149,6 +151,7 @@ export default function App() {
         <Suspense fallback={<RouteLoadingFallback />}>
           <PartyShell
             initialRoomCode={route.roomCode}
+            initialTab={partyInitialTab}
             muted={profile.muted}
             onToggleMute={handleToggleMute}
             onBackToHub={() => goTo({ view: 'hub' })}
@@ -157,6 +160,7 @@ export default function App() {
       ) : route.view === 'ranked' ? (
         <Suspense fallback={<RouteLoadingFallback />}>
           <RankedArenaShell
+            initialTab={rankedInitialTab}
             muted={profile.muted}
             onToggleMute={handleToggleMute}
             onBackToHub={() => goTo({ view: 'hub' })}
@@ -175,12 +179,14 @@ export default function App() {
             arcadeAudio.unlock();
             goTo({ view: 'gauntlet' });
           }}
-          onOpenParty={() => {
+          onOpenParty={(tab = 'play') => {
             arcadeAudio.unlock();
+            setPartyInitialTab(tab);
             goTo({ view: 'party' });
           }}
-          onOpenRanked={() => {
+          onOpenRanked={(tab = 'modes') => {
             arcadeAudio.unlock();
+            setRankedInitialTab(tab);
             goTo({ view: 'ranked' });
           }}
           onToggleMute={handleToggleMute}
@@ -196,6 +202,7 @@ export default function App() {
             onPlayGame={(id) => handlePlayGame(id, 'normal')}
             onOpenRanked={() => {
               arcadeAudio.unlock();
+              setRankedInitialTab('modes');
               goTo({ view: 'ranked' });
             }}
           />

@@ -52,6 +52,7 @@ import {
 import { PlayerProfileModal, type PlayerProfileTarget } from './PlayerProfileModal';
 
 interface RankedArenaShellProps {
+  initialTab?: 'modes' | 'ladder' | 'history';
   muted: boolean;
   onToggleMute: () => void;
   onBackToHub: () => void;
@@ -65,6 +66,7 @@ const FORFEIT_LONG_CAP_SEC = 15 * 60;
 const AFK_START_LIMIT_SEC = 15;
 
 export function RankedArenaShell({
+  initialTab = 'modes',
   muted,
   onToggleMute,
   onBackToHub,
@@ -78,7 +80,7 @@ export function RankedArenaShell({
   const [view, setView] = useState<'lobby' | 'searching' | 'playing' | 'intermission' | 'result'>(
     'lobby'
   );
-  const [arenaTab, setArenaTab] = useState<'modes' | 'ladder' | 'history'>('modes');
+  const [arenaTab, setArenaTab] = useState<'modes' | 'ladder' | 'history'>(initialTab);
   const [ladderMode, setLadderMode] = useState<RankedMode>('marathon');
   const [ladderEntries, setLadderEntries] = useState<EloLeaderboardEntry[]>([]);
   const [ladderLoading, setLadderLoading] = useState(false);
