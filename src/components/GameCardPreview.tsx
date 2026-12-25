@@ -378,5 +378,57 @@ export function GameCardPreview({ gameId, accent }: Props) {
           </div>
         </div>
       );
+
+    case 'aim-trainer':
+      return (
+        <div className={frameClass} style={frameStyle}>
+          <div className="relative flex items-center justify-center">
+            <div className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-rose-500/80 bg-rose-500/10">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-emerald-400/80 bg-emerald-500/15">
+                <div className="h-4 w-4 rounded-full bg-amber-400 shadow-[0_0_10px_#facc15]" />
+              </div>
+            </div>
+            <div className="absolute -right-7 top-0 flex h-6 w-6 items-center justify-center rounded-full border border-rose-500 bg-rose-500/20 text-[10px] font-black text-rose-500">
+              ✕
+            </div>
+          </div>
+        </div>
+      );
+
+    case 'number-rush':
+      return (
+        <div className={frameClass} style={frameStyle}>
+          <div className="grid grid-cols-3 gap-1.5">
+            {[7, 1, 12, 4, 2, 16, 9, 3, 14].map((n) => (
+              <div
+                key={n}
+                className={`flex h-7 w-7 items-center justify-center rounded-md border font-mono-num text-[11px] font-extrabold ${
+                  n === 1
+                    ? 'border-cyan-400 bg-cyan-500/25 text-cyan-500 dark:text-cyan-300'
+                    : n === 2 || n === 3
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                      : 'border-zinc-300 dark:border-zinc-700 bg-white/70 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300'
+                }`}
+              >
+                {n}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+
+    case 'reverse-reflex':
+      return (
+        <div className={frameClass} style={frameStyle}>
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-emerald-500 bg-emerald-500/15 text-xl font-black text-emerald-500">
+              →
+            </div>
+            <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-rose-500 bg-rose-500/15 text-xl font-black text-rose-500">
+              ↑
+            </div>
+          </div>
+        </div>
+      );
   }
 }

@@ -1,4 +1,7 @@
 export type GameId =
+  | 'aim-trainer'
+  | 'number-rush'
+  | 'reverse-reflex'
   | 'bottle-streak'
   | 'razor-gap'
   | 'perfect-stack'

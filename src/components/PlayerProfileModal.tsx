@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Award, Crown, Loader2, Trophy, X } from 'lucide-react';
+import { Award, Crown, Loader2, Swords, Trophy, X } from 'lucide-react';
 import { GAMES } from '../games/gamesRegistry';
 import { useLanguage } from '../context/LanguageContext';
+import { useAuth } from '../context/AuthContext';
 import { getRankInfo } from '../utils/ranks';
 import { formatNumber } from '../utils/format';
+import { supabase } from '../lib/supabase';
 import {
   fetchPublicPlayerProfile,
   type PublicPlayerProfileData,
 } from '../services/playerStats';
+import { fetchHourlyCrownCounts } from '../services/liveArena';
 
 export interface PlayerProfileTarget {
   userId?: string | null;
@@ -21,8 +24,11 @@ interface PlayerProfileModalProps {
 
 export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps) {
   const { t, lang } = useLanguage();
+  const { user, userBestScores } = useAuth();
   const [data, setData] = useState<PublicPlayerProfileData | null>(null);
   const [loading, setLoading] = useState(false);
+  const [h2h, setH2h] = useState<{ wins: number; losses: number; draws: number } | null>(null);
+  const [hourlyCrowns, setHourlyCrowns] = useState({ rushCrowns: 0, kothCrowns: 0 });
 
   useEffect(() => {
     if (!target) return;
@@ -40,15 +46,37 @@ export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps)
     }
     let cancelled = false;
     setLoading(true);
+    setH2h(null);
+    setHourlyCrowns({ rushCrowns: 0, kothCrowns: 0 });
     fetchPublicPlayerProfile(target).then((res) => {
       if (cancelled) return;
       setData(res);
       setLoading(false);
     });
+    if (target.userId) {
+      fetchHourlyCrownCounts(target.userId).then((c) => {
+        if (!cancelled) setHourlyCrowns(c);
+      });
+      if (user?.id && user.id !== target.userId && supabase) {
+        supabase
+          .rpc('get_head_to_head', { p_target_user_id: target.userId })
+          .then(({ data: hData, error }) => {
+            if (cancelled || error || !hData) return;
+            const row = Array.isArray(hData) ? hData[0] : hData;
+            if (row) {
+              setH2h({
+                wins: Number(row.wins) || 0,
+                losses: Number(row.losses) || 0,
+                draws: Number(row.draws) || 0,
+              });
+            }
+          });
+      }
+    }
     return () => {
       cancelled = true;
     };
-  }, [target]);
+  }, [target, user?.id]);
 
   if (!target) return null;
 
@@ -56,6 +84,20 @@ export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps)
   const totalRating = data?.totalRating ?? 0;
   const rankInfo = getRankInfo(totalRating, lang);
   const metricsByGame = new Map((data?.games ?? []).map((g) => [g.gameId, g]));
+  const isOtherUser = Boolean(user?.id && target.userId && target.userId !== user.id);
+  const gameLeads = isOtherUser
+    ? GAMES.reduce(
+        (acc, g) => {
+          const mine = userBestScores[g.id] ?? 0;
+          const theirs = metricsByGame.get(g.id)?.bestScore ?? 0;
+          if (mine === 0 && theirs === 0) return acc;
+          if (mine > theirs) acc.me += 1;
+          else if (theirs > mine) acc.them += 1;
+          return acc;
+        },
+        { me: 0, them: 0 }
+      )
+    : null;
 
   return (
     <div
@@ -141,17 +183,79 @@ export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps)
                 </div>
               </div>
 
-              {/* Weekly Champion Badges */}
-              {data && data.weeklyBadges.length > 0 && (
+              {/* Head-to-Head Comparison (when inspecting another player) */}
+              {isOtherUser && gameLeads && (gameLeads.me > 0 || gameLeads.them > 0 || (h2h && h2h.wins + h2h.losses + h2h.draws > 0)) && (
+                <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/8 dark:bg-indigo-500/10 p-3.5 space-y-2">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                    <Swords className="h-3.5 w-3.5" />
+                    <span>{lang === 'en' ? 'You vs Them' : 'Sen vs Rakip'}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs font-mono-num">
+                    <div className="rounded-lg bg-white/75 dark:bg-zinc-900/70 px-3 py-2">
+                      <div className="text-[10px] text-zinc-500 font-sans">
+                        {lang === 'en' ? 'Games Ahead' : 'Oyun Üstünlüğü'}
+                      </div>
+                      <div className="font-bold text-sm mt-0.5">
+                        <span className="text-emerald-600 dark:text-emerald-400">{gameLeads.me}</span>
+                        <span className="text-zinc-400 mx-1">–</span>
+                        <span className="text-rose-500">{gameLeads.them}</span>
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-white/75 dark:bg-zinc-900/70 px-3 py-2">
+                      <div className="text-[10px] text-zinc-500 font-sans">
+                        {lang === 'en' ? 'Duel H2H' : 'Düello H2H'}
+                      </div>
+                      <div className="font-bold text-sm mt-0.5">
+                        {h2h && h2h.wins + h2h.losses + h2h.draws > 0 ? (
+                          <>
+                            <span className="text-emerald-600 dark:text-emerald-400">
+                              {h2h.wins}{lang === 'en' ? 'W' : 'G'}
+                            </span>
+                            <span className="text-zinc-400 mx-1">–</span>
+                            <span className="text-rose-500">
+                              {h2h.losses}{lang === 'en' ? 'L' : 'M'}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-zinc-400">—</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Weekly Champion Badges & Hourly Crowns */}
+              {((data && data.weeklyBadges.length > 0) || hourlyCrowns.rushCrowns > 0 || hourlyCrowns.kothCrowns > 0) && (
                 <div>
                   <h3 className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-2 flex items-center gap-1.5">
                     <Crown className="h-3.5 w-3.5 text-amber-500" />
                     <span>
-                      {lang === 'en' ? 'Weekly Champion Badges' : 'Haftalık Şampiyonluk Rozetleri'}
+                      {lang === 'en' ? 'Championships & Crowns' : 'Şampiyonluklar & Taçlar'}
                     </span>
                   </h3>
                   <div className="flex flex-wrap gap-1.5">
-                    {data.weeklyBadges.map((b) => (
+                    {hourlyCrowns.kothCrowns > 0 && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/45 bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-800 dark:text-amber-300">
+                        <Crown className="h-3.5 w-3.5" />
+                        <span>
+                          {lang === 'en'
+                            ? `${hourlyCrowns.kothCrowns}× Hill King`
+                            : `${hourlyCrowns.kothCrowns}× Tepenin Kralı`}
+                        </span>
+                      </span>
+                    )}
+                    {hourlyCrowns.rushCrowns > 0 && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/45 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                        <Trophy className="h-3.5 w-3.5" />
+                        <span>
+                          {lang === 'en'
+                            ? `${hourlyCrowns.rushCrowns}× Rush Winner`
+                            : `${hourlyCrowns.rushCrowns}× Skor Yarışı #1`}
+                        </span>
+                      </span>
+                    )}
+                    {data?.weeklyBadges.map((b) => (
                       <span
                         key={b.weekLabel}
                         className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/45 bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-800 dark:text-amber-300"

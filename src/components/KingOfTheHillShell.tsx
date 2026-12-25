@@ -14,9 +14,13 @@ import { useAuth } from '../context/AuthContext';
 import { arcadeAudio } from '../utils/audio';
 import { formatNumber } from '../utils/format';
 import {
+  fetchLiveArenaLeaderboard,
   getCurrentKothSession,
   LiveSessionClient,
+  mergePersistentAndLivePlayers,
+  submitLiveArenaScore,
   type LiveSessionPlayer,
+  type PersistentArenaRow,
 } from '../services/liveArena';
 
 interface KingOfTheHillShellProps {
@@ -75,6 +79,7 @@ export function KingOfTheHillShell({
   const [runsCount, setRunsCount] = useState(initialSaved.runs);
   const [isPlaying, setIsPlaying] = useState(false);
   const [players, setPlayers] = useState<LiveSessionPlayer[]>([]);
+  const [dbRows, setDbRows] = useState<PersistentArenaRow[]>([]);
   const [lastRunScore, setLastRunScore] = useState<number | null>(null);
 
   const clientRef = useRef<LiveSessionClient | null>(null);
@@ -110,13 +115,32 @@ export function KingOfTheHillShell({
     return () => window.clearInterval(id);
   }, []);
 
-  // Connect to current 1-hour session Presence channel
+  // Connect to current 1-hour session Presence channel & hydrate persistent DB board
   useEffect(() => {
+    let alive = true;
     const saved = loadKothProgress(session.slotKey);
     bestRunRef.current = saved.best;
     runsRef.current = saved.runs;
     setBestRun(saved.best);
     setRunsCount(saved.runs);
+
+    const refreshDb = async () => {
+      const rows = await fetchLiveArenaLeaderboard('koth', session.slotKey, game.id);
+      if (!alive) return;
+      setDbRows(rows);
+      const mine = rows.find((r) => r.player_key === selfId);
+      if (mine && mine.primary_score > bestRunRef.current) {
+        bestRunRef.current = mine.primary_score;
+        runsRef.current = Math.max(runsRef.current, mine.runs);
+        saveKothProgress(session.slotKey, bestRunRef.current, runsRef.current);
+        setBestRun(bestRunRef.current);
+        setRunsCount(runsRef.current);
+      }
+    };
+
+    void refreshDb();
+    const pollId = window.setInterval(() => void refreshDb(), 15000);
+
     const client = new LiveSessionClient(
       'reflexa-koth',
       session.slotKey,
@@ -128,6 +152,8 @@ export function KingOfTheHillShell({
     clientRef.current = client;
     client.connect(saved.best, saved.runs);
     return () => {
+      alive = false;
+      window.clearInterval(pollId);
       client.disconnect();
       clientRef.current = null;
     };
@@ -220,6 +246,23 @@ export function KingOfTheHillShell({
             },
             true
           );
+
+          if (peak > 0) {
+            void submitLiveArenaScore({
+              mode: 'koth',
+              slotKey: session.slotKey,
+              gameId: game.id,
+              playerKey: selfId,
+              userId: user?.id ?? null,
+              nickname: selfName,
+              score: peak,
+              runs: runsRef.current,
+            }).then((ok) => {
+              if (ok) {
+                void fetchLiveArenaLeaderboard('koth', session.slotKey, game.id).then(setDbRows);
+              }
+            });
+          }
         },
       });
 
@@ -252,6 +295,7 @@ export function KingOfTheHillShell({
         return;
       }
       if ((e.code === 'Space' || e.code === 'ArrowUp') && phaseRef.current === 'playing') {
+        if (game.id === 'reverse-reflex' && lastRunRef.current === null && e.code === 'ArrowUp') return;
         if (e.repeat) return;
         e.preventDefault();
         if (lastRunRef.current !== null) {
@@ -267,10 +311,17 @@ export function KingOfTheHillShell({
 
   const liveBest = Math.max(bestRun, isPlaying ? runScore : 0);
   const sortedPlayers = useMemo(() => {
-    return [...players]
-      .map((p) => (p.id === selfId ? { ...p, primaryScore: liveBest, currentScore: runScore, isPlaying } : p))
-      .sort((a, b) => b.primaryScore - a.primaryScore || a.joinedAt - b.joinedAt);
-  }, [isPlaying, liveBest, players, runScore, selfId]);
+    return mergePersistentAndLivePlayers(
+      dbRows,
+      players,
+      selfId,
+      liveBest,
+      runScore,
+      isPlaying,
+      selfName,
+      runsCount
+    );
+  }, [dbRows, isPlaying, liveBest, players, runScore, runsCount, selfId, selfName]);
 
   const king = sortedPlayers[0] ?? null;
 

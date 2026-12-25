@@ -13,6 +13,177 @@ export interface LiveSessionPlayer {
   isPlaying: boolean;
   runs: number;
   joinedAt: number;
+  isOfflineSaved?: boolean;
+}
+
+export interface PersistentArenaRow {
+  user_id: string | null;
+  player_key: string;
+  nickname: string;
+  primary_score: number;
+  runs: number;
+  updated_at: string;
+}
+
+const arenaRpcMissing = new Set<string>();
+
+function isMissingFnError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  const code = err.code || '';
+  const msg = (err.message || '').toLowerCase();
+  return code === 'PGRST202' || code === '42883' || code === '42P01' || msg.includes('does not exist') || msg.includes('could not find');
+}
+
+export async function submitLiveArenaScore(params: {
+  mode: 'rush' | 'koth';
+  slotKey: string;
+  gameId: GameId;
+  playerKey: string;
+  userId?: string | null;
+  nickname: string;
+  score: number;
+  runs: number;
+}): Promise<boolean> {
+  if (!supabase || arenaRpcMissing.has('submit_live_arena_score')) return false;
+  const safeScore = Math.max(0, Math.floor(params.score));
+  if (safeScore <= 0) return false;
+  try {
+    const { error } = await supabase.rpc('submit_live_arena_score', {
+      p_mode: params.mode,
+      p_slot_key: params.slotKey,
+      p_game_id: params.gameId,
+      p_player_key: params.playerKey,
+      p_nickname: (params.nickname || 'Player').slice(0, 14),
+      p_score: safeScore,
+      p_runs: Math.max(1, Math.floor(params.runs)),
+    });
+    if (error) {
+      if (isMissingFnError(error)) {
+        arenaRpcMissing.add('submit_live_arena_score');
+      }
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchLiveArenaLeaderboard(
+  mode: 'rush' | 'koth',
+  slotKey: string,
+  gameId: GameId
+): Promise<PersistentArenaRow[]> {
+  if (!supabase || arenaRpcMissing.has('get_live_arena_leaderboard')) return [];
+  try {
+    const { data, error } = await supabase.rpc('get_live_arena_leaderboard', {
+      p_mode: mode,
+      p_slot_key: slotKey,
+      p_game_id: gameId,
+      p_limit: 50,
+    });
+    if (error) {
+      if (isMissingFnError(error)) {
+        arenaRpcMissing.add('get_live_arena_leaderboard');
+      }
+      return [];
+    }
+    return (Array.isArray(data) ? data : []) as PersistentArenaRow[];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchHourlyCrownCounts(userId: string): Promise<{
+  rushCrowns: number;
+  kothCrowns: number;
+}> {
+  if (!supabase || !userId || arenaRpcMissing.has('get_hourly_crown_counts')) {
+    return { rushCrowns: 0, kothCrowns: 0 };
+  }
+  try {
+    const { data, error } = await supabase.rpc('get_hourly_crown_counts', {
+      p_user_id: userId,
+    });
+    if (error) {
+      if (isMissingFnError(error)) {
+        arenaRpcMissing.add('get_hourly_crown_counts');
+      }
+      return { rushCrowns: 0, kothCrowns: 0 };
+    }
+    const row = Array.isArray(data) ? data[0] : data;
+    return {
+      rushCrowns: Math.max(0, Number(row?.rush_crowns) || 0),
+      kothCrowns: Math.max(0, Number(row?.koth_crowns) || 0),
+    };
+  } catch {
+    return { rushCrowns: 0, kothCrowns: 0 };
+  }
+}
+
+/**
+ * Merges DB-persisted scores (players who played and left) with live Realtime
+ * Presence players (who are actively playing right now) without duplicates.
+ */
+export function mergePersistentAndLivePlayers(
+  dbRows: PersistentArenaRow[],
+  livePlayers: LiveSessionPlayer[],
+  selfId: string,
+  selfPrimary: number,
+  selfCurrent: number,
+  selfIsPlaying: boolean,
+  selfName: string,
+  selfRuns: number
+): LiveSessionPlayer[] {
+  const byKey = new Map<string, LiveSessionPlayer>();
+
+  // 1) Seed with persistent DB rows (players stay pinned even after leaving)
+  for (const row of dbRows) {
+    const key = row.player_key || (row.user_id ? `u-${row.user_id}` : `n-${row.nickname.toLowerCase()}`);
+    byKey.set(key, {
+      id: key,
+      name: (row.nickname || 'Player').slice(0, 14),
+      primaryScore: Math.max(0, Math.floor(Number(row.primary_score) || 0)),
+      currentScore: 0,
+      combo: 0,
+      isPlaying: false,
+      runs: Math.max(0, Math.floor(Number(row.runs) || 0)),
+      joinedAt: Date.parse(row.updated_at) || 0,
+      isOfflineSaved: true,
+    });
+  }
+
+  // 2) Overlay live Presence players (keeping the higher persisted score)
+  for (const p of livePlayers) {
+    const prev = byKey.get(p.id);
+    byKey.set(p.id, {
+      ...p,
+      primaryScore: Math.max(prev?.primaryScore ?? 0, p.primaryScore),
+      runs: Math.max(prev?.runs ?? 0, p.runs),
+      isOfflineSaved: false,
+    });
+  }
+
+  // 3) Ensure self reflects instant local score
+  const existingSelf = byKey.get(selfId);
+  byKey.set(selfId, {
+    id: selfId,
+    name: selfName,
+    primaryScore: Math.max(existingSelf?.primaryScore ?? 0, selfPrimary),
+    currentScore: selfCurrent,
+    combo: existingSelf?.combo ?? 0,
+    isPlaying: selfIsPlaying,
+    runs: Math.max(existingSelf?.runs ?? 0, selfRuns),
+    joinedAt: existingSelf?.joinedAt ?? Date.now(),
+    isOfflineSaved: false,
+  });
+
+  return Array.from(byKey.values()).sort(
+    (a, b) =>
+      b.primaryScore - a.primaryScore ||
+      b.currentScore - a.currentScore ||
+      a.joinedAt - b.joinedAt
+  );
 }
 
 /**

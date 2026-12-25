@@ -19,6 +19,7 @@ const PENTATONIC_HZ = [
 class ArcadeAudio {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private lastPulseAt = 0;
 
   public isMuted(): boolean {
     return this.muted;
@@ -502,6 +503,46 @@ class ArcadeAudio {
       osc.start(t);
       osc.stop(t + 0.35);
     });
+  }
+
+  /**
+   * Subtle low-pass tension heartbeat pulse at higher difficulty tiers.
+   * Rate-limited internally so any game loop can call it safely every frame.
+   */
+  public pulseHeartbeat(tier: number): void {
+    if (this.muted || tier < 2) return;
+    if (!getUserPreferences().pulseAudioEnabled) return;
+    const nowMs = performance.now();
+    const intervalMs = tier >= 4 ? 540 : tier === 3 ? 720 : 940;
+    if (nowMs - this.lastPulseAt < intervalMs) return;
+    const ctx = this.getCtx();
+    if (!ctx) return;
+    this.lastPulseAt = nowMs;
+
+    const now = ctx.currentTime;
+    const vol = (tier >= 4 ? 0.055 : tier === 3 ? 0.04 : 0.028) * this.getVolumeScale();
+
+    const thump = (offset: number, freq: number, amp: number) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(38, now + offset + 0.11);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(160, now + offset);
+      gain.gain.setValueAtTime(0.0001, now + offset);
+      gain.gain.linearRampToValueAtTime(amp, now + offset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.14);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.15);
+    };
+
+    thump(0, 82, vol);
+    thump(0.15, 68, vol * 0.68);
   }
 }
 

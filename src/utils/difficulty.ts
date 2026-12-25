@@ -1,4 +1,6 @@
 import { getCurrentLang, TRANSLATIONS } from '../i18n/translations';
+import { getActiveChaosModifiers } from './chaos';
+import { arcadeAudio } from './audio';
 
 export const PHASE_THRESHOLDS = [
   { progress: 10, score: 1200, elapsed: 18 },
@@ -114,15 +116,19 @@ export class DifficultyTracker {
     this.phaseFlash = Math.max(0, this.phaseFlash - dt * 1.85);
     this.bannerTimer = Math.max(0, this.bannerTimer - dt);
 
+    const chaos = getActiveChaosModifiers();
     if (isPlaying) {
       this.elapsed += dt;
     }
 
-    let nextTier = 0;
+    const effectiveElapsed = chaos.turboStart ? this.elapsed + 36 : this.elapsed;
+    const effectiveProgress = chaos.turboStart ? progress + 18 : progress;
+
+    let nextTier = chaos.turboStart ? 2 : 0;
     for (let i = 0; i < PHASE_THRESHOLDS.length; i++) {
       const th = PHASE_THRESHOLDS[i];
-      if (progress >= th.progress || score >= th.score || this.elapsed >= th.elapsed) {
-        nextTier = i + 1;
+      if (effectiveProgress >= th.progress || score >= th.score || effectiveElapsed >= th.elapsed) {
+        nextTier = Math.max(nextTier, i + 1);
       }
     }
 
@@ -138,9 +144,13 @@ export class DifficultyTracker {
       label = this.bannerText;
     }
 
+    if (isPlaying && this.tier >= 2) {
+      arcadeAudio.pulseHeartbeat(this.tier);
+    }
+
     return {
-      factor: getDifficultyFactor(progress, this.elapsed, score),
-      overdrive: getOverdriveFactor(progress, this.elapsed, score),
+      factor: getDifficultyFactor(effectiveProgress, effectiveElapsed, score),
+      overdrive: getOverdriveFactor(effectiveProgress, effectiveElapsed, score),
       tier: this.tier,
       leveledUp,
       label,

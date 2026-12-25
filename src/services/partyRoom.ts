@@ -20,7 +20,7 @@ export type PartyPresetId =
 
 export interface PartyRoomSettings {
   format: PartyFormat;
-  roundCount: number; // 1..10
+  roundCount: number; // 1..17
   selectedGames: GameId[];
   orderMode: PartyOrderMode;
   lifeRule: PartyLifeRule;
@@ -28,10 +28,15 @@ export interface PartyRoomSettings {
   sprintScoring: PartySprintScoring;
   seriesBestOf: PartySeriesMode;
   eliminationMode?: boolean;
+  chaosModifiers?: {
+    blackout?: boolean;
+    turboStart?: boolean;
+  };
   presetId?: PartyPresetId;
 }
 
 export const ALL_PARTY_GAME_IDS: GameId[] = [
+  'aim-trainer',
   'bottle-streak',
   'razor-gap',
   'perfect-stack',
@@ -46,6 +51,8 @@ export const ALL_PARTY_GAME_IDS: GameId[] = [
   'quick-split',
   'split-mind',
   'power-leap',
+  'number-rush',
+  'reverse-reflex',
 ];
 
 export const DEFAULT_PARTY_SETTINGS: PartyRoomSettings = {

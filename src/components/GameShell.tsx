@@ -512,6 +512,9 @@ export function GameShell({
         return;
       }
       if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'Enter') {
+        if (game.id === 'reverse-reflex' && startedRef.current && !gameOverRef.current && e.code === 'ArrowUp') {
+          return;
+        }
         if (e.repeat) return;
         e.preventDefault();
         if (document.activeElement instanceof HTMLElement) {

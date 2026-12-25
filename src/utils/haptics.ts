@@ -6,6 +6,7 @@ export type CosmeticTheme = 'default' | 'cyber' | 'gold' | 'crimson';
 export interface UserPreferences {
   hapticsEnabled: boolean;
   reducedMotion: boolean;
+  pulseAudioEnabled: boolean;
   soundPack: SoundPack;
   cosmeticTheme: CosmeticTheme;
 }
@@ -13,6 +14,7 @@ export interface UserPreferences {
 const DEFAULT_PREFS: UserPreferences = {
   hapticsEnabled: true,
   reducedMotion: false,
+  pulseAudioEnabled: true,
   soundPack: 'synth',
   cosmeticTheme: 'default',
 };
@@ -28,6 +30,7 @@ export function getUserPreferences(): UserPreferences {
       cachedPrefs = {
         hapticsEnabled: parsed.hapticsEnabled ?? true,
         reducedMotion: Boolean(parsed.reducedMotion),
+        pulseAudioEnabled: parsed.pulseAudioEnabled ?? true,
         soundPack:
           parsed.soundPack === 'arcade' || parsed.soundPack === 'minimal'
             ? parsed.soundPack

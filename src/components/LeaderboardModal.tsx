@@ -39,6 +39,7 @@ import {
 } from '../services/playerStats';
 import { formatCountdown, getMsUntilNextUtcMidnight } from '../utils/dailyChallenge';
 import { PlayerProfileModal, type PlayerProfileTarget } from './PlayerProfileModal';
+import { fetchMyFriends } from '../services/friends';
 import {
   fetchEloLeaderboard,
   fetchMyEloProfile,
@@ -111,6 +112,8 @@ export function LeaderboardModal({
   const [weeklyChampions, setWeeklyChampions] = useState<WeeklyChampionBadge[]>([]);
   const [showHallOfChampions, setShowHallOfChampions] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [boardScope, setBoardScope] = useState<'all' | 'friends'>('all');
+  const [friendIds, setFriendIds] = useState<Set<string>>(new Set());
   const [dailyCountdown, setDailyCountdown] = useState(() =>
     formatCountdown(getMsUntilNextUtcMidnight())
   );
@@ -143,10 +146,18 @@ export function LeaderboardModal({
     fetchWeeklyChampions().then((list) => {
       if (!cancelled) setWeeklyChampions(list);
     });
+    if (user?.id) {
+      fetchMyFriends().then((list) => {
+        if (!cancelled) setFriendIds(new Set(list.map((f) => f.friendId)));
+      });
+    } else {
+      setFriendIds(new Set());
+      setBoardScope('all');
+    }
     return () => {
       cancelled = true;
     };
-  }, [refreshTick]);
+  }, [refreshTick, user?.id]);
 
   const weeklyResetText = useMemo(() => {
     const ms = getMsUntilNextUtcMonday();
@@ -273,7 +284,19 @@ export function LeaderboardModal({
     overallPlayerIndex >= 0 ? globalAllEntries[overallPlayerIndex] : null;
   const overallPlayerRankNumber =
     overallPlayerEntry?.rank ?? (overallPlayerIndex >= 0 ? overallPlayerIndex + 1 : -1);
+  const visibleEntries = useMemo(() => {
+    if (boardScope !== 'friends' || !user?.id) return entries;
+    return entries.filter((e) => e.userId === user.id || (e.userId && friendIds.has(e.userId)));
+  }, [boardScope, entries, friendIds, user?.id]);
+
+  const visibleGlobalEntries = useMemo(() => {
+    if (boardScope !== 'friends' || !user?.id) return globalEntries;
+    const pool = globalAllEntries.length > 0 ? globalAllEntries : globalEntries;
+    return pool.filter((e) => e.userId === user.id || (e.userId && friendIds.has(e.userId)));
+  }, [boardScope, friendIds, globalAllEntries, globalEntries, user?.id]);
+
   const isPlayerOutsideVisibleOverall =
+    boardScope === 'all' &&
     isOverall &&
     isSignedIn &&
     overallPlayerEntry !== null &&
@@ -399,27 +422,55 @@ export function LeaderboardModal({
         {/* Single Balanced Toolbar: Period Tabs + Your Best / Countdown (Hidden while picking a game!) */}
         {!pickerOpen && !isEloTab && !showHallOfChampions && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0c0c0e] px-4 sm:px-5 py-2.5">
-            <div className="inline-flex rounded-lg bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 p-0.5">
-              {(
-                [
-                  { id: 'all', label: t.periodAll },
-                  { id: 'weekly', label: t.periodWeekly },
-                  { id: 'daily', label: t.periodDaily },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setPeriod(opt.id)}
-                  className={`min-h-[30px] rounded-md px-2.5 sm:px-3 text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                    period === opt.id
-                      ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 p-0.5">
+                {(
+                  [
+                    { id: 'all', label: t.periodAll },
+                    { id: 'weekly', label: t.periodWeekly },
+                    { id: 'daily', label: t.periodDaily },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPeriod(opt.id)}
+                    className={`min-h-[30px] rounded-md px-2.5 sm:px-3 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                      period === opt.id
+                        ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                        : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {isSignedIn && (
+                <div className="inline-flex rounded-lg bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setBoardScope('all')}
+                    className={`min-h-[30px] rounded-md px-2.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                      boardScope === 'all'
+                        ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                        : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    {lang === 'en' ? 'All' : 'Tümü'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBoardScope('friends')}
+                    className={`min-h-[30px] rounded-md px-2.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                      boardScope === 'friends'
+                        ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
+                        : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    {lang === 'en' ? 'Friends' : 'Arkadaşlar'}
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2.5 text-xs">
@@ -800,18 +851,28 @@ export function LeaderboardModal({
               </>
             )
           ) : isOverall ? (
-            loading && globalEntries.length === 0 ? (
+            loading && visibleGlobalEntries.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-zinc-500 gap-2">
                 <Loader2 className="w-5 h-5 animate-spin" />
                 <span className="text-xs font-medium">{t.loadingBoard}</span>
               </div>
-            ) : globalEntries.length === 0 ? (
+            ) : visibleGlobalEntries.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center gap-2">
                 <Crown className="w-8 h-8 text-zinc-300 dark:text-zinc-700" />
                 <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
-                  {t.emptyBoardTitle}
+                  {boardScope === 'friends'
+                    ? lang === 'en'
+                      ? 'No friend scores yet'
+                      : 'Henüz arkadaş skoru yok'
+                    : t.emptyBoardTitle}
                 </p>
-                <p className="text-xs text-zinc-500">{t.emptyBoardSub}</p>
+                <p className="text-xs text-zinc-500">
+                  {boardScope === 'friends'
+                    ? lang === 'en'
+                      ? 'Add friends from your profile to compare scores.'
+                      : 'Profilinden arkadaş ekleyip skorlarını yarıştır.'
+                    : t.emptyBoardSub}
+                </p>
               </div>
             ) : (
               <>
@@ -821,8 +882,8 @@ export function LeaderboardModal({
                     <span>{t.updatingBoard}</span>
                   </div>
                 )}
-                {globalEntries.map((entry, idx) => {
-                  const rank = entry.rank ?? idx + 1;
+                {visibleGlobalEntries.map((entry, idx) => {
+                  const rank = boardScope === 'friends' ? idx + 1 : entry.rank ?? idx + 1;
                   const isPlayer = isEntryCurrentUser(entry);
                   const isRank1 = rank === 1;
                   const entryRank = getRankInfo(entry.totalScore, lang);
@@ -957,18 +1018,28 @@ export function LeaderboardModal({
                   })()}
               </>
             )
-          ) : loading && entries.length === 0 ? (
+          ) : loading && visibleEntries.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-zinc-500 gap-2">
               <Loader2 className="w-5 h-5 animate-spin" />
               <span className="text-xs font-medium">{t.loadingBoard}</span>
             </div>
-          ) : entries.length === 0 ? (
+          ) : visibleEntries.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center gap-2">
               <Trophy className="w-8 h-8 text-zinc-300 dark:text-zinc-700" />
               <p className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">
-                {t.emptyBoardTitle}
+                {boardScope === 'friends'
+                  ? lang === 'en'
+                    ? 'No friend scores yet'
+                    : 'Henüz arkadaş skoru yok'
+                  : t.emptyBoardTitle}
               </p>
-              <p className="text-xs text-zinc-500">{t.emptyBoardSub}</p>
+              <p className="text-xs text-zinc-500">
+                {boardScope === 'friends'
+                  ? lang === 'en'
+                    ? 'Add friends from your profile to compare scores.'
+                    : 'Profilinden arkadaş ekleyip skorlarını yarıştır.'
+                  : t.emptyBoardSub}
+              </p>
             </div>
           ) : (
             <>
@@ -978,7 +1049,7 @@ export function LeaderboardModal({
                   <span>{t.updatingBoard}</span>
                 </div>
               )}
-              {entries.map((entry, idx) => {
+              {visibleEntries.map((entry, idx) => {
                 const rank = idx + 1;
                 const isPlayer = isEntryCurrentUser(entry);
 

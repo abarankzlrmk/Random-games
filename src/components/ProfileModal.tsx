@@ -8,6 +8,7 @@ import {
   Palette,
   Sliders,
   Sparkles,
+  Swords,
   Trash2,
   Trophy,
   UserPlus,
@@ -34,6 +35,7 @@ import {
   type PlayerGameMetric,
   type WeeklyChampionBadge,
 } from '../services/playerStats';
+import { fetchHourlyCrownCounts } from '../services/liveArena';
 import { GAMES } from '../games/gamesRegistry';
 import type { GameId, SkillCategory } from '../types/arcade';
 import { useLanguage } from '../context/LanguageContext';
@@ -58,6 +60,7 @@ import { formatNumber } from '../utils/format';
 interface ProfileModalProps {
   open: boolean;
   onClose: () => void;
+  onInviteFriend?: (friendId: string, friendName: string) => void;
 }
 
 function ReflexRadarSvg({
@@ -129,7 +132,7 @@ function ReflexRadarSvg({
   );
 }
 
-export function ProfileModal({ open, onClose }: ProfileModalProps) {
+export function ProfileModal({ open, onClose, onInviteFriend }: ProfileModalProps) {
   const { t, lang } = useLanguage();
   const { user, username, userBestScores, openAuthModal, openAccountModal } = useAuth();
   const isSignedIn = Boolean(user && username);
@@ -143,6 +146,7 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
   const [friendBusy, setFriendBusy] = useState(false);
   const [metricsByGame, setMetricsByGame] = useState<Map<GameId, PlayerGameMetric>>(new Map());
   const [weeklyBadges, setWeeklyBadges] = useState<WeeklyChampionBadge[]>([]);
+  const [hourlyCrowns, setHourlyCrowns] = useState({ rushCrowns: 0, kothCrowns: 0 });
 
   useEffect(() => {
     if (!open) return;
@@ -163,6 +167,9 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
     });
     fetchMyFriends().then((list) => {
       if (!cancelled) setFriends(list);
+    });
+    fetchHourlyCrownCounts(user.id).then((c) => {
+      if (!cancelled) setHourlyCrowns(c);
     });
     return () => {
       cancelled = true;
@@ -444,8 +451,28 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
                 </div>
               </div>
 
-              {weeklyBadges.length > 0 && (
+              {(weeklyBadges.length > 0 || hourlyCrowns.rushCrowns > 0 || hourlyCrowns.kothCrowns > 0) && (
                 <div className="flex flex-wrap gap-1.5">
+                  {hourlyCrowns.kothCrowns > 0 && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/45 bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-800 dark:text-amber-300">
+                      <Crown className="h-3.5 w-3.5" />
+                      <span>
+                        {lang === 'en'
+                          ? `${hourlyCrowns.kothCrowns}× Hill King`
+                          : `${hourlyCrowns.kothCrowns}× Tepenin Kralı`}
+                      </span>
+                    </span>
+                  )}
+                  {hourlyCrowns.rushCrowns > 0 && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/45 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                      <Trophy className="h-3.5 w-3.5" />
+                      <span>
+                        {lang === 'en'
+                          ? `${hourlyCrowns.rushCrowns}× Rush Winner`
+                          : `${hourlyCrowns.rushCrowns}× Skor Yarışı #1`}
+                      </span>
+                    </span>
+                  )}
                   {weeklyBadges.map((b) => (
                     <span
                       key={b.weekLabel}
@@ -759,6 +786,30 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
                     className="h-5 w-5 accent-emerald-600"
                   />
                 </label>
+
+                <div className="h-px bg-zinc-200 dark:bg-zinc-800 my-2" />
+
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-semibold text-[#18181B] dark:text-zinc-100 flex items-center gap-1.5">
+                      <Volume2 className="h-3.5 w-3.5 text-rose-500" />
+                      <span>
+                        {lang === 'en' ? 'Dynamic Tension Pulse' : 'Dinamik Nabız Sesi'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-zinc-500">
+                      {lang === 'en'
+                        ? 'Subtle heartbeat pulse that builds intensity at Phase 3+.'
+                        : 'Faz 3 ve üstünde tempoyu artıran hafif gerilim nabzı.'}
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={prefs.pulseAudioEnabled}
+                    onChange={(e) => updatePref({ pulseAudioEnabled: e.target.checked })}
+                    className="h-5 w-5 accent-emerald-600"
+                  />
+                </label>
               </div>
             </div>
           )}
@@ -851,14 +902,28 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
                               <span>ELO {f.eloSingle} / {f.eloMarathon} / {f.eloSprint}</span>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => void handleRemoveFriend(f.friendId)}
-                            aria-label={lang === 'en' ? 'Remove friend' : 'Arkadaşı sil'}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {onInviteFriend && (
+                              <button
+                                type="button"
+                                onClick={() => onInviteFriend(f.friendId, f.username)}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 text-[11px] font-bold transition-colors"
+                              >
+                                <Swords className="h-3 w-3" />
+                                <span className="hidden sm:inline">
+                                  {lang === 'en' ? 'Duel' : 'Düello'}
+                                </span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveFriend(f.friendId)}
+                              aria-label={lang === 'en' ? 'Remove friend' : 'Arkadaşı sil'}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>

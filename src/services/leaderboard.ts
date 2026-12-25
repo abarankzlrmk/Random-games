@@ -25,6 +25,9 @@ export interface SubmitScoreOnlineResult {
 }
 
 const VALID_GAME_IDS = new Set<GameId>([
+  'aim-trainer',
+  'number-rush',
+  'reverse-reflex',
   'bottle-streak',
   'razor-gap',
   'perfect-stack',

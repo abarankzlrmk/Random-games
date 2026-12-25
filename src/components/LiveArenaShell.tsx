@@ -17,9 +17,13 @@ import { arcadeAudio } from '../utils/audio';
 import { formatNumber } from '../utils/format';
 import { formatCountdown } from '../utils/dailyChallenge';
 import {
+  fetchLiveArenaLeaderboard,
   getCurrentHourlyRushSlot,
   LiveSessionClient,
+  mergePersistentAndLivePlayers,
+  submitLiveArenaScore,
   type LiveSessionPlayer,
+  type PersistentArenaRow,
 } from '../services/liveArena';
 
 interface LiveArenaShellProps {
@@ -73,6 +77,7 @@ export function LiveArenaShell({
   const [combo, setCombo] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [players, setPlayers] = useState<LiveSessionPlayer[]>([]);
+  const [dbRows, setDbRows] = useState<PersistentArenaRow[]>([]);
   const [lastRun, setLastRun] = useState<{ score: number; maxCombo: number } | null>(null);
   const [msLeft, setMsLeft] = useState(slot.msRemaining);
 
@@ -105,11 +110,30 @@ export function LiveArenaShell({
     return () => window.clearInterval(id);
   }, [slot.slotKey]);
 
-  // Connect to hourly Score Rush presence channel
+  // Connect to hourly Score Rush presence channel & hydrate persistent DB board
   useEffect(() => {
+    let alive = true;
     const saved = loadHourlyProgress(slot.slotKey);
     setSavedTotal(saved.total);
     setRunsCount(saved.runs);
+
+    const refreshDb = async () => {
+      const rows = await fetchLiveArenaLeaderboard('rush', slot.slotKey, game.id);
+      if (!alive) return;
+      setDbRows(rows);
+      const mine = rows.find((r) => r.player_key === selfId);
+      if (mine && mine.primary_score > savedTotalRef.current) {
+        savedTotalRef.current = mine.primary_score;
+        runsRef.current = Math.max(runsRef.current, mine.runs);
+        saveHourlyProgress(slot.slotKey, savedTotalRef.current, runsRef.current);
+        setSavedTotal(savedTotalRef.current);
+        setRunsCount(runsRef.current);
+      }
+    };
+
+    void refreshDb();
+    const pollId = window.setInterval(() => void refreshDb(), 15000);
+
     const client = new LiveSessionClient(
       'reflexa-hourly-rush',
       slot.slotKey,
@@ -121,6 +145,8 @@ export function LiveArenaShell({
     clientRef.current = client;
     client.connect(saved.total, saved.runs);
     return () => {
+      alive = false;
+      window.clearInterval(pollId);
       client.disconnect();
       clientRef.current = null;
     };
@@ -211,6 +237,23 @@ export function LiveArenaShell({
             },
             true
           );
+
+          if (nextTotal > 0) {
+            void submitLiveArenaScore({
+              mode: 'rush',
+              slotKey: slot.slotKey,
+              gameId: game.id,
+              playerKey: selfId,
+              userId: user?.id ?? null,
+              nickname: selfName,
+              score: nextTotal,
+              runs: nextRuns,
+            }).then((ok) => {
+              if (ok) {
+                void fetchLiveArenaLeaderboard('rush', slot.slotKey, game.id).then(setDbRows);
+              }
+            });
+          }
         },
       });
 
@@ -243,6 +286,7 @@ export function LiveArenaShell({
         return;
       }
       if (e.code === 'Space' || e.code === 'ArrowUp') {
+        if (game.id === 'reverse-reflex' && !lastRunRef.current && e.code === 'ArrowUp') return;
         if (e.repeat) return;
         e.preventDefault();
         if (lastRunRef.current) {
@@ -258,10 +302,17 @@ export function LiveArenaShell({
 
   const liveTotal = savedTotal + (isPlaying ? runScore : 0);
   const sortedPlayers = useMemo(() => {
-    return [...players]
-      .map((p) => (p.id === selfId ? { ...p, primaryScore: liveTotal, currentScore: runScore, isPlaying } : p))
-      .sort((a, b) => b.primaryScore - a.primaryScore || a.joinedAt - b.joinedAt);
-  }, [isPlaying, liveTotal, players, runScore, selfId]);
+    return mergePersistentAndLivePlayers(
+      dbRows,
+      players,
+      selfId,
+      liveTotal,
+      runScore,
+      isPlaying,
+      selfName,
+      runsCount
+    );
+  }, [dbRows, isPlaying, liveTotal, players, runScore, runsCount, selfId, selfName]);
 
   const myRank = sortedPlayers.findIndex((p) => p.id === selfId) + 1;
 

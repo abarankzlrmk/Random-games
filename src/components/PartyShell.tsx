@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { GAMES, getGameById } from '../games/gamesRegistry';
 import type { GameId, MiniGameInstance } from '../types/arcade';
+import { resetChaosModifiers, setActiveChaosModifiers } from '../utils/chaos';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -664,6 +665,7 @@ export function PartyShell({
       matchConfig.settings.lifeRule === 'endless-retry';
     const shouldAutoStart = roundIdx > 0 || hasMatchStartedRef.current;
     const restoreSeed = installScopedSeed(`${matchConfig.seed}-r${roundIdx}`);
+    setActiveChaosModifiers(matchConfig.settings.chaosModifiers);
     let cancelled = false;
     let activeInstance: MiniGameInstance | null = null;
     let retryTimer: number | null = null;
@@ -780,6 +782,7 @@ export function PartyShell({
       const ctx = canvas.getContext('2d');
       ctx?.clearRect(0, 0, canvas.width, canvas.height);
       restoreSeed();
+      resetChaosModifiers();
     };
   }, [screen, matchConfig, roundIdx, selfId, lang, triggerRoundFlash]);
 
@@ -792,6 +795,8 @@ export function PartyShell({
         return;
       }
       if ((e.code === 'Space' || e.code === 'ArrowUp') && screenRef.current === 'playing') {
+        const activeGid = matchConfig?.games[roundIdx];
+        if (activeGid === 'reverse-reflex' && e.code === 'ArrowUp') return;
         if (e.repeat) return;
         e.preventDefault();
         if (performance.now() < swallowUntilRef.current) return;
@@ -1929,6 +1934,82 @@ export function PartyShell({
                   </div>
                 </div>
 
+                {/* 3b. Chaos Modifiers */}
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/40 p-3">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2 flex items-center gap-1.5">
+                    <Sparkles className="h-3 w-3 text-rose-500" />
+                    <span>{lang === 'en' ? 'Chaos Modifiers (Optional)' : 'Kaos Kuralları (İsteğe Bağlı)'}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() =>
+                        updateRoomSettings((p) => ({
+                          ...p,
+                          presetId: 'custom',
+                          chaosModifiers: {
+                            ...p.chaosModifiers,
+                            blackout: !p.chaosModifiers?.blackout,
+                          },
+                        }))
+                      }
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                        settings.chaosModifiers?.blackout
+                          ? 'border-rose-500 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                          : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold leading-tight truncate">
+                          {lang === 'en' ? 'Blackout' : 'Kör Nokta'}
+                        </div>
+                        <div className="text-[9px] text-zinc-500 truncate">
+                          {lang === 'en' ? 'Spotlight tunnel vision' : 'Sadece merkez görünür'}
+                        </div>
+                      </div>
+                      <span
+                        className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                          settings.chaosModifiers?.blackout ? 'bg-rose-500' : 'bg-zinc-300 dark:bg-zinc-700'
+                        }`}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isHost}
+                      onClick={() =>
+                        updateRoomSettings((p) => ({
+                          ...p,
+                          presetId: 'custom',
+                          chaosModifiers: {
+                            ...p.chaosModifiers,
+                            turboStart: !p.chaosModifiers?.turboStart,
+                          },
+                        }))
+                      }
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                        settings.chaosModifiers?.turboStart
+                          ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                          : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold leading-tight truncate">
+                          {lang === 'en' ? 'Turbo Start' : 'Turbo Başlangıç'}
+                        </div>
+                        <div className="text-[9px] text-zinc-500 truncate">
+                          {lang === 'en' ? 'Starts at Phase 3 speed' : 'Faz 3 hızında başlar'}
+                        </div>
+                      </div>
+                      <span
+                        className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                          settings.chaosModifiers?.turboStart ? 'bg-amber-500' : 'bg-zinc-300 dark:bg-zinc-700'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
                 {/* 4. Game Pool Selector */}
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-2">
@@ -2015,6 +2096,16 @@ export function PartyShell({
               }}
               className="block h-full w-full touch-canvas cursor-pointer"
             />
+            {matchConfig?.settings.chaosModifiers?.blackout && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-10"
+                style={{
+                  background:
+                    'radial-gradient(circle at 50% 48%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.08) 22%, rgba(0,0,0,0.72) 48%, rgba(0,0,0,0.92) 72%)',
+                }}
+              />
+            )}
             {/* Brief 500ms micro-pause score / next-game badge (auto-advances, zero click required) */}
             {roundPause && (
               <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/25">

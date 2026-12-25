@@ -17,6 +17,14 @@ import { ChooseUsernameModal } from './components/ChooseUsernameModal';
 import { AccountModal } from './components/AccountModal';
 import { GuestSignupNudge } from './components/GuestSignupNudge';
 import { useAuth } from './context/AuthContext';
+import { useLanguage } from './context/LanguageContext';
+import { Swords, X } from 'lucide-react';
+import {
+  generateInviteRoomCode,
+  sendDuelInvite,
+  subscribeToDuelInvites,
+  type DuelInvitePayload,
+} from './services/invites';
 import { getTodayDailyChallenge } from './utils/dailyChallenge';
 import {
   navigateToRoute,
@@ -58,7 +66,8 @@ function RouteLoadingFallback() {
 }
 
 export default function App() {
-  const { user, openAuthModal } = useAuth();
+  const { user, username, openAuthModal } = useAuth();
+  const { lang } = useLanguage();
   const [profile, setProfile] = useState<PlayerProfile>(() => getProfile());
   const [route, setRoute] = useState<AppRoute>(() => parseCurrentRoute());
   const [leaderboardTarget, setLeaderboardTarget] = useState<GameId | 'overall' | null>(null);
@@ -67,6 +76,7 @@ export default function App() {
   const [rankedInitialTab, setRankedInitialTab] = useState<'modes' | 'ladder' | 'history'>('modes');
   const [partyInitialTab, setPartyInitialTab] = useState<'play' | 'history'>('play');
   const [partyInitialPreset, setPartyInitialPreset] = useState<'battle-royale' | undefined>(undefined);
+  const [incomingInvite, setIncomingInvite] = useState<DuelInvitePayload | null>(null);
   const [showNudge, setShowNudge] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
 
@@ -101,6 +111,34 @@ export default function App() {
       setShowNudge(false);
     }
   }, [user]);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setIncomingInvite(null);
+      return;
+    }
+    return subscribeToDuelInvites(user.id, (inv) => {
+      setIncomingInvite(inv);
+    });
+  }, [user?.id]);
+
+  const handleInviteFriend = useCallback(
+    async (friendId: string) => {
+      if (!user?.id || !username) return;
+      const roomCode = generateInviteRoomCode();
+      void sendDuelInvite({
+        targetUserId: friendId,
+        fromUserId: user.id,
+        fromName: username,
+        roomCode,
+      });
+      setProfileModalOpen(false);
+      setPartyInitialTab('play');
+      setPartyInitialPreset(undefined);
+      goTo({ view: 'party', roomCode });
+    },
+    [goTo, user?.id, username]
+  );
 
   const handleToggleMute = () => {
     const nextMuted = !profile.muted;
@@ -271,8 +309,55 @@ export default function App() {
 
       {profileModalOpen && (
         <Suspense fallback={null}>
-          <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
+          <ProfileModal
+            open={profileModalOpen}
+            onClose={() => setProfileModalOpen(false)}
+            onInviteFriend={(friendId) => void handleInviteFriend(friendId)}
+          />
         </Suspense>
+      )}
+      {incomingInvite && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[90] w-[calc(100%-1.5rem)] max-w-md rounded-2xl border border-emerald-500/40 bg-white/95 dark:bg-[#14161c]/95 backdrop-blur-md shadow-2xl px-4 py-3 flex items-center justify-between gap-3 animate-modal-in">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+              <Swords className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-xs font-bold text-zinc-900 dark:text-zinc-50">
+                {lang === 'en'
+                  ? `${incomingInvite.fromName} invites you to a duel!`
+                  : `${incomingInvite.fromName} seni düelloya çağırıyor!`}
+              </div>
+              <div className="font-mono-num text-[10px] font-semibold text-zinc-500">
+                {lang === 'en' ? `Room: ${incomingInvite.roomCode}` : `Oda: ${incomingInvite.roomCode}`}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const code = incomingInvite.roomCode;
+                setIncomingInvite(null);
+                setProfileModalOpen(false);
+                setPartyInitialTab('play');
+                setPartyInitialPreset(undefined);
+                goTo({ view: 'party', roomCode: code });
+              }}
+              className="rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 text-xs font-bold transition-colors"
+            >
+              {lang === 'en' ? 'Join' : 'Katıl'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIncomingInvite(null)}
+              aria-label={lang === 'en' ? 'Dismiss' : 'Reddet'}
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
       )}
       <AuthModal />
       <ChooseUsernameModal />
