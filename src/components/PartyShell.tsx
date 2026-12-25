@@ -79,6 +79,7 @@ const SPRINT_DURATIONS: PartySprintDuration[] = [15, 30, 45, 60];
 const ROUND_QUICK_CHIPS = [1, 3, 5, 10] as const;
 const SERIES_OPTIONS: PartySeriesMode[] = [1, 3, 5];
 const NEXT_GAME_MICRO_PAUSE_MS = 500;
+const PARTY_AFK_START_LIMIT_SEC = 15;
 
 export function PartyShell({
   initialRoomCode,
@@ -118,6 +119,7 @@ export function PartyShell({
   const [roundIdx, setRoundIdx] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [roundStarted, setRoundStarted] = useState(false);
+  const [afkStartLeftSec, setAfkStartLeftSec] = useState(PARTY_AFK_START_LIMIT_SEC);
   const [myTotal, setMyTotal] = useState(0);
   const [myRoundScore, setMyRoundScore] = useState(0);
   const [myRoundCombo, setMyRoundCombo] = useState(0);
@@ -233,6 +235,8 @@ export function PartyShell({
             setPlayers(ev.players);
           } else if (ev.type === 'settings') {
             setSettings(ev.settings);
+          } else if (ev.type === 'host') {
+            setIsHost(ev.isHost);
           } else if (ev.type === 'start') {
             const cfg = ev.config;
             setMatchConfig(cfg);
@@ -609,6 +613,27 @@ export function PartyShell({
     return () => window.clearInterval(id);
   }, [screen, roundIdx, roundStarted, matchConfig]);
 
+  // Private Room AFK Start-Screen Guard (15s when playing with human rivals)
+  const hasHumanRivals = players.some((p) => p.id !== selfId && !p.isBot);
+  useEffect(() => {
+    if (screen !== 'playing' || !matchConfig || roundStarted || !hasHumanRivals) {
+      setAfkStartLeftSec(PARTY_AFK_START_LIMIT_SEC);
+      return;
+    }
+    setAfkStartLeftSec(PARTY_AFK_START_LIMIT_SEC);
+    const id = window.setInterval(() => {
+      setAfkStartLeftSec((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(id);
+          finishRoundRef.current(0, 0);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [hasHumanRivals, matchConfig, roundIdx, roundStarted, screen]);
+
   // Realistic Bot simulation during active match
   useEffect(() => {
     if (screen !== 'playing' || !matchConfig) return;
@@ -788,12 +813,31 @@ export function PartyShell({
     };
   }, [screen, matchConfig, roundIdx, selfId, lang, triggerRoundFlash]);
 
+  // Leave active match cleanly so rivals never stay stuck waiting for a departed player
+  const handleSafeBack = useCallback(() => {
+    if (screenRef.current === 'playing' && matchConfig && clientRef.current) {
+      const gid = matchConfig.games[roundIdx] ?? 'razor-gap';
+      const curScore = myRoundScoreRef.current;
+      const finalTotal = myTotalRef.current + curScore;
+      clientRef.current.abandonMatch({
+        roundIndex: roundIdx,
+        gameId: gid,
+        roundScore: curScore,
+        maxCombo: myRoundComboRef.current,
+        durationMs: roundStartRef.current > 0 ? Math.round(performance.now() - roundStartRef.current) : 0,
+        totalScore: finalTotal,
+      });
+      persistMatchToHistory(matchConfig, clientRef.current.getPlayers());
+    }
+    onBackToHub();
+  }, [matchConfig, onBackToHub, persistMatchToHistory, roundIdx]);
+
   // Keyboard support
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.preventDefault();
-        onBackToHub();
+        handleSafeBack();
         return;
       }
       if ((e.code === 'Space' || e.code === 'ArrowUp') && screenRef.current === 'playing') {
@@ -807,7 +851,7 @@ export function PartyShell({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onBackToHub]);
+  }, [handleSafeBack, matchConfig, roundIdx]);
 
   // Host rule controls
   const applyPreset = (preset: Exclude<PartyPresetId, 'custom'>) => {
@@ -1177,7 +1221,7 @@ export function PartyShell({
       <header className="flex shrink-0 items-center justify-between gap-1.5 sm:gap-2 border-b border-zinc-300/80 dark:border-white/[0.07] bg-[#E2E5EA]/90 dark:bg-[#0D0F14]/90 backdrop-blur-md px-2.5 sm:px-4 min-h-[54px] sm:min-h-[58px] z-20">
         <button
           type="button"
-          onClick={onBackToHub}
+          onClick={handleSafeBack}
           aria-label={t.backToHub}
           title={t.backToHub}
           className="flex h-9 w-9 sm:h-10 sm:w-auto items-center justify-center sm:gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 sm:px-2.5 text-xs font-medium shrink-0"
@@ -1500,6 +1544,11 @@ export function PartyShell({
                         {p.id === selfId && (
                           <span className="text-[10px] text-emerald-600 dark:text-emerald-400">
                             ({t.youBadge})
+                          </span>
+                        )}
+                        {p.id !== selfId && !p.isBot && p.inLobby === false && (
+                          <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                            ({lang === 'en' ? 'Podium' : 'Sonuçta'})
                           </span>
                         )}
                         {p.isBot && isHost && (
@@ -2084,6 +2133,24 @@ export function PartyShell({
 
         {screen === 'playing' && (
           <div ref={containerRef} className="relative h-full w-full bg-[#F4F4F5] dark:bg-[#0D0F14]">
+            {!roundStarted && hasHumanRivals && (
+              <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2">
+                <div
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold shadow-lg backdrop-blur-sm whitespace-nowrap ${
+                    afkStartLeftSec <= 5
+                      ? 'border-rose-500/70 bg-rose-500/25 text-rose-100 animate-pulse'
+                      : 'border-amber-400/50 bg-zinc-950/80 text-amber-200'
+                  }`}
+                >
+                  <Timer className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {lang === 'en'
+                      ? `Tap to start · AFK auto-end in ${afkStartLeftSec}s`
+                      : `Başlamak için dokun · ${afkStartLeftSec}sn AFK koruması`}
+                  </span>
+                </div>
+              </div>
+            )}
             <canvas
               key={`party-${roundIdx}-${currentRoundGame?.id ?? 'game'}`}
               ref={canvasRef}
@@ -2217,6 +2284,11 @@ export function PartyShell({
                         {p.eliminated && (
                           <span className="rounded bg-rose-500/15 border border-rose-500/35 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-rose-500">
                             {lang === 'en' ? `OUT R${p.eliminatedRound ?? '?'}` : `ELENDİ T${p.eliminatedRound ?? '?'}`}
+                          </span>
+                        )}
+                        {p.disconnected && (
+                          <span className="rounded bg-zinc-500/15 border border-zinc-500/35 px-1.5 py-0.5 text-[10px] font-bold text-zinc-500">
+                            {lang === 'en' ? 'LEFT' : 'AYRILDI'}
                           </span>
                         )}
                       </span>

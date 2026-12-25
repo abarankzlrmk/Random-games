@@ -208,17 +208,22 @@ export async function submitDuelResult(
   stats: Record<string, unknown>
 ): Promise<DuelMatchRow | null> {
   if (!supabase) return null;
-  try {
-    const { data, error } = await supabase.rpc('submit_duel_result', {
-      p_match_id: matchId,
-      p_score: Math.max(0, Math.floor(score)),
-      p_stats_json: stats,
-    });
-    if (!error && data && typeof data === 'object' && !('error' in data)) {
-      return data as DuelMatchRow;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const { data, error } = await supabase.rpc('submit_duel_result', {
+        p_match_id: matchId,
+        p_score: Math.max(0, Math.floor(score)),
+        p_stats_json: stats,
+      });
+      if (!error && data && typeof data === 'object' && !('error' in data)) {
+        return data as DuelMatchRow;
+      }
+    } catch {
+      // retry on transient network error
     }
-  } catch {
-    // ignore
+    if (attempt < 2) {
+      await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+    }
   }
   return null;
 }

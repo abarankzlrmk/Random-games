@@ -248,6 +248,8 @@ export interface PartyPlayer {
   name: string;
   isHost: boolean;
   isBot?: boolean;
+  inLobby?: boolean;
+  disconnected?: boolean;
   totalScore: number;
   roundScore: number;
   roundIndex: number;
@@ -287,6 +289,7 @@ export interface PartyScorePayload {
 export type PartyEvent =
   | { type: 'players'; players: PartyPlayer[] }
   | { type: 'settings'; settings: PartyRoomSettings }
+  | { type: 'host'; isHost: boolean }
   | { type: 'start'; config: PartyMatchConfig }
   | ({ type: 'score' } & PartyScorePayload);
 
@@ -309,9 +312,11 @@ export class PartyRoomClient {
   private playersMap = new Map<string, PartyPlayer>();
   private settings: PartyRoomSettings = { ...DEFAULT_PARTY_SETTINGS };
   private matchActive = false;
+  private inLobby = true;
   private currentMatchId: string | null = null;
   private lastSelfScorePayload: PartyScorePayload | null = null;
   private finishRetryTimers: number[] = [];
+  private disconnectTimers = new Map<string, number>();
   private onEvent: (ev: PartyEvent) => void;
 
   constructor(
@@ -368,65 +373,7 @@ export class PartyRoomClient {
 
     channel
       .on('presence', { event: 'sync' }, () => {
-        const state = channel.presenceState<{
-          id: string;
-          name: string;
-          isHost: boolean;
-          settings?: PartyRoomSettings;
-        }>();
-        const nextMap = new Map<string, PartyPlayer>();
-        let syncedHostSettings: PartyRoomSettings | null = null;
-
-        for (const [key, metas] of Object.entries(state)) {
-          const meta = metas[0];
-          if (!meta) continue;
-          if (meta.isHost && meta.settings) {
-            syncedHostSettings = meta.settings;
-          }
-          const prev = this.playersMap.get(key);
-          nextMap.set(key, {
-            id: key,
-            name: meta.name || 'Player',
-            isHost: Boolean(meta.isHost),
-            totalScore: prev?.totalScore ?? 0,
-            roundScore: prev?.roundScore ?? 0,
-            roundIndex: prev?.roundIndex ?? 0,
-            finishedRound: prev?.finishedRound ?? false,
-            finishedMatch: prev?.finishedMatch ?? false,
-            perGame: prev?.perGame ?? {},
-            perRound: prev?.perRound ?? {},
-          });
-        }
-        // Preserve bots AND any player who already finished/started during an active match
-        for (const [k, v] of this.playersMap.entries()) {
-          if (v.isBot || (this.matchActive && !nextMap.has(k))) {
-            nextMap.set(k, v);
-          }
-        }
-        if (!nextMap.has(this.selfId)) {
-          nextMap.set(
-            this.selfId,
-            this.playersMap.get(this.selfId) ?? {
-              id: this.selfId,
-              name: this.selfName,
-              isHost: this.isHost,
-              totalScore: 0,
-              roundScore: 0,
-              roundIndex: 0,
-              finishedRound: false,
-              finishedMatch: false,
-              perGame: {},
-              perRound: {},
-            }
-          );
-        }
-        this.playersMap = nextMap;
-        this.emitPlayers();
-
-        if (!this.isHost && syncedHostSettings) {
-          this.settings = syncedHostSettings;
-          this.onEvent({ type: 'settings', settings: syncedHostSettings });
-        }
+        this.syncFromPresence(channel);
       })
       .on('broadcast', { event: 'party_settings' }, ({ payload }) => {
         if (!this.isHost && payload && payload.settings) {
@@ -544,6 +491,7 @@ export class PartyRoomClient {
             id: this.selfId,
             name: this.selfName,
             isHost: this.isHost,
+            inLobby: this.inLobby,
             ...(this.isHost ? { settings: this.settings } : {}),
           });
           resolve();
@@ -565,6 +513,7 @@ export class PartyRoomClient {
         id: this.selfId,
         name: this.selfName,
         isHost: true,
+        inLobby: this.inLobby,
         settings: this.settings,
       });
       void this.channel.send({
@@ -661,11 +610,152 @@ export class PartyRoomClient {
     this.finishRetryTimers = [];
   }
 
+  private clearDisconnectTimers(): void {
+    for (const tid of this.disconnectTimers.values()) {
+      window.clearTimeout(tid);
+    }
+    this.disconnectTimers.clear();
+  }
+
+  private syncFromPresence(channel: RealtimeChannel): void {
+    const state = channel.presenceState<{
+      id: string;
+      name: string;
+      isHost: boolean;
+      inLobby?: boolean;
+      settings?: PartyRoomSettings;
+    }>();
+    const nextMap = new Map<string, PartyPlayer>();
+    let syncedHostSettings: PartyRoomSettings | null = null;
+    const presentIds = new Set<string>();
+
+    for (const [key, metas] of Object.entries(state)) {
+      const meta = metas[0];
+      if (!meta) continue;
+      presentIds.add(key);
+
+      // Cancel any pending disconnect timer if player reconnected
+      const pendingTimer = this.disconnectTimers.get(key);
+      if (pendingTimer !== undefined) {
+        window.clearTimeout(pendingTimer);
+        this.disconnectTimers.delete(key);
+      }
+
+      if (meta.isHost && meta.settings) {
+        syncedHostSettings = meta.settings;
+      }
+      const prev = this.playersMap.get(key);
+      nextMap.set(key, {
+        id: key,
+        name: meta.name || 'Player',
+        isHost: Boolean(meta.isHost),
+        inLobby: meta.inLobby ?? true,
+        disconnected: false,
+        totalScore: prev?.totalScore ?? 0,
+        roundScore: prev?.roundScore ?? 0,
+        roundIndex: prev?.roundIndex ?? 0,
+        finishedRound: prev?.finishedRound ?? false,
+        finishedMatch: prev?.finishedMatch ?? false,
+        eliminated: prev?.eliminated,
+        eliminatedRound: prev?.eliminatedRound,
+        perGame: prev?.perGame ?? {},
+        perRound: prev?.perRound ?? {},
+      });
+    }
+
+    // Preserve bots always; preserve missing humans ONLY while a match is active (with 15s disconnect guard)
+    for (const [k, v] of this.playersMap.entries()) {
+      if (v.isBot) {
+        nextMap.set(k, v);
+      } else if (this.matchActive && !nextMap.has(k)) {
+        nextMap.set(k, v);
+        if (k !== this.selfId && !v.finishedMatch && !this.disconnectTimers.has(k)) {
+          const tid = window.setTimeout(() => {
+            this.disconnectTimers.delete(k);
+            if (!this.matchActive) return;
+            const target = this.playersMap.get(k);
+            if (target && !target.finishedMatch) {
+              target.disconnected = true;
+              target.finishedRound = true;
+              target.finishedMatch = true;
+              this.emitPlayers();
+            }
+          }, 15_000);
+          this.disconnectTimers.set(k, tid);
+        }
+      }
+    }
+
+    if (!nextMap.has(this.selfId)) {
+      nextMap.set(
+        this.selfId,
+        this.playersMap.get(this.selfId) ?? {
+          id: this.selfId,
+          name: this.selfName,
+          isHost: this.isHost,
+          inLobby: this.inLobby,
+          totalScore: 0,
+          roundScore: 0,
+          roundIndex: 0,
+          finishedRound: false,
+          finishedMatch: false,
+          perGame: {},
+          perRound: {},
+        }
+      );
+      presentIds.add(this.selfId);
+    }
+
+    // Deterministic Host Migration: if in lobby and no present human is Host (original host left),
+    // promote the lowest-ID present human so guests are never softlocked!
+    if (!this.matchActive) {
+      const presentHumans = Array.from(nextMap.values()).filter(
+        (p) => !p.isBot && presentIds.has(p.id)
+      );
+      const hasHost = presentHumans.some((p) => p.isHost);
+      if (!hasHost && presentHumans.length > 0) {
+        presentHumans.sort((a, b) => a.id.localeCompare(b.id));
+        const promoted = presentHumans[0];
+        promoted.isHost = true;
+        if (promoted.id === this.selfId && !this.isHost) {
+          this.isHost = true;
+          this.onEvent({ type: 'host', isHost: true });
+          void channel.track({
+            id: this.selfId,
+            name: this.selfName,
+            isHost: true,
+            inLobby: this.inLobby,
+            settings: this.settings,
+          });
+        }
+      }
+    }
+
+    this.playersMap = nextMap;
+    this.emitPlayers();
+
+    if (!this.isHost && syncedHostSettings) {
+      this.settings = syncedHostSettings;
+      this.onEvent({ type: 'settings', settings: syncedHostSettings });
+    }
+  }
+
   private beginMatchState(config: PartyMatchConfig): void {
     this.clearFinishRetryTimers();
+    this.clearDisconnectTimers();
     this.matchActive = true;
+    this.inLobby = false;
     this.currentMatchId = config.matchId;
     this.lastSelfScorePayload = null;
+    if (this.channel) {
+      void this.channel.track({
+        id: this.selfId,
+        name: this.selfName,
+        isHost: this.isHost,
+        inLobby: false,
+        ...(this.isHost ? { settings: this.settings } : {}),
+      });
+    }
     if (Array.isArray(config.participants)) {
       for (const part of config.participants) {
         if (!this.playersMap.has(part.id)) {
@@ -674,6 +764,7 @@ export class PartyRoomClient {
             name: part.name || 'Player',
             isHost: Boolean(part.isHost),
             isBot: part.isBot,
+            inLobby: false,
             totalScore: 0,
             roundScore: 0,
             roundIndex: 0,
@@ -690,9 +781,47 @@ export class PartyRoomClient {
 
   public returnToLobby(): void {
     this.clearFinishRetryTimers();
+    this.clearDisconnectTimers();
     this.matchActive = false;
+    this.inLobby = true;
     this.currentMatchId = null;
     this.lastSelfScorePayload = null;
+    if (this.channel) {
+      // Immediately prune players who left while we were on Podium & run host migration if needed
+      this.syncFromPresence(this.channel);
+      void this.channel.track({
+        id: this.selfId,
+        name: this.selfName,
+        isHost: this.isHost,
+        inLobby: true,
+        ...(this.isHost ? { settings: this.settings } : {}),
+      });
+    }
+    for (const p of this.playersMap.values()) {
+      p.disconnected = false;
+    }
+    this.resetPlayersForMatch();
+  }
+
+  public abandonMatch(args: {
+    roundIndex: number;
+    gameId: GameId;
+    roundScore: number;
+    maxCombo: number;
+    durationMs: number;
+    totalScore: number;
+  }): void {
+    this.updatePlayerProgress({
+      playerId: this.selfId,
+      roundIndex: args.roundIndex,
+      gameId: args.gameId,
+      roundScore: args.roundScore,
+      maxCombo: args.maxCombo,
+      durationMs: args.durationMs,
+      totalScore: args.totalScore,
+      finishedRound: true,
+      finishedMatch: true,
+    });
   }
 
   public requestScoreSync(): void {
@@ -826,6 +955,11 @@ export class PartyRoomClient {
   }
 
   public broadcastStart(config: PartyMatchConfig): void {
+    // Re-sync against live Presence before starting so departed players never enter the new match
+    if (this.channel) {
+      this.matchActive = false;
+      this.syncFromPresence(this.channel);
+    }
     const participants = Array.from(this.playersMap.values()).map((p) => ({
       id: p.id,
       name: p.name,
@@ -857,7 +991,9 @@ export class PartyRoomClient {
 
   public disconnect(): void {
     this.clearFinishRetryTimers();
+    this.clearDisconnectTimers();
     if (this.channel && supabase) {
+      void this.channel.untrack();
       void supabase.removeChannel(this.channel);
       this.channel = null;
     }

@@ -443,7 +443,16 @@ export function RankedArenaShell({
         }
         void refreshMyElo();
         void loadRankedHistory(true);
+        return;
       }
+    }
+    // If server returned opponent_still_active (slight clock skew), allow automatic retry in 5s
+    if (res.error === 'opponent_still_active' || !res.match) {
+      window.setTimeout(() => {
+        if (matchRef.current?.id === active.id && matchRef.current?.status === 'active') {
+          forfeitRequestedRef.current = false;
+        }
+      }, 5000);
     }
   }, [claimingForfeit, loadRankedHistory, refreshMyElo, user]);
 
@@ -781,6 +790,7 @@ export function RankedArenaShell({
         return;
       }
       if ((e.code === 'Space' || e.code === 'ArrowUp') && viewRef.current === 'playing') {
+        if (currentGameId === 'reverse-reflex' && stageStarted && e.code === 'ArrowUp') return;
         if (e.repeat) return;
         e.preventDefault();
         if (performance.now() < swallowUntilRef.current) return;
@@ -789,7 +799,7 @@ export function RankedArenaShell({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleSafeBack]);
+  }, [currentGameId, handleSafeBack, stageStarted]);
 
   const isP1 = Boolean(match && user && match.player1_id === user.id);
   const myName = match ? (isP1 ? match.player1_name : match.player2_name) : username || '';
