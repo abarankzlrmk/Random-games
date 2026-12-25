@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
+  ChevronDown,
   Crown,
   Loader2,
   Medal,
   RefreshCw,
   Shield,
-  Swords,
-  Timer,
   Trophy,
   X,
-  Zap,
 } from 'lucide-react';
 import type { GameDefinition, GameId, LeaderboardPeriod, ScoreEntry } from '../types/arcade';
 import {
@@ -374,40 +372,54 @@ export function LeaderboardModal({
           </div>
         </div>
 
-        {/* Top-Level 2-Tab Switcher: Genel & Oyunlar vs 1v1 Dereceli (ELO) */}
-        <div className="grid grid-cols-2 gap-1.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0c0c0e] px-3 sm:px-4 py-2.5">
-          <button
-            type="button"
-            onClick={() => selectGameOrOverallTab(lastGameTabRef.current)}
-            className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
-              !isEloTab
-                ? 'border-amber-500/50 bg-amber-500/15 text-amber-800 dark:border-amber-400/50 dark:bg-amber-500/15 dark:text-amber-300 shadow-xs'
-                : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-            }`}
-          >
-            <Trophy className="h-4 w-4 shrink-0" />
-            <span>{lang === 'en' ? 'Overall & Games' : 'Genel & Oyunlar'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => selectEloTab(lastEloTabRef.current)}
-            className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs sm:text-sm font-bold transition-colors whitespace-nowrap ${
-              isEloTab
-                ? 'border-emerald-500/55 bg-emerald-500/15 text-emerald-800 dark:border-emerald-400/50 dark:bg-emerald-500/15 dark:text-emerald-300 shadow-xs'
-                : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/70 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-            }`}
-          >
-            <Shield className="h-4 w-4 shrink-0" />
-            <span>{lang === 'en' ? '1v1 Ranked (ELO)' : '1v1 Dereceli (ELO)'}</span>
-          </button>
-        </div>
+        {/* Clean Single-Row Filter Bar: Board Dropdown + Timeframe Pills */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0c0c0e] px-4 py-3">
+          {/* Board / Game Selector Dropdown */}
+          <div className="relative flex-1 min-w-0">
+            <select
+              aria-label={lang === 'en' ? 'Select leaderboard' : 'Sıralama seç'}
+              value={showHallOfChampions ? '__champions__' : selectedTab}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === '__champions__') {
+                  setShowHallOfChampions(true);
+                  return;
+                }
+                setShowHallOfChampions(false);
+                if (val === 'elo-marathon' || val === 'elo-single' || val === 'elo-sprint') {
+                  selectEloTab(val);
+                } else {
+                  selectGameOrOverallTab(val as GameId | 'overall');
+                }
+              }}
+              className="w-full min-h-[40px] appearance-none rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 pl-3.5 pr-9 text-xs sm:text-sm font-bold text-zinc-900 dark:text-zinc-100 focus:border-zinc-500 dark:focus:border-zinc-500 focus:outline-none cursor-pointer"
+            >
+              <optgroup label={lang === 'en' ? 'Main Boards' : 'Ana Sıralamalar'}>
+                <option value="overall">🏆 {t.overallTab}</option>
+                <option value="__champions__">
+                  👑 {lang === 'en' ? 'Hall of Champions' : 'Haftalık Şampiyonlar Duvarı'}
+                </option>
+              </optgroup>
+              <optgroup label={lang === 'en' ? '1v1 Ranked (ELO)' : '1v1 Dereceli (ELO)'}>
+                <option value="elo-marathon">🛡️ {getEloTabLabel('marathon')}</option>
+                <option value="elo-single">🛡️ {getEloTabLabel('single')}</option>
+                <option value="elo-sprint">🛡️ {getEloTabLabel('sprint')}</option>
+              </optgroup>
+              <optgroup label={lang === 'en' ? `Games (${games.length})` : `Oyunlar (${games.length})`}>
+                {games.map((game) => (
+                  <option key={game.id} value={game.id}>
+                    {t.games[game.id].title}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+          </div>
 
-        {/* Sub-Controls: Tab 1 (Timeframe + Hall of Champions + Wrapping Game Grid) vs Tab 2 (3 ELO Ladders Only) */}
-        {!isEloTab ? (
-          <>
-            {/* Timeframe Switch + Always-Visible Hall of Champions Button */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#0d0d10] px-3 sm:px-4 py-2">
-              <div className="inline-flex rounded-lg bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 p-0.5">
+          {/* Timeframe Pills (only for Overall / Games) */}
+          {!isEloTab && !showHallOfChampions && (
+            <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+              <div className="inline-flex rounded-xl bg-zinc-200/70 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 p-0.5">
                 {(
                   [
                     { id: 'all', label: t.periodAll },
@@ -418,12 +430,9 @@ export function LeaderboardModal({
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => {
-                      setPeriod(opt.id);
-                      setShowHallOfChampions(false);
-                    }}
-                    className={`min-h-[32px] rounded-md px-2.5 sm:px-3 text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                      period === opt.id && !showHallOfChampions
+                    onClick={() => setPeriod(opt.id)}
+                    className={`min-h-[34px] rounded-lg px-3 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                      period === opt.id
                         ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-xs'
                         : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                     }`}
@@ -433,126 +442,19 @@ export function LeaderboardModal({
                 ))}
               </div>
 
-              <div className="flex items-center gap-2">
-                {period === 'weekly' && !showHallOfChampions && (
-                  <span className="inline-flex items-center rounded-md bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 font-mono-num whitespace-nowrap">
-                    <span className="sm:hidden">
-                      {(() => {
-                        const ms = getMsUntilNextUtcMonday();
-                        const h = Math.floor(ms / 3600000);
-                        return lang === 'en' ? `${Math.floor(h / 24)}d ${h % 24}h` : `${Math.floor(h / 24)}g ${h % 24}s`;
-                      })()}
-                    </span>
-                    <span className="hidden sm:inline">{weeklyResetText}</span>
-                  </span>
-                )}
-                {period === 'daily' && !showHallOfChampions && (
-                  <span className="inline-flex items-center rounded-md bg-sky-500/10 border border-sky-500/25 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300 font-mono-num whitespace-nowrap">
-                    <span className="sm:hidden">{dailyCountdown}</span>
-                    <span className="hidden sm:inline">
-                      {lang === 'en'
-                        ? `Resets in: ${dailyCountdown}`
-                        : `Sıfırlanmasına: ${dailyCountdown}`}
-                    </span>
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setShowHallOfChampions((v) => !v)}
-                  className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-bold whitespace-nowrap transition-colors ${
-                    showHallOfChampions
-                      ? 'border-amber-500 bg-amber-500 text-zinc-950 shadow-xs'
-                      : 'border-amber-500/40 bg-amber-500/12 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20'
-                  }`}
-                >
-                  <Crown className="h-3.5 w-3.5 shrink-0" />
-                  <span>{lang === 'en' ? 'Hall of Champions' : 'Şampiyonlar Duvarı'}</span>
-                </button>
-              </div>
+              {period === 'weekly' && (
+                <span className="hidden md:inline-flex items-center rounded-lg bg-amber-500/10 border border-amber-500/25 px-2 py-1 text-[10px] font-semibold text-amber-700 dark:text-amber-300 font-mono-num whitespace-nowrap">
+                  {weeklyResetText}
+                </span>
+              )}
+              {period === 'daily' && (
+                <span className="inline-flex items-center rounded-lg bg-sky-500/10 border border-sky-500/25 px-2 py-1 text-[10px] font-semibold text-sky-700 dark:text-sky-300 font-mono-num whitespace-nowrap">
+                  {dailyCountdown}
+                </span>
+              )}
             </div>
-
-            {/* Wrapping Pill Grid on Desktop (all 10 games visible at once, zero < > arrows) / Smooth Scroll on Mobile */}
-            {!showHallOfChampions && (
-              <div className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0c0c0e] px-3 sm:px-4 py-2.5">
-                <div className="flex gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap sm:overflow-visible">
-                  <button
-                    type="button"
-                    onClick={() => selectGameOrOverallTab('overall')}
-                    className={`shrink-0 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors border whitespace-nowrap ${
-                      isOverall
-                        ? 'bg-amber-50 border-amber-400 text-amber-800 dark:bg-amber-500/20 dark:border-amber-400/50 dark:text-amber-300 shadow-xs'
-                        : 'bg-white/80 dark:bg-zinc-900/70 text-amber-700 dark:text-amber-400/85 border-zinc-200 dark:border-zinc-800 hover:border-amber-400/50'
-                    }`}
-                  >
-                    <Crown className="h-3.5 w-3.5 shrink-0" />
-                    <span>{t.overallTab}</span>
-                  </button>
-
-                  {games.map((game) => {
-                    const active = game.id === selectedTab;
-                    return (
-                      <button
-                        key={game.id}
-                        type="button"
-                        onClick={() => selectGameOrOverallTab(game.id)}
-                        className={`shrink-0 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors border whitespace-nowrap ${
-                          active
-                            ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-950 dark:border-zinc-100 shadow-xs'
-                            : 'bg-white/80 dark:bg-zinc-900/70 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800 hover:text-zinc-900 dark:hover:text-zinc-100 hover:border-zinc-400 dark:hover:border-zinc-600'
-                        }`}
-                      >
-                        <span
-                          className="h-2 w-2 rounded-full shrink-0"
-                          style={{ backgroundColor: game.accent }}
-                        />
-                        <span>{t.games[game.id].title}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </>
-        ) : (
-          /* Tab 2: ONLY the 3 Independent ELO Ladders */
-          <div className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0c0c0e] px-3 sm:px-4 py-2.5 space-y-2">
-            <div className="grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  { id: 'elo-marathon', mode: 'marathon', Icon: Swords },
-                  { id: 'elo-single', mode: 'single', Icon: Zap },
-                  { id: 'elo-sprint', mode: 'sprint', Icon: Timer },
-                ] as const
-              ).map(({ id, mode, Icon }) => {
-                const active = selectedTab === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => selectEloTab(id)}
-                    className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] sm:text-xs font-bold transition-colors border whitespace-nowrap ${
-                      active
-                        ? 'bg-emerald-50 border-emerald-400 text-emerald-800 dark:bg-emerald-500/20 dark:border-emerald-400/50 dark:text-emerald-300 shadow-xs'
-                        : 'bg-white dark:bg-zinc-900/70 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800 hover:border-emerald-400/50 hover:text-emerald-700 dark:hover:text-emerald-300'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0 hidden sm:block" />
-                    <span className="truncate">
-                      {mode === 'sprint' ? (
-                        <>
-                          <span className="sm:hidden">Sprint ELO</span>
-                          <span className="hidden sm:inline">{getEloTabLabel(mode)}</span>
-                        </>
-                      ) : (
-                        getEloTabLabel(mode)
-                      )}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Player summary strip (hidden while viewing Hall of Champions archive) */}
         {!showHallOfChampions && (
