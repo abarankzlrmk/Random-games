@@ -1,42 +1,115 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
-import type { GameId } from '../types/arcade';
+import { GAMES } from '../games/gamesRegistry';
+import type { GameDefinition, GameId } from '../types/arcade';
+import { createSeededRng } from '../utils/prng';
 
-export interface LiveArenaPlayer {
+export interface LiveSessionPlayer {
   id: string;
   name: string;
-  score: number;
+  primaryScore: number; // Cumulative total (Hourly Rush) OR Best run (KotH)
+  currentScore: number; // Active mid-run score
   combo: number;
-  alive: boolean;
-  startedAt: number;
+  isPlaying: boolean;
+  runs: number;
+  joinedAt: number;
 }
 
-export class LiveArenaClient {
+/**
+ * Deterministic 1-Hour UTC game rotation for Hourly Score Rush.
+ */
+export function getCurrentHourlyRushSlot(nowMs = Date.now()): {
+  slotKey: string;
+  game: GameDefinition;
+  msRemaining: number;
+} {
+  const hourIndex = Math.floor(nowMs / 3_600_000);
+  const nextHourMs = (hourIndex + 1) * 3_600_000;
+  const d = new Date(hourIndex * 3_600_000);
+  const slotKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    d.getUTCDate()
+  ).padStart(2, '0')}-h${String(d.getUTCHours()).padStart(2, '0')}`;
+
+  const rng = createSeededRng(`reflexa-hourly-rush-${slotKey}`);
+  const game = GAMES[Math.floor(rng() * GAMES.length)];
+
+  return {
+    slotKey,
+    game,
+    msRemaining: Math.max(0, nextHourMs - nowMs),
+  };
+}
+
+/**
+ * Synchronized 3-Minute UTC session for King of the Hill (Tepenin Kralı).
+ * Last 10 seconds of each 190s cycle is the Champion Intermission!
+ */
+export const KOTH_PLAY_SEC = 180;
+export const KOTH_INTERMISSION_SEC = 10;
+export const KOTH_CYCLE_SEC = KOTH_PLAY_SEC + KOTH_INTERMISSION_SEC;
+
+export function getCurrentKothSession(nowMs = Date.now()): {
+  sessionId: number;
+  slotKey: string;
+  game: GameDefinition;
+  phase: 'playing' | 'intermission';
+  secRemaining: number;
+} {
+  const totalSec = Math.floor(nowMs / 1000);
+  const sessionId = Math.floor(totalSec / KOTH_CYCLE_SEC);
+  const elapsedInCycle = totalSec % KOTH_CYCLE_SEC;
+  const isIntermission = elapsedInCycle >= KOTH_PLAY_SEC;
+  const secRemaining = isIntermission
+    ? KOTH_CYCLE_SEC - elapsedInCycle
+    : KOTH_PLAY_SEC - elapsedInCycle;
+
+  const slotKey = `koth-${sessionId}`;
+  const rng = createSeededRng(`reflexa-koth-session-${sessionId}`);
+  const game = GAMES[Math.floor(rng() * GAMES.length)];
+
+  return {
+    sessionId,
+    slotKey,
+    game,
+    phase: isIntermission ? 'intermission' : 'playing',
+    secRemaining: Math.max(1, secRemaining),
+  };
+}
+
+export class LiveSessionClient {
   private channel: RealtimeChannel | null = null;
   private topic: string;
   private selfId: string;
   private selfName: string;
   private lastTrackAt = 0;
-  private currentAlive = false;
-  private currentScore = 0;
-  private currentCombo = 0;
-  private currentStartedAt = 0;
-  private onUpdate: (alivePlayers: LiveArenaPlayer[], totalConnected: number) => void;
+  private joinedAt = Date.now();
+  private state = {
+    primaryScore: 0,
+    currentScore: 0,
+    combo: 0,
+    isPlaying: false,
+    runs: 0,
+  };
+  private onUpdate: (players: LiveSessionPlayer[]) => void;
 
   constructor(
-    dateKey: string,
+    channelPrefix: string,
+    slotKey: string,
     gameId: GameId,
     selfId: string,
     selfName: string,
-    onUpdate: (alivePlayers: LiveArenaPlayer[], totalConnected: number) => void
+    onUpdate: (players: LiveSessionPlayer[]) => void
   ) {
-    this.topic = `reflexa-live-arena-${dateKey}-${gameId}`;
+    this.topic = `${channelPrefix}-${slotKey}-${gameId}`;
     this.selfId = selfId;
     this.selfName = (selfName || 'Player').slice(0, 14);
     this.onUpdate = onUpdate;
   }
 
-  public connect(): void {
+  public connect(initialPrimaryScore = 0, initialRuns = 0): void {
+    this.state.primaryScore = Math.max(0, Math.floor(initialPrimaryScore));
+    this.state.runs = Math.max(0, Math.floor(initialRuns));
+
     if (!supabase) {
       this.emitLocalOnly();
       return;
@@ -50,65 +123,60 @@ export class LiveArenaClient {
     }
 
     const channel = supabase.channel(this.topic, {
-      config: {
-        presence: { key: this.selfId },
-      },
+      config: { presence: { key: this.selfId } },
     });
 
     const syncState = () => {
-      const state = channel.presenceState<{
-        id?: string;
+      const pres = channel.presenceState<{
         name?: string;
-        score?: number;
+        primaryScore?: number;
+        currentScore?: number;
         combo?: number;
-        alive?: boolean;
-        startedAt?: number;
+        isPlaying?: boolean;
+        runs?: number;
+        joinedAt?: number;
       }>();
 
-      const aliveList: LiveArenaPlayer[] = [];
-      let totalConnected = 0;
-
-      for (const [key, metas] of Object.entries(state)) {
-        const meta = metas[0];
-        if (!meta) continue;
-        totalConnected += 1;
-        if (meta.alive) {
-          aliveList.push({
-            id: key,
-            name: (meta.name || 'Player').slice(0, 14),
-            score: Math.max(0, Math.floor(Number(meta.score) || 0)),
-            combo: Math.max(0, Math.floor(Number(meta.combo) || 0)),
-            alive: true,
-            startedAt: Number(meta.startedAt) || Date.now(),
-          });
-        }
-      }
-
-      // Make sure self is reflected immediately if alive
-      if (this.currentAlive && !aliveList.some((p) => p.id === this.selfId)) {
-        aliveList.push({
-          id: this.selfId,
-          name: this.selfName,
-          score: this.currentScore,
-          combo: this.currentCombo,
-          alive: true,
-          startedAt: this.currentStartedAt || Date.now(),
+      const list: LiveSessionPlayer[] = [];
+      for (const [key, metas] of Object.entries(pres)) {
+        const m = metas[0];
+        if (!m) continue;
+        list.push({
+          id: key,
+          name: (m.name || 'Player').slice(0, 14),
+          primaryScore: Math.max(0, Math.floor(Number(m.primaryScore) || 0)),
+          currentScore: Math.max(0, Math.floor(Number(m.currentScore) || 0)),
+          combo: Math.max(0, Math.floor(Number(m.combo) || 0)),
+          isPlaying: Boolean(m.isPlaying),
+          runs: Math.max(0, Math.floor(Number(m.runs) || 0)),
+          joinedAt: Number(m.joinedAt) || Date.now(),
         });
       }
 
-      aliveList.sort((a, b) => b.score - a.score || a.startedAt - b.startedAt);
-      this.onUpdate(aliveList, Math.max(totalConnected, aliveList.length));
+      if (!list.some((p) => p.id === this.selfId)) {
+        list.push({
+          id: this.selfId,
+          name: this.selfName,
+          ...this.state,
+          joinedAt: this.joinedAt,
+        });
+      }
+
+      list.sort(
+        (a, b) =>
+          b.primaryScore - a.primaryScore ||
+          b.currentScore - a.currentScore ||
+          a.joinedAt - b.joinedAt
+      );
+      this.onUpdate(list);
     };
 
     channel.on('presence', { event: 'sync' }, syncState).subscribe((status) => {
       if (status === 'SUBSCRIBED') {
         void channel.track({
-          id: this.selfId,
           name: this.selfName,
-          score: this.currentScore,
-          combo: this.currentCombo,
-          alive: this.currentAlive,
-          startedAt: this.currentStartedAt,
+          ...this.state,
+          joinedAt: this.joinedAt,
         });
       }
     });
@@ -117,36 +185,34 @@ export class LiveArenaClient {
   }
 
   private emitLocalOnly(): void {
-    if (this.currentAlive) {
-      this.onUpdate(
-        [
-          {
-            id: this.selfId,
-            name: this.selfName,
-            score: this.currentScore,
-            combo: this.currentCombo,
-            alive: true,
-            startedAt: this.currentStartedAt || Date.now(),
-          },
-        ],
-        1
-      );
-    } else {
-      this.onUpdate([], 1);
-    }
+    this.onUpdate([
+      {
+        id: this.selfId,
+        name: this.selfName,
+        ...this.state,
+        joinedAt: this.joinedAt,
+      },
+    ]);
   }
 
-  public updateRun(score: number, combo: number, alive: boolean, force = false): void {
-    const cleanScore = Math.max(0, Math.floor(score));
-    const cleanCombo = Math.max(0, Math.floor(combo));
-    const stateChanged = alive !== this.currentAlive;
-
-    if (alive && !this.currentAlive) {
-      this.currentStartedAt = Date.now();
-    }
-    this.currentAlive = alive;
-    this.currentScore = alive ? cleanScore : 0;
-    this.currentCombo = alive ? cleanCombo : 0;
+  public update(
+    next: {
+      primaryScore: number;
+      currentScore: number;
+      combo: number;
+      isPlaying: boolean;
+      runs: number;
+    },
+    force = false
+  ): void {
+    const stateChanged = next.isPlaying !== this.state.isPlaying;
+    this.state = {
+      primaryScore: Math.max(0, Math.floor(next.primaryScore)),
+      currentScore: Math.max(0, Math.floor(next.currentScore)),
+      combo: Math.max(0, Math.floor(next.combo)),
+      isPlaying: next.isPlaying,
+      runs: Math.max(0, Math.floor(next.runs)),
+    };
 
     if (!supabase || !this.channel) {
       this.emitLocalOnly();
@@ -154,19 +220,15 @@ export class LiveArenaClient {
     }
 
     const now = performance.now();
-    // Always push immediately on start/death/force; throttle mid-run score updates to ~280ms
     if (!force && !stateChanged && now - this.lastTrackAt < 280) {
       return;
     }
     this.lastTrackAt = now;
 
     void this.channel.track({
-      id: this.selfId,
       name: this.selfName,
-      score: this.currentScore,
-      combo: this.currentCombo,
-      alive: this.currentAlive,
-      startedAt: this.currentStartedAt,
+      ...this.state,
+      joinedAt: this.joinedAt,
     });
   }
 

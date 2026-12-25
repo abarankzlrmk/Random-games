@@ -37,10 +37,9 @@ import { formatNumber } from '../utils/format';
 import {
   formatCountdown,
   getDailyGauntletLocalRecord,
-  getMsUntilNextUtcMidnight,
-  getTodayDailyChallenge,
   getTodayDailyGauntlet,
 } from '../utils/dailyChallenge';
+import { getCurrentHourlyRushSlot } from '../services/liveArena';
 import type { DailyBoardTab } from './DailyBoardModal';
 import { getDailyQuests, getProgression } from '../utils/progression';
 
@@ -57,6 +56,7 @@ interface HubScreenProps {
   onOpenRanked: (tab?: 'modes' | 'ladder' | 'history') => void;
   onOpenCup: () => void;
   onOpenLive: () => void;
+  onOpenKoth: () => void;
   onToggleMute: () => void;
 }
 
@@ -73,6 +73,7 @@ export function HubScreen({
   onOpenRanked,
   onOpenCup,
   onOpenLive,
+  onOpenKoth,
   onToggleMute,
 }: HubScreenProps) {
   const { t, lang } = useLanguage();
@@ -81,7 +82,8 @@ export function HubScreen({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<'all' | SkillCategory>('all');
-  const [countdown, setCountdown] = useState(() => formatCountdown(getMsUntilNextUtcMidnight()));
+  const [hourlySlot, setHourlySlot] = useState(() => getCurrentHourlyRushSlot());
+  const [countdown, setCountdown] = useState(() => formatCountdown(getCurrentHourlyRushSlot().msRemaining));
   const [topByGame, setTopByGame] = useState<Partial<Record<GameId, ScoreEntry | null>>>(() => {
     const initial: Partial<Record<GameId, ScoreEntry | null>> = {};
     for (const g of games) {
@@ -93,7 +95,9 @@ export function HubScreen({
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      setCountdown(formatCountdown(getMsUntilNextUtcMidnight()));
+      const next = getCurrentHourlyRushSlot();
+      setHourlySlot(next);
+      setCountdown(formatCountdown(next.msRemaining));
     }, 1000);
     return () => window.clearInterval(id);
   }, []);
@@ -134,7 +138,6 @@ export function HubScreen({
   const rating = getRatingFromScores(scoresByGame, gameIds);
   const rankInfo = getRankInfo(rating.total, lang);
 
-  const daily = getTodayDailyChallenge();
   const dailyGauntlet = getTodayDailyGauntlet();
   const dailyGauntletRec = getDailyGauntletLocalRecord(dailyGauntlet.dateKey);
   const prog = getProgression();
@@ -277,7 +280,7 @@ export function HubScreen({
             </div>
           </button>
 
-          {/* 3. Live Arena (Real-time shared game survival scoreboard!) */}
+          {/* 3. Hourly Score Rush (1-Hour Shared Cumulative Board) */}
           <button
             type="button"
             onClick={onOpenLive}
@@ -287,20 +290,19 @@ export function HubScreen({
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300">
                 <Radio className="h-4 w-4 animate-pulse" />
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-rose-700 dark:text-rose-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
-                <span>{lang === 'en' ? 'LIVE' : 'CANLI'}</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                <span>1S · {countdown}</span>
               </span>
             </div>
             <div className="mt-2.5 min-w-0">
               <div className="flex items-center justify-between gap-1">
                 <span className="font-display text-sm sm:text-base font-bold truncate">
-                  {lang === 'en' ? 'Live Arena' : 'Canlı Arena'}
+                  Score Rush
                 </span>
                 <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </div>
               <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
-                {t.games[daily.game.id].title} · {countdown}
+                {t.games[hourlySlot.game.id].title}
               </p>
             </div>
           </button>
@@ -570,6 +572,18 @@ export function HubScreen({
                   <span className="flex items-center gap-2.5">
                     <History className="h-4 w-4 text-emerald-500" />
                     <span>{lang === 'en' ? 'Ranked Match History' : 'Dereceli Maç Geçmişi'}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(onOpenKoth)}
+                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Crown className="h-4 w-4 text-amber-500" />
+                    <span>{lang === 'en' ? 'King of the Hill (3m)' : 'Tepenin Kralı (3dk)'}</span>
                   </span>
                   <ChevronRight className="h-4 w-4 text-zinc-400" />
                 </button>
