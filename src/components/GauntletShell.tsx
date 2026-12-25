@@ -483,22 +483,22 @@ export function GauntletShell({
 
           {/* Intermission Banner (shows why the previous stage ended!) */}
           {phase === 'intermission' && (
-            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-              <div className="w-full max-w-sm rounded-2xl border border-zinc-700 bg-[#111113] px-7 py-6 text-center text-white shadow-2xl animate-modal-in">
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+              <div className="w-full max-w-sm rounded-2xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111113] px-7 py-6 text-center text-zinc-900 dark:text-white shadow-2xl animate-modal-in">
                 {lastStageSummary && (
-                  <div className="mb-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs">
-                    <div className="font-semibold text-zinc-200">
+                  <div className="mb-3 rounded-xl border border-zinc-200 dark:border-white/10 bg-zinc-100 dark:bg-white/5 px-3 py-2 text-xs">
+                    <div className="font-semibold text-zinc-800 dark:text-zinc-200">
                       {t.games[lastStageSummary.gameId].title}:{' '}
-                      <span className="font-mono-num text-amber-400">
+                      <span className="font-mono-num text-amber-600 dark:text-amber-400">
                         {formatNumber(lastStageSummary.score, lang)}
                       </span>
                     </div>
                     {lastFailReason && (
-                      <div className="mt-0.5 text-[11px] text-rose-400">{lastFailReason}</div>
+                      <div className="mt-0.5 text-[11px] text-rose-600 dark:text-rose-400">{lastFailReason}</div>
                     )}
                   </div>
                 )}
-                <div className="font-mono-num text-xs font-bold uppercase tracking-widest text-rose-400">
+                <div className="font-mono-num text-xs font-bold uppercase tracking-widest text-rose-600 dark:text-rose-400">
                   {lang === 'en'
                     ? `NEXT STAGE ${stageIdx + 1}/${stages.length}`
                     : `SIRADAKİ AŞAMA ${stageIdx + 1}/${stages.length}`}
@@ -506,7 +506,7 @@ export function GauntletShell({
                 <div className="mt-2 font-display text-3xl font-bold">
                   {t.games[currentGame.id].title}
                 </div>
-                <p className="mt-1 text-xs text-zinc-400">{t.games[currentGame.id].tagline}</p>
+                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{t.games[currentGame.id].tagline}</p>
               </div>
             </div>
           )}

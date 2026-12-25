@@ -145,6 +145,15 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
   const [weeklyBadges, setWeeklyBadges] = useState<WeeklyChampionBadge[]>([]);
 
   useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  useEffect(() => {
     if (!open || !isSignedIn || !user) return;
     let cancelled = false;
     fetchPublicPlayerProfile({ userId: user.id, nickname: username || '' }).then((res) => {
@@ -845,7 +854,7 @@ export function ProfileModal({ open, onClose }: ProfileModalProps) {
                           <button
                             type="button"
                             onClick={() => void handleRemoveFriend(f.friendId)}
-                            aria-label="Remove friend"
+                            aria-label={lang === 'en' ? 'Remove friend' : 'Arkadaşı sil'}
                             className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-rose-500/10 hover:text-rose-500"
                           >
                             <Trash2 className="h-3.5 w-3.5" />

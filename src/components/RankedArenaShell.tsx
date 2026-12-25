@@ -258,8 +258,8 @@ export function RankedArenaShell({
         setQueueError(
           isPermErr
             ? lang === 'en'
-              ? 'Database permission missing for duel_matches. Run the latest SQL migration in Supabase.'
-              : 'Veritabanı izni eksik (duel_matches). Supabase SQL Editor üzerinden son SQL migrasyonunu çalıştırın.'
+              ? 'Online ranked service is temporarily unavailable. Please try again.'
+              : 'Dereceli sunucusuna şu an ulaşılamıyor. Lütfen birazdan tekrar dene.'
             : lang === 'en'
               ? `Could not load match.${fetchErr ? ` (${fetchErr})` : ''}`
               : `Maç yüklenemedi.${fetchErr ? ` (${fetchErr})` : ''}`
@@ -354,9 +354,9 @@ export function RankedArenaShell({
         setQueueError(
           first.error?.toLowerCase().includes('could not find')
             ? lang === 'en'
-              ? 'Run the Ranked ELO SQL migration in Supabase SQL Editor first.'
-              : 'Önce Supabase SQL Editor üzerinden Dereceli ELO SQL dosyasını çalıştırın.'
-            : first.error || 'Matchmaking error'
+              ? 'Ranked matchmaking is currently unavailable. Please try again shortly.'
+              : 'Dereceli eşleştirme şu an kullanılamıyor. Lütfen birazdan tekrar dene.'
+            : first.error || (lang === 'en' ? 'Matchmaking error' : 'Eşleştirme hatası')
         );
         setView('lobby');
         queueUnsubRef.current?.();
@@ -1174,8 +1174,8 @@ export function RankedArenaShell({
                   {ladderNeedsSql && (
                     <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
                       {lang === 'en'
-                        ? 'Run the Ranked ELO SQL migration in Supabase to activate live ELO ladders.'
-                        : 'Canlı ELO sıralamalarını aktifleştirmek için Supabase SQL dosyasını çalıştırın.'}
+                        ? 'Live ELO standings are currently syncing.'
+                        : 'Canlı ELO sıralamaları şu an hazırlanıyor.'}
                     </div>
                   )}
                   {ladderLoading ? (
@@ -1748,7 +1748,7 @@ export function RankedArenaShell({
 
         {/* PLAYING CANVAS */}
         {view === 'playing' && match && (
-          <div ref={containerRef} className="relative h-full w-full bg-[#0D0F14]">
+          <div ref={containerRef} className="relative h-full w-full bg-[#F4F4F5] dark:bg-[#0D0F14]">
             {!stageStarted && (
               <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2">
                 <div
@@ -1786,9 +1786,9 @@ export function RankedArenaShell({
 
         {/* INTERMISSION BETWEEN MARATHON STAGES */}
         {view === 'intermission' && match && (
-          <div className="flex min-h-full items-center justify-center p-4 bg-[#0D0F14]">
-            <div className="rounded-2xl border border-zinc-700 bg-[#111113] px-8 py-6 text-center text-white shadow-2xl animate-modal-in">
-              <div className="font-mono-num text-xs font-bold uppercase text-rose-400">
+          <div className="flex min-h-full items-center justify-center p-4 bg-[#D8DCE2] dark:bg-[#0D0F14]">
+            <div className="rounded-2xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111113] px-8 py-6 text-center text-zinc-900 dark:text-white shadow-2xl animate-modal-in">
+              <div className="font-mono-num text-xs font-bold uppercase text-rose-600 dark:text-rose-400">
                 {lang === 'en'
                   ? `NEXT STAGE ${stageIdx + 1}/${gamesList.length}`
                   : `SIRADAKİ AŞAMA ${stageIdx + 1}/${gamesList.length}`}
@@ -1796,7 +1796,7 @@ export function RankedArenaShell({
               <div className="mt-2 font-display text-3xl font-bold">
                 {t.games[currentGameId].title}
               </div>
-              <p className="mt-1 text-xs text-zinc-400">{t.games[currentGameId].tagline}</p>
+              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{t.games[currentGameId].tagline}</p>
             </div>
           </div>
         )}

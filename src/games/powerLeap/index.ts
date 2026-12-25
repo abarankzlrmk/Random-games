@@ -246,7 +246,13 @@ export function createPowerLeapGame(
             hitStop.trigger(0.035);
             shake.trigger(6);
             particles.burst(playerX, getGroundY() - 10, '#facc15', 22, 'confetti', 260);
-            texts.spawn(playerX, getGroundY() - 36, `PERFECT +${pts}`, '#facc15', 1.2);
+            texts.spawn(
+              playerX,
+              getGroundY() - 36,
+              `${isEn() ? 'PERFECT' : 'MÜKEMMEL'} +${pts}`,
+              '#facc15',
+              1.2
+            );
           } else {
             arcadeAudio.playComboChime(combo, difficulty.tier);
             shake.trigger(3);

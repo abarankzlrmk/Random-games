@@ -336,7 +336,7 @@ export function LiveArenaShell({
 
       {/* Split Arena */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
-        <div ref={containerRef} className="relative flex-1 h-full bg-[#0D0F14]">
+        <div ref={containerRef} className="relative flex-1 h-full bg-[#F4F4F5] dark:bg-[#0D0F14]">
           <canvas
             key={`rush-${slot.slotKey}-${game.id}`}
             ref={canvasRef}
@@ -365,16 +365,16 @@ export function LiveArenaShell({
 
           {/* Fast Re-entry Overlay (adds to hourly total!) */}
           {lastRun && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-4">
-              <div className="w-full max-w-sm rounded-2xl border border-zinc-700 bg-[#111113] p-6 text-center text-white shadow-2xl animate-modal-in space-y-4">
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4">
+              <div className="w-full max-w-sm rounded-2xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111113] p-6 text-center text-zinc-900 dark:text-white shadow-2xl animate-modal-in space-y-4">
                 <div>
-                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
                     +{formatNumber(lastRun.score, lang)} {lang === 'en' ? 'ADDED TO TOTAL' : 'TOPLAMA EKLENDİ'}
                   </div>
                   <div className="mt-2 font-mono-num text-4xl font-black">
                     {formatNumber(savedTotal, lang)}
                   </div>
-                  <div className="mt-1 text-xs text-zinc-400">
+                  <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                     {lang === 'en'
                       ? `Rank #${myRank || 1} · ${runsCount} runs this hour`
                       : `Sıra #${myRank || 1} · Bu saat ${runsCount} tur`}

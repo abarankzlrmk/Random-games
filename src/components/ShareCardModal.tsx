@@ -40,6 +40,15 @@ export function ShareCardModal({
 
   useEffect(() => {
     if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
     setCopied(false);
     const url = renderShareCardDataUrl({
       gameTitle,
@@ -131,7 +140,7 @@ export function ShareCardModal({
                 : 'text-zinc-500'
             }`}
           >
-            9:16 Story / WhatsApp
+            {lang === 'en' ? '9:16 Story / WhatsApp' : '9:16 Hikaye / WhatsApp'}
           </button>
           <button
             type="button"
@@ -142,7 +151,7 @@ export function ShareCardModal({
                 : 'text-zinc-500'
             }`}
           >
-            4:5 Post
+            {lang === 'en' ? '4:5 Post' : '4:5 Gönderi'}
           </button>
         </div>
 

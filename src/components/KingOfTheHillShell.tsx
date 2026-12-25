@@ -339,25 +339,25 @@ export function KingOfTheHillShell({
 
       {/* Main Split Area */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
-        <div ref={containerRef} className="relative flex-1 h-full bg-[#0D0F14]">
+        <div ref={containerRef} className="relative flex-1 h-full bg-[#F4F4F5] dark:bg-[#0D0F14]">
           {session.phase === 'intermission' ? (
             <div className="flex h-full w-full items-center justify-center p-4">
-              <div className="w-full max-w-md rounded-2xl border border-amber-500/50 bg-[#111113] p-6 text-center text-white shadow-2xl animate-modal-in space-y-4">
-                <Crown className="mx-auto h-12 w-12 text-amber-400" />
+              <div className="w-full max-w-md rounded-2xl border border-amber-500/50 bg-white dark:bg-[#111113] p-6 text-center text-zinc-900 dark:text-white shadow-2xl animate-modal-in space-y-4">
+                <Crown className="mx-auto h-12 w-12 text-amber-500 dark:text-amber-400" />
                 <div>
-                  <div className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                    {lang === 'en' ? 'HOURLY KING OF THE HILL' : 'SAATLİK TEPENİN KRALI'}
+                  <div className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                    {lang === 'en' ? 'HOURLY CROWN WINNER' : 'BU SAATİN KRALI'}
                   </div>
                   <h2 className="mt-1 font-display text-2xl font-black">
                     {king && king.primaryScore > 0 ? king.name : '—'}
                   </h2>
                   {king && king.primaryScore > 0 && (
-                    <div className="mt-1 font-mono-num text-3xl font-black text-amber-400">
+                    <div className="mt-1 font-mono-num text-3xl font-black text-amber-600 dark:text-amber-400">
                       {formatNumber(king.primaryScore, lang)}
                     </div>
                   )}
                 </div>
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 px-4 py-2.5 text-xs text-zinc-300">
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900/70 px-4 py-2.5 text-xs text-zinc-600 dark:text-zinc-300">
                   {lang === 'en'
                     ? `Next random game starts in ${session.secRemaining}s…`
                     : `Yeni rastgele oyun ${session.secRemaining}sn içinde başlıyor…`}
@@ -379,16 +379,16 @@ export function KingOfTheHillShell({
               />
 
               {lastRunScore !== null && (
-                <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-4">
-                  <div className="w-full max-w-sm rounded-2xl border border-zinc-700 bg-[#111113] p-6 text-center text-white shadow-2xl animate-modal-in space-y-4">
+                <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4">
+                  <div className="w-full max-w-sm rounded-2xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111113] p-6 text-center text-zinc-900 dark:text-white shadow-2xl animate-modal-in space-y-4">
                     <div>
-                      <div className="text-xs font-bold uppercase tracking-wider text-amber-400">
+                      <div className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
                         {lang === 'en' ? 'Hourly Best Run' : 'Saatlik En İyi Skorun'}
                       </div>
                       <div className="mt-1 font-mono-num text-4xl font-black">
                         {formatNumber(bestRun, lang)}
                       </div>
-                      <div className="mt-1 text-xs text-zinc-400">
+                      <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                         {lang === 'en'
                           ? `Last run: ${formatNumber(lastRunScore, lang)} · ${formatMinSec(session.secRemaining)} left`
                           : `Son tur: ${formatNumber(lastRunScore, lang)} · ${formatMinSec(session.secRemaining)} kaldı`}

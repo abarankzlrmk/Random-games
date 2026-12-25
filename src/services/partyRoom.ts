@@ -154,8 +154,11 @@ export function resolveMatchGames(settings: PartyRoomSettings, seed: string): Ga
     return settings.orderMode === 'shuffled' ? shuffle(pool) : [...pool];
   }
 
-  // Marathon / Multi-Game Playlist (1..10 rounds)
-  const targetCount = Math.max(1, Math.min(10, Math.round(settings.roundCount || 3)));
+  // Marathon / Multi-Game Playlist (1..ALL_PARTY_GAME_IDS.length rounds)
+  const targetCount = Math.max(
+    1,
+    Math.min(ALL_PARTY_GAME_IDS.length, Math.round(settings.roundCount || 3))
+  );
   const base = settings.orderMode === 'shuffled' ? shuffle(pool) : pool;
   const out: GameId[] = [];
   for (let i = 0; i < targetCount; i++) {

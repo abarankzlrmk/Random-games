@@ -25,6 +25,15 @@ export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps)
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    if (!target) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [target, onClose]);
+
+  useEffect(() => {
     if (!target) {
       setData(null);
       return;

@@ -63,7 +63,7 @@ const TIERS: Array<{
   {
     id: 'grandmaster',
     min: 1800,
-    tr: 'Grandmaster',
+    tr: 'Büyük Usta',
     en: 'Grandmaster',
     badgeClass: 'border-rose-500/50 bg-rose-500/15 text-rose-700 dark:text-rose-300',
     barClass: 'bg-rose-500',

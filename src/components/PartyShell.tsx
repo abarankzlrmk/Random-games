@@ -839,7 +839,9 @@ export function PartyShell({
   const selectRandomGames = () => {
     updateRoomSettings((prev) => {
       const count =
-        prev.format === 'marathon' ? Math.max(1, Math.min(10, prev.roundCount)) : 1;
+        prev.format === 'marathon'
+          ? Math.max(1, Math.min(ALL_PARTY_GAME_IDS.length, prev.roundCount))
+          : 1;
       const shuffled = [...ALL_PARTY_GAME_IDS].sort(() => Math.random() - 0.5);
       return {
         ...prev,
@@ -930,7 +932,10 @@ export function PartyShell({
     {
       id: 'grand-marathon',
       label: lang === 'en' ? 'Grand Marathon' : 'Büyük Maraton',
-      sub: lang === 'en' ? '10 Games · All' : '10 Oyun · Tümü',
+      sub:
+        lang === 'en'
+          ? `${ALL_PARTY_GAME_IDS.length} Games · All`
+          : `${ALL_PARTY_GAME_IDS.length} Oyun · Tümü`,
       icon: Flame,
     },
     {
@@ -1318,12 +1323,12 @@ export function PartyShell({
                     <SlidersHorizontal className="h-6 w-6" />
                   </div>
                   <h1 className="text-center font-display text-xl font-bold">
-                    {lang === 'en' ? '1v1 Custom Lobby' : '1v1 Özel Oda Lobisi'}
+                    {lang === 'en' ? 'Private Room' : 'Özel Oda'}
                   </h1>
                   <p className="mt-1 text-center text-xs text-zinc-500 dark:text-zinc-400">
                     {lang === 'en'
-                      ? 'Unranked friend duels · Custom format, 1–10 rounds, Bo3/Bo5, or Timed Sprint.'
-                      : 'Derecesiz arkadaş düelloları · Özel format, 1–10 tur, 3/5 maçlık seri veya Süreli Sprint.'}
+                      ? 'Unranked friend duels · Custom format, 1–14 rounds, Bo3/Bo5, Knockout, or Sprint.'
+                      : 'Derecesiz arkadaş düelloları · Özel format, 1–14 tur, seri, Eleme veya Sprint.'}
                   </p>
 
                   <div className="mt-5">
@@ -1551,9 +1556,10 @@ export function PartyShell({
                     {lang === 'en' ? 'Quick Presets' : 'Hızlı Ön Ayarlar'}
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {presets.map((pr) => {
+                    {presets.map((pr, idx) => {
                       const Icon = pr.icon;
                       const active = settings.presetId === pr.id;
+                      const isLastOdd = idx === presets.length - 1 && presets.length % 2 === 1;
                       return (
                         <button
                           key={pr.id}
@@ -1561,6 +1567,8 @@ export function PartyShell({
                           disabled={!isHost}
                           onClick={() => applyPreset(pr.id)}
                           className={`flex flex-col items-start rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                            isLastOdd ? 'col-span-2' : ''
+                          } ${
                             active
                               ? 'border-indigo-500 bg-indigo-500/15 text-indigo-800 dark:text-indigo-200'
                               : 'border-zinc-300/80 dark:border-zinc-800 bg-white/75 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300'
@@ -1621,7 +1629,11 @@ export function PartyShell({
                     {settings.format === 'marathon' ? (
                       <>
                         <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
-                          <span>{lang === 'en' ? 'Rounds (1–10)' : 'Tur Sayısı (1–10)'}</span>
+                          <span>
+                            {lang === 'en'
+                              ? `Rounds (1–${ALL_PARTY_GAME_IDS.length})`
+                              : `Tur Sayısı (1–${ALL_PARTY_GAME_IDS.length})`}
+                          </span>
                           <span className="font-mono-num text-xs text-indigo-600 dark:text-indigo-400">
                             {settings.roundCount}
                           </span>
@@ -1667,15 +1679,15 @@ export function PartyShell({
                           </div>
                           <button
                             type="button"
-                            disabled={!isHost || settings.roundCount >= 10}
+                            disabled={!isHost || settings.roundCount >= ALL_PARTY_GAME_IDS.length}
                             onClick={() =>
                               updateRoomSettings((p) => ({
                                 ...p,
                                 presetId: 'custom',
-                                roundCount: Math.min(10, p.roundCount + 1),
+                                roundCount: Math.min(ALL_PARTY_GAME_IDS.length, p.roundCount + 1),
                               }))
                             }
-                            aria-label="Increase rounds"
+                            aria-label={lang === 'en' ? 'Increase rounds' : 'Tur sayısını artır'}
                             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 disabled:opacity-40"
                           >
                             <Plus className="h-3.5 w-3.5" />
@@ -1988,7 +2000,7 @@ export function PartyShell({
         )}
 
         {screen === 'playing' && (
-          <div ref={containerRef} className="relative h-full w-full bg-[#0D0F14]">
+          <div ref={containerRef} className="relative h-full w-full bg-[#F4F4F5] dark:bg-[#0D0F14]">
             <canvas
               key={`party-${roundIdx}-${currentRoundGame?.id ?? 'game'}`}
               ref={canvasRef}

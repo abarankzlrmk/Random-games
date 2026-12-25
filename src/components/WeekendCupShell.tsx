@@ -147,6 +147,24 @@ export function WeekendCupShell({
     };
   }, [cup.cupKey, cup.games.length, cup.seed, currentGame, loadBoard, stageIdx, user?.id, username, view]);
 
+  // Keyboard support (Space / ArrowUp / Escape)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        onBackToHub();
+        return;
+      }
+      if ((e.code === 'Space' || e.code === 'ArrowUp') && view === 'playing') {
+        if (e.repeat) return;
+        e.preventDefault();
+        instanceRef.current?.triggerAction();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onBackToHub, view]);
+
   const remaining = Math.max(0, 3 - attemptsUsed);
 
   const startCup = () => {
@@ -176,18 +194,21 @@ export function WeekendCupShell({
         </button>
 
         {view === 'playing' ? (
-          <div className="flex items-center gap-3 font-mono-num">
-            <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+          <div className="flex items-center gap-2.5 sm:gap-3 font-mono-num min-w-0">
+            <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300 shrink-0">
               {stageIdx + 1}/{cup.games.length}
             </span>
-            <span className="text-lg font-extrabold">
+            <span className="font-display text-sm sm:text-base font-bold truncate">
+              {t.games[currentGame.id].title}
+            </span>
+            <span className="text-base sm:text-lg font-extrabold shrink-0">
               {formatNumber(totalScore + stageScore, lang)}
             </span>
           </div>
         ) : (
           <div className="flex items-center gap-2 font-display text-sm sm:text-base font-bold">
             <Crown className="h-4 w-4 text-amber-500" />
-            <span>{lang === 'en' ? 'Weekend Cup' : 'Hafta Sonu Kupası'}</span>
+            <span>{lang === 'en' ? 'Weekly Cup' : 'Haftalık Kupa'}</span>
           </div>
         )}
 
@@ -210,7 +231,7 @@ export function WeekendCupShell({
                     {lang === 'en' ? '5 Seeded Games · Max 3 Attempts' : '5 Sabit Oyun · Sadece 3 Hak'}
                   </span>
                   <h1 className="mt-2 font-display text-xl sm:text-2xl font-bold">
-                    {lang === 'en' ? 'Weekly Reflex Cup' : 'Haftalık Refleks Kupası'}
+                    {lang === 'en' ? 'Weekly Cup' : 'Haftalık Kupa'}
                   </h1>
                   <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
                     {lang === 'en'
@@ -304,13 +325,14 @@ export function WeekendCupShell({
         )}
 
         {view === 'playing' && (
-          <div ref={containerRef} className="relative h-full w-full bg-[#0D0F14]">
+          <div ref={containerRef} className="relative h-full w-full bg-[#F4F4F5] dark:bg-[#0D0F14]">
             <canvas
               key={`cup-${stageIdx}-${currentGame.id}`}
               ref={canvasRef}
               onPointerDown={(e) => {
                 if (!e.isPrimary) return;
                 if (e.pointerType === 'mouse' && e.button !== 0) return;
+                e.preventDefault();
                 instanceRef.current?.triggerAction();
               }}
               className="block h-full w-full touch-canvas cursor-pointer"
@@ -319,8 +341,8 @@ export function WeekendCupShell({
         )}
 
         {view === 'intermission' && (
-          <div className="flex min-h-full items-center justify-center p-4 bg-[#0D0F14] text-white text-center">
-            <div className="rounded-2xl border border-zinc-700 bg-[#111113] px-8 py-6">
+          <div className="flex min-h-full items-center justify-center p-4 bg-[#D8DCE2] dark:bg-[#0D0F14] text-zinc-900 dark:text-white text-center">
+            <div className="rounded-2xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111113] px-8 py-6 shadow-xl">
               <div className="font-mono-num text-xs font-bold text-amber-400">
                 {stageIdx + 1}/{cup.games.length}
               </div>

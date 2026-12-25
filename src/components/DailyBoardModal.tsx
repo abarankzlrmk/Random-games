@@ -49,6 +49,14 @@ export function DailyBoardModal({
   const [inspectedPlayer, setInspectedPlayer] = useState<PlayerProfileTarget | null>(null);
 
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  useEffect(() => {
     const id = window.setInterval(() => {
       setCountdown(formatCountdown(getMsUntilNextUtcMidnight()));
     }, 1000);
@@ -271,8 +279,8 @@ export function DailyBoardModal({
               {needsSql && (
                 <div className="mb-2 rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-300">
                   {lang === 'en'
-                    ? 'Global daily marathon sync activates after running the latest SQL migration (showing local score for now).'
-                    : 'Küresel günlük maraton sıralaması yeni SQL migration çalıştırıldığında aktifleşir (şimdilik yerel skor gösteriliyor).'}
+                    ? 'Showing local daily marathon scores.'
+                    : 'Şu an yerel günlük maraton skorları gösteriliyor.'}
                 </div>
               )}
               {gauntletEntries.length === 0 ? (

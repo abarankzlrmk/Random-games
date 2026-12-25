@@ -116,6 +116,20 @@ export function LeaderboardModal({
   );
 
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (pickerOpen) {
+          setPickerOpen(false);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, pickerOpen]);
+
+  useEffect(() => {
     if (period !== 'daily') return;
     setDailyCountdown(formatCountdown(getMsUntilNextUtcMidnight()));
     const id = window.setInterval(() => {
@@ -698,8 +712,8 @@ export function LeaderboardModal({
             ) : eloNeedsSql ? (
               <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-center text-xs text-amber-800 dark:text-amber-300">
                 {lang === 'en'
-                  ? 'Run the Ranked ELO SQL migration in Supabase to activate live ELO ladders.'
-                  : 'Canlı ELO sıralamalarını aktifleştirmek için Supabase SQL dosyasını çalıştırın.'}
+                  ? 'Live ELO standings are currently syncing.'
+                  : 'Canlı ELO sıralamaları şu an hazırlanıyor.'}
               </div>
             ) : eloEntries.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-center gap-2">
