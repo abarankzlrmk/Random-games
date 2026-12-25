@@ -7,16 +7,20 @@ import {
   Lock,
   MoreVertical,
   Palette,
+  Pin,
+  PinOff,
   Sliders,
   Sparkles,
   Swords,
   Trash2,
   Trophy,
+  User,
   UserPlus,
   Users,
   Volume2,
   X,
 } from 'lucide-react';
+import { PlayerProfileModal, type PlayerProfileTarget } from './PlayerProfileModal';
 import {
   cancelFriendRequest,
   fetchFriendRequests,
@@ -158,12 +162,24 @@ export function ProfileModal({
   useEffect(() => {
     if (open) {
       setTab(initialTab);
+      setOpenMenuFriendId(null);
       setConfirmRemoveId(null);
     }
   }, [open, initialTab]);
   const [prefs, setPrefs] = useState(() => getUserPreferences());
   const [cosmetics, setCosmetics] = useState(() => getEquippedCosmetics());
   const [friends, setFriends] = useState<FriendSummary[]>([]);
+  const [pinnedFriendIds, setPinnedFriendIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('reflexa_pinned_friends_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [openMenuFriendId, setOpenMenuFriendId] = useState<string | null>(null);
+  const [inspectedFriend, setInspectedFriend] = useState<PlayerProfileTarget | null>(null);
   const [incomingReqs, setIncomingReqs] = useState<FriendRequestItem[]>([]);
   const [outgoingReqs, setOutgoingReqs] = useState<FriendRequestItem[]>([]);
   const [reqsNeedsSql, setReqsNeedsSql] = useState(false);
@@ -350,14 +366,46 @@ export function ProfileModal({
     }
   };
 
+  const togglePinFriend = (friendId: string) => {
+    setOpenMenuFriendId(null);
+    setPinnedFriendIds((prev) => {
+      const next = prev.includes(friendId)
+        ? prev.filter((id) => id !== friendId)
+        : [friendId, ...prev];
+      try {
+        localStorage.setItem('reflexa_pinned_friends_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
   const handleRemoveFriend = async (friendId: string) => {
     if (!user?.id) return;
+    setOpenMenuFriendId(null);
     setConfirmRemoveId(null);
     const ok = await removeFriend(friendId, user.id);
     if (ok) {
       setFriends((prev) => prev.filter((f) => f.friendId !== friendId));
+      setPinnedFriendIds((prev) => {
+        const next = prev.filter((id) => id !== friendId);
+        try {
+          localStorage.setItem('reflexa_pinned_friends_v1', JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
     }
   };
+
+  const sortedFriends = [...friends].sort((a, b) => {
+    const aPin = pinnedFriendIds.includes(a.friendId) ? 1 : 0;
+    const bPin = pinnedFriendIds.includes(b.friendId) ? 1 : 0;
+    if (aPin !== bPin) return bPin - aPin;
+    return 0;
+  });
 
   return (
     <div
@@ -1056,7 +1104,9 @@ export function ProfileModal({
                     </div>
                   ) : (
                     <div className="space-y-2">
-                      {friends.map((f, idx) => {
+                      {sortedFriends.map((f, idx) => {
+                        const isPinned = pinnedFriendIds.includes(f.friendId);
+                        const menuOpenFor = openMenuFriendId === f.friendId;
                         const confirming = confirmRemoveId === f.friendId;
                         return (
                           <div
@@ -1064,15 +1114,20 @@ export function ProfileModal({
                             className={`rounded-xl border transition-colors ${
                               confirming
                                 ? 'border-rose-500/45 bg-rose-500/6 dark:bg-rose-500/10'
-                                : 'border-zinc-300/70 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/60'
+                                : isPinned
+                                  ? 'border-amber-500/40 bg-amber-500/[0.04] dark:bg-amber-500/[0.06]'
+                                  : 'border-zinc-300/70 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/60'
                             } px-3.5 py-2.5`}
                           >
                             <div className="flex items-center justify-between gap-2">
                               <div className="min-w-0">
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-1.5">
                                   <span className="font-mono-num text-[11px] font-bold text-zinc-400">
                                     #{idx + 1}
                                   </span>
+                                  {isPinned && (
+                                    <Pin className="h-3 w-3 text-amber-500 shrink-0 fill-amber-500/30" />
+                                  )}
                                   <span className="truncate text-xs font-bold">{f.username}</span>
                                 </div>
                                 <div className="mt-0.5 flex flex-wrap gap-2 font-mono-num text-[10px] text-zinc-500">
@@ -1101,10 +1156,16 @@ export function ProfileModal({
                                   <span className="h-5 w-px bg-zinc-300/80 dark:bg-zinc-700/80" />
                                   <button
                                     type="button"
-                                    onClick={() => setConfirmRemoveId(f.friendId)}
+                                    onClick={() => {
+                                      setConfirmRemoveId(null);
+                                      setOpenMenuFriendId(menuOpenFor ? null : f.friendId);
+                                    }}
                                     aria-label={lang === 'en' ? 'Friend options' : 'Arkadaş seçenekleri'}
-                                    title={lang === 'en' ? 'Remove friend' : 'Arkadaştan çıkar'}
-                                    className="flex h-8 w-7 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
+                                    className={`flex h-8 w-7 items-center justify-center rounded-lg transition-colors ${
+                                      menuOpenFor
+                                        ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100'
+                                        : 'text-zinc-400 hover:bg-zinc-200/70 dark:hover:bg-zinc-800 hover:text-zinc-700 dark:hover:text-zinc-200'
+                                    }`}
                                   >
                                     <MoreVertical className="h-4 w-4" />
                                   </button>
@@ -1112,12 +1173,56 @@ export function ProfileModal({
                               )}
                             </div>
 
+                            {menuOpenFor && !confirming && (
+                              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-zinc-200/80 dark:border-zinc-800 pt-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => togglePinFriend(f.friendId)}
+                                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:border-amber-400 transition-colors"
+                                >
+                                  {isPinned ? (
+                                    <>
+                                      <PinOff className="h-3.5 w-3.5 text-amber-500" />
+                                      <span>{lang === 'en' ? 'Unpin' : 'Sabitlemeyi Kaldır'}</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Pin className="h-3.5 w-3.5 text-amber-500" />
+                                      <span>{lang === 'en' ? 'Pin to Top' : 'Başa Sabitle'}</span>
+                                    </>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuFriendId(null);
+                                    setInspectedFriend({ userId: f.friendId, nickname: f.username });
+                                  }}
+                                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:border-indigo-400 transition-colors"
+                                >
+                                  <User className="h-3.5 w-3.5 text-indigo-500" />
+                                  <span>{lang === 'en' ? 'View Profile' : 'Profili Gör'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuFriendId(null);
+                                    setConfirmRemoveId(f.friendId);
+                                  }}
+                                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-500/35 bg-rose-500/8 px-2.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/15 transition-colors ml-auto"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>{lang === 'en' ? 'Remove Friend' : 'Arkadaştan Çıkar'}</span>
+                                </button>
+                              </div>
+                            )}
+
                             {confirming && (
                               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-rose-500/25 pt-2.5">
                                 <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">
                                   {lang === 'en'
-                                    ? `Remove ${f.username} from friends?`
-                                    : `${f.username} arkadaşlıktan çıkarılsın mı?`}
+                                    ? `Are you sure you want to remove ${f.username}?`
+                                    : `${f.username} arkadaşlıktan çıkarılsın mı? Emin misin?`}
                                 </span>
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   <button
@@ -1133,7 +1238,7 @@ export function ProfileModal({
                                     className="inline-flex h-7 items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-2.5 text-[11px] font-bold"
                                   >
                                     <Trash2 className="h-3 w-3" />
-                                    <span>{lang === 'en' ? 'Remove' : 'Evet, Çıkar'}</span>
+                                    <span>{lang === 'en' ? 'Yes, Remove' : 'Evet, Çıkar'}</span>
                                   </button>
                                 </div>
                               </div>
@@ -1149,6 +1254,10 @@ export function ProfileModal({
           )}
         </div>
       </div>
+      <PlayerProfileModal
+        target={inspectedFriend}
+        onClose={() => setInspectedFriend(null)}
+      />
     </div>
   );
 }
