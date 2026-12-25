@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Flame,
+  History,
   Loader2,
   LogIn,
   Medal,
+  RefreshCw,
   RotateCcw,
   Search,
   Shield,
@@ -23,12 +28,14 @@ import { useAuth } from '../context/AuthContext';
 import { arcadeAudio } from '../utils/audio';
 import { playDuelDefeat, playDuelVictory, playMatchFound } from '../utils/sound';
 import { formatNumber } from '../utils/format';
+import { formatRelativeTime } from '../utils/storage';
 import { installScopedSeed } from '../utils/prng';
 import {
   claimDuelForfeit,
   fetchDuelMatch,
   fetchEloLeaderboard,
   fetchMyEloProfile,
+  fetchMyRankedMatches,
   getModeElo,
   getModeRecord,
   joinMatchmakingQueue,
@@ -69,11 +76,14 @@ export function RankedArenaShell({
   const [view, setView] = useState<'lobby' | 'searching' | 'playing' | 'intermission' | 'result'>(
     'lobby'
   );
-  const [arenaTab, setArenaTab] = useState<'modes' | 'ladder'>('modes');
+  const [arenaTab, setArenaTab] = useState<'modes' | 'ladder' | 'history'>('modes');
   const [ladderMode, setLadderMode] = useState<RankedMode>('marathon');
   const [ladderEntries, setLadderEntries] = useState<EloLeaderboardEntry[]>([]);
   const [ladderLoading, setLadderLoading] = useState(false);
   const [ladderNeedsSql, setLadderNeedsSql] = useState(false);
+  const [rankedHistory, setRankedHistory] = useState<DuelMatchRow[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
   const [inspectedPlayer, setInspectedPlayer] = useState<PlayerProfileTarget | null>(null);
 
   // Queue state
@@ -149,11 +159,44 @@ export function RankedArenaShell({
     setLadderLoading(false);
   }, []);
 
+  const loadRankedHistory = useCallback(
+    async (silent = false) => {
+      if (!user?.id) {
+        setRankedHistory([]);
+        return;
+      }
+      if (!silent) setHistoryLoading(true);
+      const rows = await fetchMyRankedMatches(user.id, 30);
+      setRankedHistory(rows);
+      if (!silent) setHistoryLoading(false);
+    },
+    [user?.id]
+  );
+
   useEffect(() => {
     if (arenaTab === 'ladder') {
       void loadLadder(ladderMode);
     }
   }, [arenaTab, ladderMode, loadLadder]);
+
+  useEffect(() => {
+    if (isSignedIn && view === 'lobby') {
+      void loadRankedHistory(arenaTab !== 'history');
+    }
+  }, [arenaTab, isSignedIn, loadRankedHistory, view]);
+
+  // Auto-refresh Ranked Match History every 5s whenever there is an active in-progress match
+  const hasActiveHistoryMatch = rankedHistory.some((m) => m.status === 'active');
+  useEffect(() => {
+    if (view !== 'lobby' || arenaTab !== 'history' || !hasActiveHistoryMatch || !user?.id) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      void loadRankedHistory(true);
+      void refreshMyElo();
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [arenaTab, hasActiveHistoryMatch, loadRankedHistory, refreshMyElo, user?.id, view]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -835,31 +878,49 @@ export function RankedArenaShell({
         {/* LOBBY: 3 Separate ELO Modes & ELO Ladders */}
         {view === 'lobby' && (
           <div className="mx-auto max-w-4xl p-4 sm:p-6 space-y-5">
-            {/* Sub-tabs: Find Match vs ELO Ladders */}
+            {/* Sub-tabs: Find Match vs ELO Ladders vs Match History */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex rounded-xl bg-[#EAEDF1] dark:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 p-1">
+              <div className="inline-flex flex-wrap rounded-xl bg-[#EAEDF1] dark:bg-zinc-900 border border-zinc-400/40 dark:border-zinc-800 p-1">
                 <button
                   type="button"
                   onClick={() => setArenaTab('modes')}
-                  className={`min-h-[38px] rounded-lg px-4 text-xs font-bold transition-colors ${
+                  className={`min-h-[38px] rounded-lg px-3.5 text-xs font-bold transition-colors ${
                     arenaTab === 'modes'
                       ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
                       : 'text-zinc-600 dark:text-zinc-400'
                   }`}
                 >
-                  {lang === 'en' ? '1v1 Ranked Modes' : '1v1 Dereceli Modlar'}
+                  {lang === 'en' ? '1v1 Modes' : '1v1 Modlar'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setArenaTab('ladder')}
-                  className={`min-h-[38px] rounded-lg px-4 text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                  className={`min-h-[38px] rounded-lg px-3.5 text-xs font-bold transition-colors flex items-center gap-1.5 ${
                     arenaTab === 'ladder'
                       ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
                       : 'text-zinc-600 dark:text-zinc-400'
                   }`}
                 >
                   <Trophy className="h-3.5 w-3.5" />
-                  <span>{lang === 'en' ? 'ELO Leaderboards' : 'ELO Sıralamaları'}</span>
+                  <span>{lang === 'en' ? 'ELO Board' : 'ELO Sıralaması'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setArenaTab('history');
+                    void loadRankedHistory();
+                  }}
+                  className={`min-h-[38px] rounded-lg px-3.5 text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                    arenaTab === 'history'
+                      ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                      : 'text-zinc-600 dark:text-zinc-400'
+                  }`}
+                >
+                  <History className="h-3.5 w-3.5" />
+                  <span>{lang === 'en' ? 'Match History' : 'Maç Geçmişi'}</span>
+                  {hasActiveHistoryMatch && (
+                    <span className="inline-flex h-2 w-2 rounded-full bg-sky-500 animate-pulse" />
+                  )}
                 </button>
               </div>
 
@@ -932,7 +993,7 @@ export function RankedArenaShell({
                   );
                 })}
               </div>
-            ) : (
+            ) : arenaTab === 'ladder' ? (
               <div className="rounded-2xl border border-zinc-400/45 dark:border-zinc-800 bg-white dark:bg-[#111113] overflow-hidden">
                 {/* 3 Independent ELO Ladder Tabs */}
                 <div className="grid grid-cols-3 gap-1 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0c0c0e] p-2">
@@ -1010,6 +1071,383 @@ export function RankedArenaShell({
                             {formatNumber(entry.elo, lang)}{' '}
                             <span className="text-[10px] font-semibold text-zinc-500">ELO</span>
                           </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            ) : (
+              /* RANKED MATCH HISTORY TAB */
+              <div className="rounded-2xl border border-zinc-400/45 dark:border-zinc-800 bg-white dark:bg-[#111113] overflow-hidden">
+                <div className="flex items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0c0c0e] px-4 py-3">
+                  <div className="flex items-center gap-2 text-xs font-bold">
+                    <History className="h-4 w-4 text-emerald-500" />
+                    <span>
+                      {lang === 'en'
+                        ? `Ranked Match History (${rankedHistory.length})`
+                        : `Dereceli Maç Geçmişi (${rankedHistory.length})`}
+                    </span>
+                    {hasActiveHistoryMatch && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                        <span className="h-1.5 w-1.5 rounded-full bg-sky-500 animate-pulse" />
+                        <span>{lang === 'en' ? 'Live' : 'Canlı'}</span>
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={historyLoading}
+                    onClick={() => {
+                      void loadRankedHistory();
+                      void refreshMyElo();
+                    }}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${historyLoading ? 'animate-spin' : ''}`} />
+                    <span>{lang === 'en' ? 'Refresh' : 'Yenile'}</span>
+                  </button>
+                </div>
+
+                <div className="p-3.5 sm:p-4 space-y-2.5">
+                  {!isSignedIn ? (
+                    <div className="py-10 text-center space-y-3">
+                      <p className="text-xs text-zinc-500">
+                        {lang === 'en'
+                          ? 'Sign in to view your ranked matches and ELO history.'
+                          : 'Dereceli maç geçmişini ve ELO değişimlerini görmek için giriş yap.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => openAuthModal('signup')}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-amber-500 text-zinc-950 px-4 text-xs font-bold"
+                      >
+                        <LogIn className="h-3.5 w-3.5" />
+                        <span>{lang === 'en' ? 'Sign In' : 'Giriş Yap'}</span>
+                      </button>
+                    </div>
+                  ) : historyLoading && rankedHistory.length === 0 ? (
+                    <div className="flex items-center justify-center py-10 text-zinc-500 gap-2">
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                      <span className="text-xs">
+                        {lang === 'en' ? 'Loading matches…' : 'Maçlar yükleniyor…'}
+                      </span>
+                    </div>
+                  ) : rankedHistory.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-800 py-10 px-4 text-center text-xs text-zinc-500">
+                      {lang === 'en'
+                        ? 'No ranked matches yet. Find a match to start earning ELO!'
+                        : 'Henüz dereceli maçın yok. Rakip bulup ilk ELO maçını oyna!'}
+                    </div>
+                  ) : (
+                    rankedHistory.map((m) => {
+                      const meIsP1 = m.player1_id === user?.id;
+                      const myRowScore = meIsP1 ? m.player1_score : m.player2_score;
+                      const oppRowScore = meIsP1 ? m.player2_score : m.player1_score;
+                      const myRowFinished = meIsP1 ? m.player1_finished : m.player2_finished;
+                      const oppRowFinished = meIsP1 ? m.player2_finished : m.player1_finished;
+                      const myRowEloBefore = meIsP1 ? m.player1_elo_before : m.player2_elo_before;
+                      const oppRowEloBefore = meIsP1 ? m.player2_elo_before : m.player1_elo_before;
+                      const myRowDelta = meIsP1 ? m.player1_elo_delta : m.player2_elo_delta;
+                      const oppRowDelta = meIsP1 ? m.player2_elo_delta : m.player1_elo_delta;
+                      const oppRowId = meIsP1 ? m.player2_id : m.player1_id;
+                      const oppRowName = meIsP1 ? m.player2_name : m.player1_name;
+                      const myRowStats = (meIsP1 ? m.player1_stats_json : m.player2_stats_json) as {
+                        stages?: Array<{ gameId: GameId; score: number }>;
+                        attempts?: number;
+                      } | null;
+                      const oppRowStats = (meIsP1 ? m.player2_stats_json : m.player1_stats_json) as {
+                        stages?: Array<{ gameId: GameId; score: number }>;
+                        attempts?: number;
+                      } | null;
+
+                      const isActive = m.status === 'active';
+                      const isWin = m.status === 'completed' && m.winner_id === user?.id;
+                      const isDraw = m.status === 'completed' && m.winner_id === null;
+                      const isLoss = m.status === 'completed' && m.winner_id !== null && m.winner_id !== user?.id;
+                      const isOpen = expandedHistoryId === m.id;
+                      const playedAtMs = Date.parse(m.completed_at || m.created_at) || Date.now();
+
+                      const modeBadge =
+                        m.mode === 'marathon'
+                          ? lang === 'en'
+                            ? 'Marathon'
+                            : 'Maraton'
+                          : m.mode === 'single'
+                            ? lang === 'en'
+                              ? 'Sudden Death'
+                              : 'Tek Oyun'
+                            : lang === 'en'
+                              ? '30s Sprint'
+                              : '30sn Sprint';
+
+                      return (
+                        <div
+                          key={m.id}
+                          className={`rounded-xl border overflow-hidden transition-colors ${
+                            isActive
+                              ? 'border-sky-500/45 bg-sky-500/5'
+                              : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setExpandedHistoryId(isOpen ? null : m.id)}
+                            className="flex w-full items-center justify-between gap-2.5 p-3.5 text-left hover:bg-zinc-100/70 dark:hover:bg-zinc-800/40 transition-colors"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                                    isActive
+                                      ? 'border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                      : isWin
+                                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                        : isDraw
+                                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                          : isLoss
+                                            ? 'border-rose-500/40 bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                            : 'border-zinc-400/40 bg-zinc-500/15 text-zinc-600 dark:text-zinc-300'
+                                  }`}
+                                >
+                                  {isActive && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+                                  <span>
+                                    {isActive
+                                      ? lang === 'en'
+                                        ? 'IN PROGRESS'
+                                        : 'DEVAM EDİYOR'
+                                      : isWin
+                                        ? m.end_reason === 'forfeit'
+                                          ? lang === 'en'
+                                            ? 'FORFEIT WIN'
+                                            : 'HÜKMEN GALİBİYET'
+                                          : lang === 'en'
+                                            ? 'WIN'
+                                            : 'KAZANDIN'
+                                        : isDraw
+                                          ? lang === 'en'
+                                            ? 'DRAW'
+                                            : 'BERABERE'
+                                          : isLoss
+                                            ? m.end_reason === 'forfeit'
+                                              ? lang === 'en'
+                                                ? 'FORFEIT LOSS'
+                                                : 'HÜKMEN MAĞLUBİYET'
+                                              : lang === 'en'
+                                                ? 'LOSS'
+                                                : 'KAYBETTİN'
+                                            : lang === 'en'
+                                              ? 'ABANDONED'
+                                              : 'İPTAL'}
+                                  </span>
+                                </span>
+                                <span className="truncate text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                                  vs {oppRowName}
+                                </span>
+                                <span className="rounded bg-zinc-200/80 dark:bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600 dark:text-zinc-400">
+                                  {modeBadge}
+                                </span>
+                              </div>
+
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
+                                <span className="font-mono-num">
+                                  {myRowFinished && myRowScore !== null
+                                    ? formatNumber(myRowScore, lang)
+                                    : lang === 'en'
+                                      ? 'Playing…'
+                                      : 'Oynanıyor…'}
+                                  {' — '}
+                                  {oppRowFinished && oppRowScore !== null
+                                    ? formatNumber(oppRowScore, lang)
+                                    : lang === 'en'
+                                      ? 'Opponent playing…'
+                                      : 'Rakip oynuyor…'}
+                                </span>
+                                <span>·</span>
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="h-3 w-3" />
+                                  {formatRelativeTime(playedAtMs, lang)}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <div className="text-right">
+                                {isActive ? (
+                                  <div className="rounded-lg border border-sky-500/35 bg-sky-500/10 px-2 py-0.5 font-mono-num text-[11px] font-bold text-sky-700 dark:text-sky-300">
+                                    {lang === 'en' ? 'ELO Pending' : 'ELO Bekleniyor'}
+                                  </div>
+                                ) : myRowDelta !== null ? (
+                                  <div>
+                                    <div
+                                      className={`font-mono-num text-sm font-extrabold ${
+                                        myRowDelta > 0
+                                          ? 'text-emerald-600 dark:text-emerald-400'
+                                          : myRowDelta < 0
+                                            ? 'text-rose-600 dark:text-rose-400'
+                                            : 'text-amber-600 dark:text-amber-400'
+                                      }`}
+                                    >
+                                      {myRowDelta > 0 ? `+${myRowDelta}` : myRowDelta} ELO
+                                    </div>
+                                    <div className="font-mono-num text-[10px] text-zinc-500">
+                                      {myRowEloBefore} → {Math.max(100, myRowEloBefore + myRowDelta)}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <span className="font-mono-num text-xs text-zinc-400">—</span>
+                                )}
+                              </div>
+                              {isOpen ? (
+                                <ChevronUp className="h-4 w-4 text-zinc-400" />
+                              ) : (
+                                <ChevronDown className="h-4 w-4 text-zinc-400" />
+                              )}
+                            </div>
+                          </button>
+
+                          {isOpen && (
+                            <div className="border-t border-zinc-200/80 dark:border-zinc-800 bg-white/80 dark:bg-[#0d0d11] p-3.5 space-y-3 text-xs">
+                              {isActive && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-500/35 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-800 dark:text-sky-200">
+                                  <span>
+                                    {myRowFinished && !oppRowFinished
+                                      ? lang === 'en'
+                                        ? 'You finished! Waiting for opponent to finish so final ELO can be calculated.'
+                                        : 'Sen bitirdin! Rakip bitirdiğinde sonuç ve ELO otomatik hesaplanacak.'
+                                      : lang === 'en'
+                                        ? 'Match is still in progress.'
+                                        : 'Maç hâlâ devam ediyor.'}
+                                  </span>
+                                  {myRowFinished && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setMatch(m);
+                                        setRivalLiveScore(oppRowScore ?? 0);
+                                        finishedAtMsRef.current = m.player1_id === user?.id
+                                          ? Date.parse(m.player1_finished_at || m.created_at) || Date.now()
+                                          : Date.parse(m.player2_finished_at || m.created_at) || Date.now();
+                                        oppLastSeenMsRef.current = m.player1_id === user?.id
+                                          ? Date.parse(m.player2_last_seen_at || m.created_at) || Date.now()
+                                          : Date.parse(m.player1_last_seen_at || m.created_at) || Date.now();
+                                        forfeitRequestedRef.current = false;
+                                        setView('result');
+                                      }}
+                                      className="rounded-md bg-sky-600 hover:bg-sky-500 text-white px-2.5 py-1 text-[11px] font-bold shrink-0"
+                                    >
+                                      {lang === 'en' ? 'Track Live Result' : 'Canlı Sonucu Gör'}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+
+                              {/* Both players summary */}
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5">
+                                  <div className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-400">
+                                    {lang === 'en' ? 'You' : 'Sen'}
+                                  </div>
+                                  <div className="mt-0.5 font-mono-num text-base font-extrabold">
+                                    {myRowFinished && myRowScore !== null
+                                      ? formatNumber(myRowScore, lang)
+                                      : '…'}
+                                  </div>
+                                  <div className="mt-0.5 font-mono-num text-[10px] text-zinc-500">
+                                    ELO: {myRowEloBefore}
+                                    {myRowDelta !== null && (
+                                      <span
+                                        className={
+                                          myRowDelta >= 0
+                                            ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                                            : 'text-rose-600 dark:text-rose-400 font-bold'
+                                        }
+                                      >
+                                        {' '}
+                                        → {Math.max(100, myRowEloBefore + myRowDelta)} (
+                                        {myRowDelta >= 0 ? `+${myRowDelta}` : myRowDelta})
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 p-2.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setInspectedPlayer({
+                                        userId: oppRowId,
+                                        nickname: oppRowName,
+                                      })
+                                    }
+                                    className="text-[10px] font-bold uppercase text-zinc-500 hover:underline truncate max-w-full block text-left"
+                                  >
+                                    {oppRowName}
+                                  </button>
+                                  <div className="mt-0.5 font-mono-num text-base font-extrabold">
+                                    {oppRowFinished && oppRowScore !== null
+                                      ? formatNumber(oppRowScore, lang)
+                                      : lang === 'en'
+                                        ? 'Playing…'
+                                        : 'Oynuyor…'}
+                                  </div>
+                                  <div className="mt-0.5 font-mono-num text-[10px] text-zinc-500">
+                                    ELO: {oppRowEloBefore}
+                                    {oppRowDelta !== null && (
+                                      <span
+                                        className={
+                                          oppRowDelta >= 0
+                                            ? 'text-emerald-600 dark:text-emerald-400 font-bold'
+                                            : 'text-rose-600 dark:text-rose-400 font-bold'
+                                        }
+                                      >
+                                        {' '}
+                                        → {Math.max(100, oppRowEloBefore + oppRowDelta)} (
+                                        {oppRowDelta >= 0 ? `+${oppRowDelta}` : oppRowDelta})
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Games played / Marathon stage breakdown */}
+                              {Array.isArray(m.games_json) && m.games_json.length > 0 && (
+                                <div className="space-y-1.5">
+                                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                                    {lang === 'en' ? 'Games Played' : 'Oynanan Oyunlar'}
+                                  </div>
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {m.games_json.map((gid, idx) => {
+                                      const gMeta = getGameById(gid);
+                                      const myStageSc = myRowStats?.stages?.[idx]?.score;
+                                      const oppStageSc = oppRowStats?.stages?.[idx]?.score;
+                                      return (
+                                        <span
+                                          key={`${gid}-${idx}`}
+                                          className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 px-2 py-1 text-[11px]"
+                                        >
+                                          <span
+                                            className="h-2 w-2 rounded-full shrink-0"
+                                            style={{ backgroundColor: gMeta.accent }}
+                                          />
+                                          <span className="font-semibold">
+                                            {t.games[gid]?.title ?? gid}
+                                          </span>
+                                          {(myStageSc !== undefined || oppStageSc !== undefined) && (
+                                            <span className="font-mono-num text-[10px] text-zinc-500">
+                                              {myStageSc !== undefined ? formatNumber(myStageSc, lang) : '—'}
+                                              {' / '}
+                                              {oppStageSc !== undefined ? formatNumber(oppStageSc, lang) : '…'}
+                                            </span>
+                                          )}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     })
@@ -1176,6 +1614,11 @@ export function RankedArenaShell({
                             : `Rakip bekleniyor… (${waitCountdownSec}sn)`}
                     </span>
                   </div>
+                    <div className="text-[11px] text-zinc-500">
+                      {lang === 'en'
+                        ? 'You can leave now — this match stays as "In Progress" in Match History and updates your ELO once your opponent finishes.'
+                        : 'Şimdi çıksan da maç geçmişinde "Devam Ediyor" olarak görünür; rakip bitirdiğinde ELO otomatik işlenir.'}
+                    </div>
                   {(waitCountdownSec === 0 || oppSilentSec >= FORFEIT_DISCONNECT_SEC) && (
                     <div>
                       <button
@@ -1223,13 +1666,30 @@ export function RankedArenaShell({
                   <RotateCcw className="h-4 w-4" />
                   <span>{lang === 'en' ? 'Find New Match' : 'Yeni Rakip Bul'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setView('lobby')}
-                  className="min-h-[42px] w-full rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-semibold"
-                >
-                  {lang === 'en' ? 'Change Mode / ELO Board' : 'Mod Değiştir / ELO Tablosu'}
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setArenaTab('history');
+                      setView('lobby');
+                      void loadRankedHistory();
+                    }}
+                    className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-semibold"
+                  >
+                    <History className="h-3.5 w-3.5" />
+                    <span>{lang === 'en' ? 'Match History' : 'Maç Geçmişi'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setArenaTab('modes');
+                      setView('lobby');
+                    }}
+                    className="min-h-[42px] rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-semibold"
+                  >
+                    {lang === 'en' ? 'Modes / ELO' : 'Modlar / ELO'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>

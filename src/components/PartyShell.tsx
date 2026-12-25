@@ -1949,8 +1949,8 @@ export function PartyShell({
         )}
 
         {screen === 'podium' && (
-          <div className="mx-auto flex min-h-full max-w-lg flex-col items-center justify-center p-4">
-            <div className="w-full rounded-2xl border border-zinc-300 dark:border-zinc-800 bg-white dark:bg-[#111113] p-6 text-center shadow-2xl animate-modal-in">
+          <div className="mx-auto flex min-h-full max-w-lg flex-col items-center justify-center p-4 pb-8">
+            <div className="w-full rounded-2xl border border-zinc-300 dark:border-zinc-800 bg-white dark:bg-[#111113] p-5 sm:p-6 text-center shadow-2xl animate-modal-in">
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-500">
                 <Crown className="h-6 w-6" />
               </div>
@@ -2023,20 +2023,18 @@ export function PartyShell({
               </div>
 
               <div className="mt-5 grid grid-cols-2 gap-2">
-                {isHost && (
-                  <button
-                    type="button"
-                    disabled={resultLocked}
-                    onClick={() => {
-                      clientRef.current?.returnToLobby();
-                      setScreen('lobby');
-                    }}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold disabled:opacity-60"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>{lang === 'en' ? 'Rematch Lobby' : 'Tekrar Oyna'}</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={resultLocked}
+                  onClick={() => {
+                    clientRef.current?.returnToLobby();
+                    setScreen('lobby');
+                  }}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold disabled:opacity-60 transition-colors"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                  <span>{lang === 'en' ? 'Rematch Lobby' : 'Tekrar Oyna'}</span>
+                </button>
                 <button
                   type="button"
                   disabled={resultLocked}
@@ -2044,11 +2042,9 @@ export function PartyShell({
                     void loadHistory();
                     setScreen('history');
                   }}
-                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-semibold disabled:opacity-60 ${
-                    !isHost ? 'col-span-2' : ''
-                  }`}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-zinc-300 dark:border-zinc-700 text-xs font-semibold disabled:opacity-60"
                 >
-                  <History className="h-3.5 w-3.5" />
+                  <History className="h-3.5 w-3.5 shrink-0" />
                   <span>{lang === 'en' ? 'Duel History' : 'Düello Geçmişi'}</span>
                 </button>
               </div>

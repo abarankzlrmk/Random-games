@@ -267,6 +267,27 @@ export async function claimDuelForfeit(
   return { match: null, error: 'unknown' };
 }
 
+export async function fetchMyRankedMatches(
+  userId: string,
+  limit = 30
+): Promise<DuelMatchRow[]> {
+  if (!supabase || !userId) return [];
+  try {
+    const { data, error } = await supabase
+      .from('duel_matches')
+      .select('*')
+      .or(`player1_id.eq.${userId},player2_id.eq.${userId}`)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (!error && Array.isArray(data)) {
+      return data as DuelMatchRow[];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
 export async function fetchEloLeaderboard(
   mode: RankedMode,
   limit = 20
