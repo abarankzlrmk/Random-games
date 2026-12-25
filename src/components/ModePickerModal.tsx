@@ -2,12 +2,10 @@ import { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   Crown,
-  Gamepad2,
+  LayoutGrid,
   Radio,
-  Shield,
   Swords,
   Trophy,
-  Users,
   X,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
@@ -21,7 +19,6 @@ import { getCurrentHourlyRushSlot, getCurrentKothSession } from '../services/liv
 
 interface ModePickerModalProps {
   onClose: () => void;
-  onOpenRanked: (tab?: 'modes' | 'ladder' | 'history') => void;
   onOpenParty: (tab?: 'play' | 'history', preset?: 'battle-royale') => void;
   onOpenLive: () => void;
   onOpenKoth: () => void;
@@ -37,7 +34,6 @@ function formatMinSec(sec: number): string {
 
 export function ModePickerModal({
   onClose,
-  onOpenRanked,
   onOpenParty,
   onOpenLive,
   onOpenKoth,
@@ -80,18 +76,18 @@ export function ModePickerModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={lang === 'en' ? 'Select Mode' : 'Mod Seç'}
+        aria-label={lang === 'en' ? 'Game Modes' : 'Oyun Modları'}
         onClick={(e) => e.stopPropagation()}
         className="flex max-h-[88dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl sm:rounded-2xl border border-zinc-400/40 dark:border-zinc-800 bg-[#EAEDF1] dark:bg-[#111113] text-[#18181B] dark:text-zinc-50 shadow-2xl animate-modal-in"
       >
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between border-b border-zinc-400/35 dark:border-zinc-800 px-4 sm:px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">
-              <Gamepad2 className="h-4 w-4" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300">
+              <LayoutGrid className="h-4 w-4" />
             </div>
             <h2 className="font-display text-base sm:text-lg font-bold">
-              {lang === 'en' ? 'Select Mode' : 'Mod Seç'}
+              {lang === 'en' ? 'Game Modes' : 'Oyun Modları'}
             </h2>
           </div>
           <button
@@ -106,99 +102,10 @@ export function ModePickerModal({
 
         {/* Scrollable Mode Grid */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-5">
-          {/* Online & Competitive */}
+          {/* Canlı Arenalar */}
           <div>
             <div className="mb-2.5 px-0.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-              {lang === 'en' ? 'Online & Versus' : 'Online & Kapışma'}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {/* Ranked 1v1 */}
-              <button
-                type="button"
-                onClick={() => pick(() => onOpenRanked('modes'))}
-                className="group flex items-center justify-between gap-3 rounded-xl border border-emerald-500/35 hover:border-emerald-500/70 bg-white/80 dark:bg-zinc-900/75 p-3.5 text-left transition-all"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
-                    <Shield className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display text-sm font-bold truncate">
-                        {lang === 'en' ? 'Ranked 1v1' : 'Dereceli 1v1'}
-                      </span>
-                      <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                        ELO
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                      {lang === 'en' ? 'Find live opponent' : 'Canlı rakip bul'}
-                    </p>
-                  </div>
-                </div>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-emerald-500 transition-colors" />
-              </button>
-
-              {/* Private Room */}
-              <button
-                type="button"
-                onClick={() => pick(() => onOpenParty('play'))}
-                className="group flex items-center justify-between gap-3 rounded-xl border border-indigo-500/35 hover:border-indigo-500/70 bg-white/80 dark:bg-zinc-900/75 p-3.5 text-left transition-all"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-700 dark:text-indigo-300">
-                    <Users className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display text-sm font-bold truncate">
-                        {lang === 'en' ? 'Private Room' : 'Özel Oda'}
-                      </span>
-                      <span className="rounded-full bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
-                        VS
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                      {lang === 'en' ? 'Play with a friend' : 'Arkadaşınla kapış'}
-                    </p>
-                  </div>
-                </div>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-indigo-500 transition-colors" />
-              </button>
-
-              {/* Battle Royale */}
-              <button
-                type="button"
-                onClick={() => pick(() => onOpenParty('play', 'battle-royale'))}
-                className="group sm:col-span-2 flex items-center justify-between gap-3 rounded-xl border border-rose-500/35 hover:border-rose-500/70 bg-white/80 dark:bg-zinc-900/75 p-3.5 text-left transition-all"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-700 dark:text-rose-300">
-                    <Crown className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-display text-sm font-bold truncate">
-                        Battle Royale
-                      </span>
-                      <span className="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
-                        {lang === 'en' ? 'Knockout' : 'Eleme'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                      {lang === 'en' ? '6 players · 5 elimination rounds' : '6 kişi · 5 turlu eleme'}
-                    </p>
-                  </div>
-                </div>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-rose-500 transition-colors" />
-              </button>
-            </div>
-          </div>
-
-          {/* Live & Timed Events */}
-          <div>
-            <div className="mb-2.5 px-0.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-              {lang === 'en' ? 'Live & Events' : 'Canlı & Etkinlikler'}
+              {lang === 'en' ? 'Live Arenas' : 'Canlı Arenalar'}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {/* Skor Yarışı (1H Cumulative) */}
@@ -255,6 +162,41 @@ export function ModePickerModal({
                 <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-amber-500 transition-colors" />
               </button>
 
+              {/* Battle Royale */}
+              <button
+                type="button"
+                onClick={() => pick(() => onOpenParty('play', 'battle-royale'))}
+                className="group sm:col-span-2 flex items-center justify-between gap-3 rounded-xl border border-rose-500/35 hover:border-rose-500/70 bg-white/80 dark:bg-zinc-900/75 p-3.5 text-left transition-all"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-700 dark:text-rose-300">
+                    <Crown className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-display text-sm font-bold truncate">
+                        Battle Royale
+                      </span>
+                      <span className="rounded-full bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                        {lang === 'en' ? 'Knockout' : 'Eleme'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                      {lang === 'en' ? '6 players · 5 elimination rounds' : '6 kişi · 5 turlu eleme'}
+                    </p>
+                  </div>
+                </div>
+                <ArrowUpRight className="h-4 w-4 shrink-0 text-zinc-400 group-hover:text-rose-500 transition-colors" />
+              </button>
+            </div>
+          </div>
+
+          {/* Turnuvalar & Seriler */}
+          <div>
+            <div className="mb-2.5 px-0.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              {lang === 'en' ? 'Tournaments & Series' : 'Turnuva & Seriler'}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {/* Günlük Maraton */}
               <button
                 type="button"

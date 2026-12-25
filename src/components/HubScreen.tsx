@@ -6,12 +6,14 @@ import {
   ChevronRight,
   Crown,
   Flame,
-  Gamepad2,
   History,
+  LayoutGrid,
   LogIn,
   Menu,
+  Shield,
   Trophy,
   User,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -203,34 +205,88 @@ export function HubScreen({
             : 'pb-[max(1.75rem,env(safe-area-inset-bottom))]'
         }`}
       >
-        {/* Clean Single Mode Picker Bar — Keeps Homepage Uncluttered */}
-        <section className="mb-5">
+        {/* Clean 3-Card Top Dock: Ranked 1v1, Private Room, Game Modes */}
+        <section className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-6">
+          {/* 1. Dereceli 1v1 */}
+          <button
+            type="button"
+            onClick={() => onOpenRanked('modes')}
+            className="group flex flex-col justify-between rounded-2xl border border-emerald-500/40 hover:border-emerald-500/70 bg-gradient-to-br from-emerald-500/14 via-[#EAEDF1] to-[#EAEDF1] dark:from-emerald-500/14 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
+          >
+            <div className="flex items-center justify-between gap-1.5 w-full">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                <Shield className="h-4 w-4" />
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span>ELO</span>
+              </span>
+            </div>
+            <div className="mt-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-display text-sm sm:text-base font-bold truncate">
+                  {lang === 'en' ? 'Ranked 1v1' : 'Dereceli 1v1'}
+                </span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </div>
+              <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
+                {lang === 'en' ? 'Live ELO matchmaking' : 'Canlı ELO eşleşmesi'}
+              </p>
+            </div>
+          </button>
+
+          {/* 2. Özel Oda */}
+          <button
+            type="button"
+            onClick={() => onOpenParty('play')}
+            className="group flex flex-col justify-between rounded-2xl border border-indigo-500/40 hover:border-indigo-500/70 bg-gradient-to-br from-indigo-500/14 via-[#EAEDF1] to-[#EAEDF1] dark:from-indigo-500/14 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
+          >
+            <div className="flex items-center justify-between gap-1.5 w-full">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/20 text-indigo-700 dark:text-indigo-300">
+                <Users className="h-4 w-4" />
+              </div>
+              <span className="rounded-full bg-indigo-500/15 px-2 py-0.5 text-[10px] font-bold text-indigo-800 dark:text-indigo-300">
+                1v1
+              </span>
+            </div>
+            <div className="mt-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-display text-sm sm:text-base font-bold truncate">
+                  {lang === 'en' ? 'Private Room' : 'Özel Oda'}
+                </span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-indigo-600 dark:text-indigo-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </div>
+              <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
+                {lang === 'en' ? 'Duel with a friend' : 'Arkadaşınla kapış'}
+              </p>
+            </div>
+          </button>
+
+          {/* 3. Oyun Modları (Opens all special & live modes) */}
           <button
             type="button"
             onClick={() => setModesOpen(true)}
-            className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-zinc-400/45 dark:border-zinc-800 hover:border-zinc-500/80 dark:hover:border-zinc-600 bg-[#EAEDF1] dark:bg-[#111113] px-4 py-3.5 text-left transition-all active:scale-[0.995]"
+            className="group col-span-2 sm:col-span-1 flex flex-col justify-between rounded-2xl border border-amber-500/40 hover:border-amber-500/70 bg-gradient-to-br from-amber-500/14 via-[#EAEDF1] to-[#EAEDF1] dark:from-amber-500/14 dark:via-[#111113] dark:to-[#111113] p-3.5 text-left transition-all active:scale-[0.99]"
           >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">
-                <Gamepad2 className="h-5 w-5" />
+            <div className="flex items-center justify-between gap-1.5 w-full">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                <LayoutGrid className="h-4 w-4" />
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-display text-sm sm:text-base font-bold">
-                    {lang === 'en' ? 'Select Mode' : 'Mod Seç'}
-                  </span>
-                  <span className="rounded-full bg-zinc-900/10 dark:bg-white/10 px-2 py-0.5 text-[10px] font-bold text-zinc-700 dark:text-zinc-300">
-                    {lang === 'en' ? '7 Modes' : '7 Mod'}
-                  </span>
-                </div>
-                <p className="text-xs text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
-                  {lang === 'en'
-                    ? 'Ranked 1v1, Private Room, Battle Royale, Score Rush, King of the Hill & more'
-                    : 'Dereceli 1v1, Özel Oda, Battle Royale, Skor Yarışı, Tepenin Kralı ve fazlası'}
-                </p>
-              </div>
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                {lang === 'en' ? '5 Modes' : '5 Mod'}
+              </span>
             </div>
-            <ChevronRight className="h-5 w-5 shrink-0 text-zinc-400 group-hover:text-zinc-900 dark:group-hover:text-white group-hover:translate-x-0.5 transition-all" />
+            <div className="mt-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-1">
+                <span className="font-display text-sm sm:text-base font-bold truncate">
+                  {lang === 'en' ? 'Game Modes' : 'Oyun Modları'}
+                </span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </div>
+              <p className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
+                {lang === 'en' ? 'Arenas, Battle Royale & Cups' : 'Arenalar, Battle Royale & Kupalar'}
+              </p>
+            </div>
           </button>
         </section>
 
@@ -449,8 +505,8 @@ export function HubScreen({
                   className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Gamepad2 className="h-4 w-4 text-amber-500" />
-                    <span>{lang === 'en' ? 'Select Mode (7)' : 'Mod Seç (7)'}</span>
+                    <LayoutGrid className="h-4 w-4 text-amber-500" />
+                    <span>{lang === 'en' ? 'Game Modes' : 'Oyun Modları'}</span>
                   </span>
                   <ChevronRight className="h-4 w-4 text-zinc-400" />
                 </button>
@@ -544,11 +600,10 @@ export function HubScreen({
         </div>
       )}
 
-      {/* Unified Mode Picker Modal */}
+      {/* Unified Game Modes Modal */}
       {modesOpen && (
         <ModePickerModal
           onClose={() => setModesOpen(false)}
-          onOpenRanked={onOpenRanked}
           onOpenParty={onOpenParty}
           onOpenLive={onOpenLive}
           onOpenKoth={onOpenKoth}
