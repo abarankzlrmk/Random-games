@@ -66,6 +66,7 @@ import { formatRelativeTime } from '../utils/storage';
 interface PartyShellProps {
   initialRoomCode?: string;
   initialTab?: 'play' | 'history';
+  initialPreset?: 'battle-royale';
   muted: boolean;
   onToggleMute: () => void;
   onBackToHub: () => void;
@@ -79,6 +80,7 @@ const NEXT_GAME_MICRO_PAUSE_MS = 500;
 export function PartyShell({
   initialRoomCode,
   initialTab = 'play',
+  initialPreset,
   muted,
   onToggleMute,
   onBackToHub,
@@ -101,9 +103,13 @@ export function PartyShell({
   const [connecting, setConnecting] = useState(false);
   const [onlineRoom, setOnlineRoom] = useState(false);
   const [players, setPlayers] = useState<PartyPlayer[]>([]);
-  const [settings, setSettings] = useState<PartyRoomSettings>(() => ({
-    ...DEFAULT_PARTY_SETTINGS,
-  }));
+  const [settings, setSettings] = useState<PartyRoomSettings>(() =>
+    initialPreset === 'battle-royale'
+      ? createPresetSettings('battle-royale')
+      : { ...DEFAULT_PARTY_SETTINGS }
+  );
+  const [brEliminatedBanner, setBrEliminatedBanner] = useState<string | null>(null);
+  const autoBrInitRef = useRef(false);
   const [matchConfig, setMatchConfig] = useState<PartyMatchConfig | null>(null);
   const [roundIdx, setRoundIdx] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -274,8 +280,15 @@ export function PartyShell({
   useEffect(() => {
     if (initialRoomCode && screen === 'entry') {
       void connectRoom(initialRoomCode, false);
+    } else if (initialPreset === 'battle-royale' && screen === 'entry' && !autoBrInitRef.current) {
+      autoBrInitRef.current = true;
+      void connectRoom(generateRoomCode(), true).then(() => {
+        clientRef.current?.addBotPlayer('CyberBot_1');
+        clientRef.current?.addBotPlayer('VortexBot_2');
+        clientRef.current?.addBotPlayer('NeonBot_3');
+      });
     }
-  }, [initialRoomCode, screen, connectRoom]);
+  }, [initialRoomCode, initialPreset, screen, connectRoom]);
 
   useEffect(() => {
     return () => {
@@ -440,7 +453,7 @@ export function PartyShell({
         arcadeAudio.playNewRecord();
         if (clientRef.current) {
           for (const p of clientRef.current.getPlayers()) {
-            if (p.isBot && !p.finishedMatch) {
+            if (p.isBot && !p.finishedMatch && !p.eliminated) {
               const botGame = gameId;
               const finalBotScore = Math.max(
                 p.roundScore,
@@ -464,6 +477,48 @@ export function PartyShell({
         }
         setScreen('podium');
       } else {
+        // Battle Royale per-round knockout check
+        const isBR = Boolean(
+          matchConfig.settings.eliminationMode || matchConfig.settings.presetId === 'battle-royale'
+        );
+        if (isBR && clientRef.current) {
+          // Finalize bots' scores for this round before cutting lowest
+          for (const p of clientRef.current.getPlayers()) {
+            if (p.isBot && !p.eliminated && !(p.roundIndex === roundIdx && p.finishedRound)) {
+              const finalBotScore = Math.max(
+                p.roundScore,
+                botTargetsRef.current.get(`${p.id}-${roundIdx}`) ?? Math.floor(550 + Math.random() * 1900)
+              );
+              const delta = Math.max(0, finalBotScore - p.roundScore);
+              clientRef.current.updatePlayerProgress({
+                playerId: p.id,
+                roundIndex: roundIdx,
+                gameId,
+                roundScore: finalBotScore,
+                maxCombo: Math.max(2, Math.floor(finalBotScore / 260)),
+                durationMs: Math.max(3500, Math.floor(finalBotScore * 8)),
+                totalScore: p.totalScore + delta,
+                finishedRound: true,
+                finishedMatch: false,
+              });
+            }
+          }
+          const cut = clientRef.current.applyRoundElimination(roundIdx);
+          if (cut.eliminatedNames.length > 0) {
+            setBrEliminatedBanner(
+              lang === 'en'
+                ? `Eliminated: ${cut.eliminatedNames.join(', ')} (${cut.aliveCount} left)`
+                : `Elendi: ${cut.eliminatedNames.join(', ')} (${cut.aliveCount} kaldı)`
+            );
+            window.setTimeout(() => setBrEliminatedBanner(null), 2400);
+          }
+          if (cut.selfEliminated) {
+            engageGhostClickLock();
+            persistMatchToHistory(matchConfig, clientRef.current.getPlayers());
+            setScreen('podium');
+            return;
+          }
+        }
         // Brief ~500ms micro-pause over the arena so player registers score/fail before next game auto-starts!
         arcadeAudio.playStageClear();
         hasMatchStartedRef.current = true;
@@ -556,7 +611,7 @@ export function PartyShell({
       const client = clientRef.current;
       if (!client) return;
       for (const p of client.getPlayers()) {
-        if (!p.isBot) continue;
+        if (!p.isBot || p.eliminated) continue;
         const botKey = `${p.id}-${roundIdx}`;
         let target = botTargetsRef.current.get(botKey);
         if (target === undefined) {
@@ -1161,9 +1216,11 @@ export function PartyShell({
               <div
                 key={p.id}
                 className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 shrink-0 ${
-                  p.id === selfId
-                    ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold'
-                    : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+                  p.eliminated
+                    ? 'border-rose-500/35 bg-rose-500/10 text-rose-500/70 line-through opacity-60'
+                    : p.id === selfId
+                      ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold'
+                      : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
                 }`}
               >
                 <span className="font-mono-num opacity-70">#{idx + 1}</span>
@@ -1360,7 +1417,7 @@ export function PartyShell({
                       <span>{lang === 'en' ? 'Active Room Rules' : 'Aktif Oda Kuralları'}</span>
                     </span>
                     <span className="font-mono-num opacity-80">
-                      {settings.selectedGames.length}/10 {lang === 'en' ? 'pool' : 'havuz'}
+                      {settings.selectedGames.length}/{ALL_PARTY_GAME_IDS.length} {lang === 'en' ? 'pool' : 'havuz'}
                     </span>
                   </div>
                   <div className="mt-1 text-xs sm:text-sm font-bold text-[#18181B] dark:text-zinc-50">
@@ -1939,6 +1996,13 @@ export function PartyShell({
                 </div>
               </div>
             )}
+            {brEliminatedBanner && (
+              <div className="pointer-events-none fixed left-1/2 top-24 z-30 -translate-x-1/2">
+                <div className="rounded-full border border-rose-500/60 bg-rose-600/90 px-4 py-1.5 text-xs font-extrabold text-white shadow-xl backdrop-blur-sm animate-modal-in whitespace-nowrap">
+                  💀 {brEliminatedBanner}
+                </div>
+              </div>
+            )}
             {/* Brief non-blocking score/round flash (never pauses or blocks input) */}
             {roundFlash && (
               <div className="pointer-events-none fixed left-1/2 top-24 z-30 -translate-x-1/2">
@@ -1963,7 +2027,21 @@ export function PartyShell({
                 <Crown className="h-6 w-6" />
               </div>
               <h2 className="font-display text-2xl font-bold">
-                {lang === 'en' ? 'Match Podium' : 'Maç Sonucu'}
+                {matchConfig?.settings.eliminationMode
+                  ? sortedPlayers[0]?.id === selfId
+                    ? lang === 'en'
+                      ? 'Battle Royale Champion!'
+                      : 'Battle Royale Şampiyonu!'
+                    : sortedPlayers.find((p) => p.id === selfId)?.eliminated
+                      ? lang === 'en'
+                        ? 'Eliminated!'
+                        : 'Elendin!'
+                      : lang === 'en'
+                        ? 'Battle Royale Results'
+                        : 'Battle Royale Sonucu'
+                  : lang === 'en'
+                    ? 'Match Podium'
+                    : 'Maç Sonucu'}
               </h2>
               {matchConfig && (
                 <div className="mt-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400">

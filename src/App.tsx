@@ -60,6 +60,7 @@ export default function App() {
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [rankedInitialTab, setRankedInitialTab] = useState<'modes' | 'ladder' | 'history'>('modes');
   const [partyInitialTab, setPartyInitialTab] = useState<'play' | 'history'>('play');
+  const [partyInitialPreset, setPartyInitialPreset] = useState<'battle-royale' | undefined>(undefined);
   const [showNudge, setShowNudge] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
 
@@ -155,6 +156,7 @@ export default function App() {
           <PartyShell
             initialRoomCode={route.roomCode}
             initialTab={partyInitialTab}
+            initialPreset={partyInitialPreset}
             muted={profile.muted}
             onToggleMute={handleToggleMute}
             onBackToHub={() => goTo({ view: 'hub' })}
@@ -190,9 +192,10 @@ export default function App() {
             arcadeAudio.unlock();
             goTo({ view: 'gauntlet' });
           }}
-          onOpenParty={(tab = 'play') => {
+          onOpenParty={(tab = 'play', preset) => {
             arcadeAudio.unlock();
             setPartyInitialTab(tab);
+            setPartyInitialPreset(preset);
             goTo({ view: 'party' });
           }}
           onOpenRanked={(tab = 'modes') => {

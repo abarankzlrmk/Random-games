@@ -27,6 +27,7 @@ export interface PartyRoomSettings {
   sprintDurationSec: PartySprintDuration;
   sprintScoring: PartySprintScoring;
   seriesBestOf: PartySeriesMode;
+  eliminationMode?: boolean;
   presetId?: PartyPresetId;
 }
 
@@ -109,6 +110,7 @@ export function createPresetSettings(preset: Exclude<PartyPresetId, 'custom'>): 
       sprintDurationSec: 30,
       sprintScoring: 'best',
       seriesBestOf: 1,
+      eliminationMode: true,
       presetId: 'battle-royale',
     };
   }
@@ -208,6 +210,12 @@ export function formatRoomRuleSummary(settings: PartyRoomSettings, lang: 'tr' | 
     return `${countPrefix}${secLabel} · ${lifeText}${scoreText ? ` · ${scoreText}` : ''}`;
   }
 
+  if (settings.eliminationMode || settings.presetId === 'battle-royale') {
+    return lang === 'en'
+      ? `Battle Royale · ${settings.roundCount} Rounds · Knockout`
+      : `Battle Royale · ${settings.roundCount} Tur · Eleme`;
+  }
+
   const countLabel =
     lang === 'en'
       ? `${settings.roundCount} ${settings.roundCount === 1 ? 'Game' : 'Games'}`
@@ -235,6 +243,8 @@ export interface PartyPlayer {
   roundIndex: number;
   finishedRound: boolean;
   finishedMatch: boolean;
+  eliminated?: boolean;
+  eliminatedRound?: number;
   perGame: Partial<Record<GameId, DuelPlayerGameStat>>;
   perRound?: Record<number, DuelPlayerGameStat>;
 }
@@ -580,10 +590,50 @@ export class PartyRoomClient {
       p.roundIndex = 0;
       p.finishedRound = false;
       p.finishedMatch = false;
+      p.eliminated = false;
+      p.eliminatedRound = undefined;
       p.perGame = {};
       p.perRound = {};
     }
     this.emitPlayers();
+  }
+
+  /**
+   * Eliminates the lowest-scoring alive player after a Battle Royale round.
+   * Returns whether selfId was eliminated.
+   */
+  public applyRoundElimination(roundIndex: number): {
+    eliminatedNames: string[];
+    selfEliminated: boolean;
+    aliveCount: number;
+  } {
+    const alive = Array.from(this.playersMap.values()).filter((p) => !p.eliminated);
+    if (alive.length <= 2) {
+      return { eliminatedNames: [], selfEliminated: false, aliveCount: alive.length };
+    }
+    // Sort ascending by this round's score (tie-break by totalScore)
+    alive.sort((a, b) => {
+      const ra = a.perRound?.[roundIndex]?.score ?? a.roundScore;
+      const rb = b.perRound?.[roundIndex]?.score ?? b.roundScore;
+      return ra - rb || a.totalScore - b.totalScore;
+    });
+    const cutCount = alive.length >= 6 ? 2 : 1;
+    const toCut = alive.slice(0, cutCount);
+    const eliminatedNames: string[] = [];
+    let selfEliminated = false;
+    for (const victim of toCut) {
+      victim.eliminated = true;
+      victim.eliminatedRound = roundIndex + 1;
+      victim.finishedMatch = true;
+      eliminatedNames.push(victim.name);
+      if (victim.id === this.selfId) selfEliminated = true;
+    }
+    this.emitPlayers();
+    return {
+      eliminatedNames,
+      selfEliminated,
+      aliveCount: alive.length - toCut.length,
+    };
   }
 
   private clearFinishRetryTimers(): void {

@@ -54,7 +54,7 @@ interface HubScreenProps {
   onOpenDailyBoard: (tab: DailyBoardTab) => void;
   onOpenProfile: () => void;
   onOpenGauntlet: () => void;
-  onOpenParty: (tab?: 'play' | 'history') => void;
+  onOpenParty: (tab?: 'play' | 'history', preset?: 'battle-royale') => void;
   onOpenRanked: (tab?: 'modes' | 'ladder' | 'history') => void;
   onOpenCup: () => void;
   onToggleMute: () => void;
@@ -573,6 +573,18 @@ export function HubScreen({
                   <span className="flex items-center gap-2.5">
                     <History className="h-4 w-4 text-emerald-500" />
                     <span>{lang === 'en' ? 'Ranked Match History' : 'Dereceli Maç Geçmişi'}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(() => onOpenParty('play', 'battle-royale'))}
+                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Crown className="h-4 w-4 text-rose-500" />
+                    <span>{lang === 'en' ? 'Battle Royale (Knockout)' : 'Battle Royale (Eleme)'}</span>
                   </span>
                   <ChevronRight className="h-4 w-4 text-zinc-400" />
                 </button>
