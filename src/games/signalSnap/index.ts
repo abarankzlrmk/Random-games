@@ -19,6 +19,13 @@ import { isDarkTheme } from '../../context/ThemeContext';
 const ACCENT = '#ef4444';
 
 type RoundState = 'arming' | 'holding' | 'go' | 'result';
+type FakeKind = 'amber' | 'blackout';
+
+interface ScheduledFake {
+  triggerAt: number; // elapsed time inside 'holding' state
+  duration: number;
+  kind: FakeKind;
+}
 
 export function createSignalSnapGame(
   canvas: HTMLCanvasElement,
@@ -51,8 +58,10 @@ export function createSignalSnapGame(
   let litCount = 0;
   let lightTimer = 0;
   let holdTimer = 0;
+  let holdElapsed = 0;
   let fakeFlashTimer = 0;
-  let fakesUsed = 0;
+  let activeFakeKind: FakeKind = 'amber';
+  let scheduledFakes: ScheduledFake[] = [];
   let goElapsed = 0;
   let resultPause = 0;
   let lastReactionMs: number | null = null;
@@ -65,13 +74,73 @@ export function createSignalSnapGame(
     roundState = 'arming';
     litCount = 0;
     lightTimer = Math.max(0.15, 0.34 - diffFactor * 0.14 - overdrive * 0.05);
-    // Smoothly gets trickier: wider unpredictable hold timing as rounds progress
-    const minHold = Math.max(0.32, 0.58 - diffFactor * 0.2 - overdrive * 0.06);
-    const maxExtra = Math.max(0.8, 1.4 - diffFactor * 0.25 + (roundsCleared >= 10 ? 0.3 : 0));
-    holdTimer = minHold + Math.random() * maxExtra;
+    holdElapsed = 0;
     fakeFlashTimer = 0;
-    fakesUsed = 0;
+    activeFakeKind = 'amber';
+    scheduledFakes = [];
     goElapsed = 0;
+
+    // Schedule authentic F1 starting-grid mind games:
+    // mix of quick drops, long suspense red holds, multi-amber fakes (2-3x), and fake blackouts!
+    const roll = Math.random();
+    let totalHold: number;
+    let fakeCount = 0;
+
+    if (roundsCleared < 2) {
+      // First 2 rounds: clean warm-up with zero fakes
+      totalHold = 0.7 + Math.random() * 0.9;
+    } else {
+      const suspenseChance = Math.min(0.56, 0.28 + roundsCleared * 0.025 + diffFactor * 0.15);
+      const quickChance = 0.22;
+
+      if (roll < quickChance) {
+        // Sudden fast green right after 5 red lights — punishes relaxing!
+        totalHold = 0.36 + Math.random() * 0.28;
+        fakeCount = 0;
+      } else if (roll < quickChance + suspenseChance) {
+        // Long suspense red hold with 1, 2, or (at high rounds) 3 fakes!
+        const maxPossible = roundsCleared >= 10 ? 3 : roundsCleared >= 5 ? 2 : 1;
+        fakeCount =
+          maxPossible === 1
+            ? 1
+            : maxPossible === 2
+              ? Math.random() < 0.58
+                ? 2
+                : 1
+              : Math.random() < 0.38
+                ? 3
+                : Math.random() < 0.78
+                  ? 2
+                  : 1;
+        totalHold = 0.95 + fakeCount * (0.58 + Math.random() * 0.32) + Math.random() * 0.55;
+      } else {
+        // Classic deceptive wait (may hold long with 0 or 1 fake)
+        totalHold = 0.95 + Math.random() * 1.45;
+        fakeCount = Math.random() < 0.45 ? 1 : 0;
+      }
+    }
+
+    // Place scheduled fakes cleanly inside the hold window with safe gaps before green
+    if (fakeCount > 0) {
+      let cursor = 0.38 + Math.random() * 0.28;
+      const safeEnd = totalHold - 0.42;
+      for (let i = 0; i < fakeCount; i++) {
+        const dur = Math.max(0.16, 0.23 - diffFactor * 0.04);
+        if (cursor + dur > safeEnd) break;
+        const allowBlackout = roundsCleared >= 3;
+        const kind: FakeKind =
+          allowBlackout && Math.random() < 0.36 ? 'blackout' : 'amber';
+        scheduledFakes.push({ triggerAt: cursor, duration: dur, kind });
+        cursor += dur + 0.34 + Math.random() * 0.38;
+      }
+      // Guarantee enough red pause after the last fake so green never overlaps it
+      const lastFake = scheduledFakes[scheduledFakes.length - 1];
+      if (lastFake) {
+        totalHold = Math.max(totalHold, lastFake.triggerAt + lastFake.duration + 0.36 + Math.random() * 0.42);
+      }
+    }
+
+    holdTimer = totalHold;
     // Smooth ramp from 740ms down to a fair, high-skill 235ms master ceiling
     deadlineSec = Math.max(
       0.235,
@@ -91,6 +160,9 @@ export function createSignalSnapGame(
     reactionTimes = [];
     roundState = 'arming';
     litCount = 0;
+    holdElapsed = 0;
+    fakeFlashTimer = 0;
+    scheduledFakes = [];
     particles.clear();
     texts.clear();
     hitStop.reset();
@@ -228,22 +300,21 @@ export function createSignalSnapGame(
       }
     } else if (roundState === 'holding') {
       holdTimer -= dt;
-      // Amber feints scale smoothly with tier (2 feints only in Tier 4+)
-      const maxFakes = difficulty.tier >= 4 || roundsCleared >= 18 ? 2 : 1;
-      const feintRate = 1.0 + diffFactor * 0.9 + overdrive * 0.45;
-      if (
-        fakesUsed < maxFakes &&
-        fakeFlashTimer <= 0 &&
-        (difficulty.tier >= 1 || roundsCleared >= 5) &&
-        holdTimer > 0.32 &&
-        holdTimer < 1.05 &&
-        Math.random() < dt * feintRate
-      ) {
-        fakesUsed += 1;
-        fakeFlashTimer = Math.max(0.17, 0.23 - diffFactor * 0.05);
-        arcadeAudio.playWarningTick(0.5);
+      holdElapsed += dt;
+
+      if (scheduledFakes.length > 0 && holdElapsed >= scheduledFakes[0].triggerAt) {
+        const fake = scheduledFakes.shift()!;
+        activeFakeKind = fake.kind;
+        fakeFlashTimer = fake.duration;
+        if (fake.kind === 'blackout') {
+          arcadeAudio.playTick();
+        } else {
+          arcadeAudio.playWarningTick(0.55);
+        }
       }
+
       if (holdTimer <= 0) {
+        fakeFlashTimer = 0;
         roundState = 'go';
         goElapsed = 0;
         arcadeAudio.playShot(difficulty.tier);
@@ -315,9 +386,13 @@ export function createSignalSnapGame(
       if (isGo) {
         fill = '#10b981';
         glow = '#10b981';
-      } else if (isFeint) {
+      } else if (isFeint && activeFakeKind === 'amber') {
         fill = '#f59e0b';
         glow = '#f59e0b';
+      } else if (isFeint && activeFakeKind === 'blackout') {
+        // Fake lights-out blink! All 5 lights go dark momentarily before snapping back to red
+        fill = dark ? '#1f2430' : '#d4d4d8';
+        glow = null;
       } else if (isLitRed) {
         fill = '#ef4444';
         glow = '#ef4444';
@@ -370,8 +445,18 @@ export function createSignalSnapGame(
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       if (isFeint) {
-        ctx.fillStyle = '#f59e0b';
-        ctx.fillText(isEn() ? 'HOLD! NOT GREEN!' : 'BEKLE! YEŞİL DEĞİL!', cx, statusY);
+        ctx.fillStyle = activeFakeKind === 'blackout' ? '#f43f5e' : '#f59e0b';
+        ctx.fillText(
+          activeFakeKind === 'blackout'
+            ? isEn()
+              ? 'FAKE BLACKOUT! WAIT FOR GREEN!'
+              : 'SAHTE SÖNME! YEŞİLİ BEKLE!'
+            : isEn()
+              ? 'HOLD! NOT GREEN!'
+              : 'BEKLE! YEŞİL DEĞİL!',
+          cx,
+          statusY
+        );
       } else if (roundState === 'result' && lastReactionMs !== null) {
         ctx.fillStyle = dark ? '#34d399' : '#059669';
         ctx.fillText(`${lastReactionMs} ms`, cx, statusY);
