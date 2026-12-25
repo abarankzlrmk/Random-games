@@ -249,6 +249,7 @@ export interface PartyPlayer {
   isHost: boolean;
   isBot?: boolean;
   inLobby?: boolean;
+  roomState?: 'lobby' | 'playing' | 'podium';
   disconnected?: boolean;
   totalScore: number;
   roundScore: number;
@@ -313,6 +314,7 @@ export class PartyRoomClient {
   private settings: PartyRoomSettings = { ...DEFAULT_PARTY_SETTINGS };
   private matchActive = false;
   private inLobby = true;
+  private roomState: 'lobby' | 'playing' | 'podium' = 'lobby';
   private currentMatchId: string | null = null;
   private lastSelfScorePayload: PartyScorePayload | null = null;
   private finishRetryTimers: number[] = [];
@@ -522,6 +524,7 @@ export class PartyRoomClient {
             name: this.selfName,
             isHost: this.isHost,
             inLobby: this.inLobby,
+            roomState: this.roomState,
             ...(this.isHost ? { settings: this.settings } : {}),
           });
           resolve();
@@ -653,6 +656,7 @@ export class PartyRoomClient {
       name: string;
       isHost: boolean;
       inLobby?: boolean;
+      roomState?: 'lobby' | 'playing' | 'podium';
       settings?: PartyRoomSettings;
     }>();
     const nextMap = new Map<string, PartyPlayer>();
@@ -681,6 +685,7 @@ export class PartyRoomClient {
         name: meta.name || 'Player',
         isHost: Boolean(meta.isHost),
         inLobby: meta.inLobby ?? true,
+        roomState: meta.roomState ?? (meta.inLobby === false ? 'playing' : 'lobby'),
         disconnected: false,
         totalScore: prev?.totalScore ?? 0,
         roundScore: prev?.roundScore ?? 0,
@@ -776,6 +781,7 @@ export class PartyRoomClient {
     this.clearDisconnectTimers();
     this.matchActive = true;
     this.inLobby = false;
+    this.roomState = 'playing';
     this.currentMatchId = config.matchId;
     this.lastSelfScorePayload = null;
     if (this.channel) {
@@ -784,6 +790,7 @@ export class PartyRoomClient {
         name: this.selfName,
         isHost: this.isHost,
         inLobby: false,
+        roomState: 'playing',
         ...(this.isHost ? { settings: this.settings } : {}),
       });
     }
@@ -810,11 +817,27 @@ export class PartyRoomClient {
     this.resetPlayersForMatch();
   }
 
+  public setRoomState(nextState: 'lobby' | 'playing' | 'podium'): void {
+    this.roomState = nextState;
+    this.inLobby = nextState === 'lobby';
+    if (this.channel) {
+      void this.channel.track({
+        id: this.selfId,
+        name: this.selfName,
+        isHost: this.isHost,
+        inLobby: this.inLobby,
+        roomState: this.roomState,
+        ...(this.isHost ? { settings: this.settings } : {}),
+      });
+    }
+  }
+
   public returnToLobby(): void {
     this.clearFinishRetryTimers();
     this.clearDisconnectTimers();
     this.matchActive = false;
     this.inLobby = true;
+    this.roomState = 'lobby';
     this.currentMatchId = null;
     this.lastSelfScorePayload = null;
     if (this.channel) {
@@ -825,6 +848,7 @@ export class PartyRoomClient {
         name: this.selfName,
         isHost: this.isHost,
         inLobby: true,
+        roomState: 'lobby',
         ...(this.isHost ? { settings: this.settings } : {}),
       });
     }

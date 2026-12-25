@@ -484,7 +484,21 @@ export function RankedArenaShell({
         return;
       }
       void sendDuelHeartbeat(matchId).then((res) => {
-        if (!res.ok) return;
+        if (!res.ok) {
+          // Match may have just completed on the server — fetch immediately
+          void fetchDuelMatch(matchId).then(({ match: fresh }) => {
+            if (fresh && fresh.status === 'completed') {
+              setMatch(fresh);
+              if (playedOutcomeMatchIdRef.current !== fresh.id) {
+                playedOutcomeMatchIdRef.current = fresh.id;
+                if (fresh.winner_id === user.id) playDuelVictory();
+                else if (fresh.winner_id !== null) playDuelDefeat();
+              }
+              void refreshMyElo();
+            }
+          });
+          return;
+        }
         const oppIso = isMeP1 ? res.player2_last_seen_at : res.player1_last_seen_at;
         if (oppIso) {
           const ms = Date.parse(oppIso);

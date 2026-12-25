@@ -301,7 +301,12 @@ export function PartyShell({
   }, [initialRoomCode, initialIsHost, initialPreset, screen, connectRoom]);
 
   useEffect(() => {
+    const onPageHide = () => {
+      clientRef.current?.disconnect();
+    };
+    window.addEventListener('pagehide', onPageHide);
     return () => {
+      window.removeEventListener('pagehide', onPageHide);
       if (lockTimerRef.current) window.clearTimeout(lockTimerRef.current);
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
       if (advanceTimerRef.current !== null) window.clearTimeout(advanceTimerRef.current);
@@ -485,6 +490,7 @@ export function PartyShell({
           }
           persistMatchToHistory(matchConfig, clientRef.current.getPlayers());
         }
+        clientRef.current?.setRoomState('podium');
         setScreen('podium');
       } else {
         // Battle Royale per-round knockout check
@@ -526,7 +532,8 @@ export function PartyShell({
           if (cut.selfEliminated) {
             engageGhostClickLock();
             persistMatchToHistory(matchConfig, clientRef.current.getPlayers());
-            setScreen('podium');
+            clientRef.current?.setRoomState('podium');
+        setScreen('podium');
             return;
           }
         }
@@ -817,7 +824,14 @@ export function PartyShell({
   const handleSafeBack = useCallback(() => {
     if (screenRef.current === 'playing' && matchConfig && clientRef.current) {
       const gid = matchConfig.games[roundIdx] ?? 'razor-gap';
-      const curScore = myRoundScoreRef.current;
+      const isEndlessSprint =
+        matchConfig.settings.format === 'sprint' &&
+        matchConfig.settings.lifeRule === 'endless-retry';
+      const curScore = isEndlessSprint
+        ? matchConfig.settings.sprintScoring === 'cumulative'
+          ? sprintCumRef.current + myRoundScoreRef.current
+          : Math.max(sprintBestRef.current, myRoundScoreRef.current)
+        : myRoundScoreRef.current;
       const finalTotal = myTotalRef.current + curScore;
       clientRef.current.abandonMatch({
         roundIndex: roundIdx,
@@ -1546,7 +1560,12 @@ export function PartyShell({
                             ({t.youBadge})
                           </span>
                         )}
-                        {p.id !== selfId && !p.isBot && p.inLobby === false && (
+                        {p.id !== selfId && !p.isBot && p.roomState === 'playing' && (
+                          <span className="text-[10px] text-sky-600 dark:text-sky-400">
+                            ({lang === 'en' ? 'Playing' : 'Oynuyor'})
+                          </span>
+                        )}
+                        {p.id !== selfId && !p.isBot && p.roomState === 'podium' && (
                           <span className="text-[10px] text-amber-600 dark:text-amber-400">
                             ({lang === 'en' ? 'Podium' : 'Sonuçta'})
                           </span>
