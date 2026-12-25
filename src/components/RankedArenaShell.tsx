@@ -61,6 +61,7 @@ const SPRINT_SECONDS = 30;
 const EXPAND_STEPS = [100, 200, 300, 500, 1000, 9999];
 const FORFEIT_POST_FINISH_SEC = 45;
 const FORFEIT_DISCONNECT_SEC = 20;
+const AFK_START_LIMIT_SEC = 15;
 
 export function RankedArenaShell({
   muted,
@@ -107,6 +108,10 @@ export function RankedArenaShell({
   const [waitCountdownSec, setWaitCountdownSec] = useState(FORFEIT_POST_FINISH_SEC);
   const [oppSilentSec, setOppSilentSec] = useState(0);
   const [claimingForfeit, setClaimingForfeit] = useState(false);
+  const [claimingHistoryId, setClaimingHistoryId] = useState<string | null>(null);
+  const [stageStarted, setStageStarted] = useState(false);
+  const [afkStartLeftSec, setAfkStartLeftSec] = useState(AFK_START_LIMIT_SEC);
+  const [afkTimedOut, setAfkTimedOut] = useState(false);
 
   const oppLastSeenMsRef = useRef<number>(Date.now());
   const finishedAtMsRef = useRef<number>(0);
@@ -274,6 +279,9 @@ export function RankedArenaShell({
       setWaitCountdownSec(FORFEIT_POST_FINISH_SEC);
       setOppSilentSec(0);
       setClaimingForfeit(false);
+      setStageStarted(false);
+      setAfkStartLeftSec(AFK_START_LIMIT_SEC);
+      setAfkTimedOut(false);
       setMatch(row);
       setStageIdx(0);
       setStageScore(0);
@@ -408,11 +416,28 @@ export function RankedArenaShell({
           else if (res.match.winner_id !== null) playDuelDefeat();
         }
         void refreshMyElo();
+        void loadRankedHistory(true);
       }
     }
-  }, [claimingForfeit, refreshMyElo, user]);
+  }, [claimingForfeit, loadRankedHistory, refreshMyElo, user]);
 
-  // Active match heartbeat (every 8s) so opponent knows we are connected
+  const handleClaimHistoryForfeit = useCallback(
+    async (matchId: string) => {
+      if (claimingHistoryId) return;
+      setClaimingHistoryId(matchId);
+      const res = await claimDuelForfeit(matchId);
+      setClaimingHistoryId(null);
+      if (res.match && res.match.status === 'completed') {
+        if (user && res.match.winner_id === user.id) playDuelVictory();
+        void refreshMyElo();
+        void loadRankedHistory(true);
+      }
+    },
+    [claimingHistoryId, loadRankedHistory, refreshMyElo, user]
+  );
+
+  // Active match heartbeat (every 8s) ONLY while tab is visible so backgrounded/AFK tabs
+  // trigger opponent disconnect protection cleanly instead of keeping zombie matches alive.
   useEffect(() => {
     if ((view !== 'playing' && view !== 'result') || !match || match.status !== 'active' || !user) {
       return;
@@ -420,6 +445,9 @@ export function RankedArenaShell({
     const matchId = match.id;
     const isMeP1 = match.player1_id === user.id;
     const ping = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return;
+      }
       void sendDuelHeartbeat(matchId).then((res) => {
         if (!res.ok) return;
         const oppIso = isMeP1 ? res.player2_last_seen_at : res.player1_last_seen_at;
@@ -431,10 +459,45 @@ export function RankedArenaShell({
         }
       });
     };
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') {
+        ping();
+        // Check if opponent already claimed forfeit while we were away
+        void fetchDuelMatch(matchId).then(({ match: fresh }) => {
+          if (fresh && fresh.status === 'completed') {
+            setMatch(fresh);
+            setView('result');
+            void refreshMyElo();
+          }
+        });
+      }
+    };
     ping();
     const id = window.setInterval(ping, 8000);
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, [match?.id, match?.status, match?.player1_id, refreshMyElo, user, view]);
+
+  // AFK Start-Screen Guard: player must start within 15s of match load or auto-forfeit with 0 score
+  useEffect(() => {
+    if (view !== 'playing' || !match || stageStarted) return;
+    setAfkStartLeftSec(AFK_START_LIMIT_SEC);
+    const id = window.setInterval(() => {
+      setAfkStartLeftSec((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(id);
+          setAfkTimedOut(true);
+          void finishMatchRef.current(0, { afk: true, reason: 'start_timeout' });
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
     return () => window.clearInterval(id);
-  }, [match?.id, match?.status, match?.player1_id, user, view]);
+  }, [match?.id, stageStarted, view]);
 
   // AFK / Disconnect grace countdown while waiting for opponent on result screen
   useEffect(() => {
@@ -543,6 +606,7 @@ export function RankedArenaShell({
       const inst = factory(canvas, {
         onStarted: () => {
           if (cancelled) return;
+          setStageStarted(true);
           if (match.mode === 'sprint') {
             setSprintStarted(true);
           }
@@ -627,6 +691,7 @@ export function RankedArenaShell({
 
       // Auto-start Marathon Stages 2 & 3 smoothly
       if (match.mode === 'marathon' && stageIdx > 0) {
+        setStageStarted(true);
         inst.triggerAction();
       }
 
@@ -660,16 +725,30 @@ export function RankedArenaShell({
     };
   }, [currentGame, currentGameId, gamesList.length, match?.id, match?.mode, match?.seed, stageIdx, view]);
 
+  // Leave active match cleanly (submits current score so match doesn't become a zombie)
+  const handleSafeBack = useCallback(() => {
+    if (viewRef.current === 'searching') {
+      void cancelSearch();
+      return;
+    }
+    if ((viewRef.current === 'playing' || viewRef.current === 'intermission') && matchRef.current) {
+      const currentTotal =
+        matchRef.current.mode === 'marathon'
+          ? accumulatedRef.current + stageScoreRef.current
+          : matchRef.current.mode === 'sprint'
+            ? Math.max(sprintBestRef.current, stageScoreRef.current)
+            : stageScoreRef.current;
+      void submitDuelResult(matchRef.current.id, currentTotal, { abandoned: true });
+    }
+    onBackToHub();
+  }, [cancelSearch, onBackToHub]);
+
   // Keyboard bindings
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.preventDefault();
-        if (viewRef.current === 'searching') {
-          void cancelSearch();
-        } else {
-          onBackToHub();
-        }
+        handleSafeBack();
         return;
       }
       if ((e.code === 'Space' || e.code === 'ArrowUp') && viewRef.current === 'playing') {
@@ -681,7 +760,7 @@ export function RankedArenaShell({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cancelSearch, onBackToHub]);
+  }, [handleSafeBack]);
 
   const isP1 = Boolean(match && user && match.player1_id === user.id);
   const myName = match ? (isP1 ? match.player1_name : match.player2_name) : username || '';
@@ -778,10 +857,7 @@ export function RankedArenaShell({
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-zinc-300/80 dark:border-white/[0.07] bg-[#E2E5EA]/90 dark:bg-[#0D0F14]/90 backdrop-blur-md px-3 sm:px-4 min-h-[58px] z-20">
         <button
           type="button"
-          onClick={() => {
-            if (view === 'searching') void cancelSearch();
-            else onBackToHub();
-          }}
+          onClick={handleSafeBack}
           aria-label={t.backToHub}
           title={t.backToHub}
           className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-300/60 dark:border-zinc-800 px-2.5 text-xs font-medium"
@@ -1320,24 +1396,54 @@ export function RankedArenaShell({
                                         : 'Maç hâlâ devam ediyor.'}
                                   </span>
                                   {myRowFinished && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setMatch(m);
-                                        setRivalLiveScore(oppRowScore ?? 0);
-                                        finishedAtMsRef.current = m.player1_id === user?.id
-                                          ? Date.parse(m.player1_finished_at || m.created_at) || Date.now()
-                                          : Date.parse(m.player2_finished_at || m.created_at) || Date.now();
-                                        oppLastSeenMsRef.current = m.player1_id === user?.id
-                                          ? Date.parse(m.player2_last_seen_at || m.created_at) || Date.now()
-                                          : Date.parse(m.player1_last_seen_at || m.created_at) || Date.now();
-                                        forfeitRequestedRef.current = false;
-                                        setView('result');
-                                      }}
-                                      className="rounded-md bg-sky-600 hover:bg-sky-500 text-white px-2.5 py-1 text-[11px] font-bold shrink-0"
-                                    >
-                                      {lang === 'en' ? 'Track Live Result' : 'Canlı Sonucu Gör'}
-                                    </button>
+                                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                      {(() => {
+                                        const oppLastSeen = Date.parse(
+                                          (meIsP1 ? m.player2_last_seen_at : m.player1_last_seen_at) || m.created_at
+                                        );
+                                        const myFinAt = Date.parse(
+                                          (meIsP1 ? m.player1_finished_at : m.player2_finished_at) || m.created_at
+                                        );
+                                        const nowMs = Date.now();
+                                        const canClaimForfeitNow =
+                                          !oppRowFinished &&
+                                          ((Number.isFinite(oppLastSeen) && nowMs - oppLastSeen >= FORFEIT_DISCONNECT_SEC * 1000) ||
+                                            (Number.isFinite(myFinAt) && nowMs - myFinAt >= FORFEIT_POST_FINISH_SEC * 1000));
+                                        return canClaimForfeitNow ? (
+                                          <button
+                                            type="button"
+                                            disabled={claimingHistoryId === m.id}
+                                            onClick={() => void handleClaimHistoryForfeit(m.id)}
+                                            className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 text-[11px] font-bold disabled:opacity-60"
+                                          >
+                                            {claimingHistoryId === m.id && (
+                                              <Loader2 className="h-3 w-3 animate-spin" />
+                                            )}
+                                            <span>
+                                              {lang === 'en' ? 'Claim Forfeit Win' : 'Hükmen Galibiyet Al'}
+                                            </span>
+                                          </button>
+                                        ) : null;
+                                      })()}
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setMatch(m);
+                                          setRivalLiveScore(oppRowScore ?? 0);
+                                          finishedAtMsRef.current = m.player1_id === user?.id
+                                            ? Date.parse(m.player1_finished_at || m.created_at) || Date.now()
+                                            : Date.parse(m.player2_finished_at || m.created_at) || Date.now();
+                                          oppLastSeenMsRef.current = m.player1_id === user?.id
+                                            ? Date.parse(m.player2_last_seen_at || m.created_at) || Date.now()
+                                            : Date.parse(m.player1_last_seen_at || m.created_at) || Date.now();
+                                          forfeitRequestedRef.current = false;
+                                          setView('result');
+                                        }}
+                                        className="rounded-md bg-sky-600 hover:bg-sky-500 text-white px-2.5 py-1 text-[11px] font-bold shrink-0"
+                                      >
+                                        {lang === 'en' ? 'Track Live Result' : 'Canlı Sonucu Gör'}
+                                      </button>
+                                    </div>
                                   )}
                                 </div>
                               )}
@@ -1504,6 +1610,24 @@ export function RankedArenaShell({
         {/* PLAYING CANVAS */}
         {view === 'playing' && match && (
           <div ref={containerRef} className="relative h-full w-full bg-[#0D0F14]">
+            {!stageStarted && (
+              <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2">
+                <div
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold shadow-lg backdrop-blur-sm whitespace-nowrap ${
+                    afkStartLeftSec <= 5
+                      ? 'border-rose-500/70 bg-rose-500/25 text-rose-100 animate-pulse'
+                      : 'border-amber-400/50 bg-zinc-950/80 text-amber-200'
+                  }`}
+                >
+                  <Timer className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    {lang === 'en'
+                      ? `Tap to start · AFK forfeit in ${afkStartLeftSec}s`
+                      : `Başlamak için dokun · ${afkStartLeftSec}sn AFK koruması`}
+                  </span>
+                </div>
+              </div>
+            )}
             <canvas
               key={`ranked-${match.id}-${stageIdx}-${currentGameId}`}
               ref={canvasRef}
@@ -1542,6 +1666,14 @@ export function RankedArenaShell({
         {view === 'result' && match && (
           <div className="flex min-h-full items-center justify-center p-4">
             <div className="w-full max-w-md rounded-2xl border border-zinc-300 dark:border-zinc-800 bg-white dark:bg-[#111113] p-6 text-center shadow-2xl animate-modal-in">
+              {afkTimedOut && (
+                <div className="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                  {lang === 'en'
+                    ? 'AFK protection triggered: you did not start within 15s (score recorded as 0).'
+                    : 'AFK koruması devreye girdi: 15sn içinde başlamadığın için skorun 0 olarak işlendi.'}
+                </div>
+              )}
+
               {match.status === 'completed' ? (
                 <>
                   <div
