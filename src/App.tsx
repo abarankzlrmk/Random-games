@@ -73,6 +73,7 @@ export default function App() {
   const [leaderboardTarget, setLeaderboardTarget] = useState<GameId | 'overall' | null>(null);
   const [dailyBoardTab, setDailyBoardTab] = useState<DailyBoardTab | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileInitialTab, setProfileInitialTab] = useState<'overview' | 'quests' | 'friends' | 'settings'>('overview');
   const [rankedInitialTab, setRankedInitialTab] = useState<'modes' | 'ladder' | 'history'>('modes');
   const [partyInitialTab, setPartyInitialTab] = useState<'play' | 'history'>('play');
   const [partyInitialPreset, setPartyInitialPreset] = useState<'battle-royale' | undefined>(undefined);
@@ -247,7 +248,10 @@ export default function App() {
           onPlayGame={handlePlayGame}
           onOpenLeaderboard={(id) => setLeaderboardTarget(id)}
           onOpenDailyBoard={(tab) => setDailyBoardTab(tab)}
-          onOpenProfile={() => setProfileModalOpen(true)}
+          onOpenProfile={(tab = 'overview') => {
+            setProfileInitialTab(tab);
+            setProfileModalOpen(true);
+          }}
           onOpenGauntlet={() => {
             arcadeAudio.unlock();
             goTo({ view: 'gauntlet' });
@@ -311,6 +315,7 @@ export default function App() {
         <Suspense fallback={null}>
           <ProfileModal
             open={profileModalOpen}
+            initialTab={profileInitialTab}
             onClose={() => setProfileModalOpen(false)}
             onInviteFriend={(friendId) => void handleInviteFriend(friendId)}
           />

@@ -44,7 +44,7 @@ interface HubScreenProps {
   onPlayGame: (id: GameId, mode?: GameMode) => void;
   onOpenLeaderboard: (id: GameId | 'overall') => void;
   onOpenDailyBoard: (tab: DailyBoardTab) => void;
-  onOpenProfile: () => void;
+  onOpenProfile: (tab?: 'overview' | 'quests' | 'friends' | 'settings') => void;
   onOpenGauntlet: () => void;
   onOpenParty: (tab?: 'play' | 'history', preset?: 'battle-royale') => void;
   onOpenRanked: (tab?: 'modes' | 'ladder' | 'history') => void;
@@ -465,7 +465,7 @@ export function HubScreen({
               {/* Compact Player Progress Card */}
               <button
                 type="button"
-                onClick={() => runMenuAction(onOpenProfile)}
+                onClick={() => runMenuAction(() => onOpenProfile('overview'))}
                 className="w-full rounded-2xl border border-zinc-400/40 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/70 p-3.5 text-left hover:border-zinc-500/60 dark:hover:border-zinc-700 transition-colors"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -570,7 +570,19 @@ export function HubScreen({
 
                 <button
                   type="button"
-                  onClick={() => runMenuAction(onOpenProfile)}
+                  onClick={() => runMenuAction(() => onOpenProfile('friends'))}
+                  className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Users className="h-4 w-4 text-emerald-500" />
+                    <span>{lang === 'en' ? 'Friends' : 'Arkadaşlar'}</span>
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-zinc-400" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => runMenuAction(() => onOpenProfile('overview'))}
                   className="flex w-full min-h-[44px] items-center justify-between rounded-xl px-3 text-xs font-semibold hover:bg-zinc-300/50 dark:hover:bg-zinc-800/70 transition-colors"
                 >
                   <span className="flex items-center gap-2.5">

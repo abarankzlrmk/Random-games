@@ -57,8 +57,11 @@ import {
 import { arcadeAudio } from '../utils/audio';
 import { formatNumber } from '../utils/format';
 
+export type ProfileTab = 'overview' | 'quests' | 'friends' | 'settings';
+
 interface ProfileModalProps {
   open: boolean;
+  initialTab?: ProfileTab;
   onClose: () => void;
   onInviteFriend?: (friendId: string, friendName: string) => void;
 }
@@ -132,12 +135,23 @@ function ReflexRadarSvg({
   );
 }
 
-export function ProfileModal({ open, onClose, onInviteFriend }: ProfileModalProps) {
+export function ProfileModal({
+  open,
+  initialTab = 'overview',
+  onClose,
+  onInviteFriend,
+}: ProfileModalProps) {
   const { t, lang } = useLanguage();
   const { user, username, userBestScores, openAuthModal, openAccountModal } = useAuth();
   const isSignedIn = Boolean(user && username);
 
-  const [tab, setTab] = useState<'overview' | 'quests' | 'friends' | 'settings'>('overview');
+  const [tab, setTab] = useState<ProfileTab>(initialTab);
+
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab);
+    }
+  }, [open, initialTab]);
   const [prefs, setPrefs] = useState(() => getUserPreferences());
   const [cosmetics, setCosmetics] = useState(() => getEquippedCosmetics());
   const [friends, setFriends] = useState<FriendSummary[]>([]);

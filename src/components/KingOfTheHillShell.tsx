@@ -13,6 +13,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { arcadeAudio } from '../utils/audio';
 import { formatNumber } from '../utils/format';
+import { formatCountdown } from '../utils/dailyChallenge';
 import {
   fetchLiveArenaLeaderboard,
   getCurrentKothSession,
@@ -49,12 +50,6 @@ function saveKothProgress(slotKey: string, best: number, runs: number): void {
   } catch {
     // ignore
   }
-}
-
-function formatMinSec(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 export function KingOfTheHillShell({
@@ -355,7 +350,7 @@ export function KingOfTheHillShell({
             }`}
           >
             <Timer className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-            <span>{formatMinSec(session.secRemaining)}</span>
+            <span>{formatCountdown(session.msRemaining)}</span>
           </span>
         </div>
 
@@ -442,8 +437,8 @@ export function KingOfTheHillShell({
                       </div>
                       <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
                         {lang === 'en'
-                          ? `Last run: ${formatNumber(lastRunScore, lang)} · ${formatMinSec(session.secRemaining)} left`
-                          : `Son tur: ${formatNumber(lastRunScore, lang)} · ${formatMinSec(session.secRemaining)} kaldı`}
+                          ? `Last run: ${formatNumber(lastRunScore, lang)} · ${formatCountdown(session.msRemaining)} left`
+                          : `Son tur: ${formatNumber(lastRunScore, lang)} · ${formatCountdown(session.msRemaining)} kaldı`}
                       </div>
                     </div>
 

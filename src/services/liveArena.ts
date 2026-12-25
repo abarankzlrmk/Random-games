@@ -213,26 +213,25 @@ export function getCurrentHourlyRushSlot(nowMs = Date.now()): {
 
 /**
  * Synchronized 1-Hour UTC session for King of the Hill (Tepenin Kralı).
- * Last 10 seconds of each 3600s hour is the Champion Intermission!
+ * Shares the exact same UTC hour boundary as Hourly Score Rush so both
+ * countdown timers stay locked down to the exact second.
  */
-export const KOTH_PLAY_SEC = 3590;
-export const KOTH_INTERMISSION_SEC = 10;
-export const KOTH_CYCLE_SEC = KOTH_PLAY_SEC + KOTH_INTERMISSION_SEC;
+export const KOTH_PLAY_SEC = 3600;
+export const KOTH_INTERMISSION_SEC = 0;
+export const KOTH_CYCLE_SEC = 3600;
 
 export function getCurrentKothSession(nowMs = Date.now()): {
   sessionId: number;
   slotKey: string;
   game: GameDefinition;
   phase: 'playing' | 'intermission';
+  msRemaining: number;
   secRemaining: number;
 } {
-  const totalSec = Math.floor(nowMs / 1000);
-  const sessionId = Math.floor(totalSec / KOTH_CYCLE_SEC);
-  const elapsedInCycle = totalSec % KOTH_CYCLE_SEC;
-  const isIntermission = elapsedInCycle >= KOTH_PLAY_SEC;
-  const secRemaining = isIntermission
-    ? KOTH_CYCLE_SEC - elapsedInCycle
-    : KOTH_PLAY_SEC - elapsedInCycle;
+  const sessionId = Math.floor(nowMs / 3_600_000);
+  const nextHourMs = (sessionId + 1) * 3_600_000;
+  const msRemaining = Math.max(0, nextHourMs - nowMs);
+  const secRemaining = Math.max(1, Math.ceil(msRemaining / 1000));
 
   const slotKey = `koth-h-${sessionId}`;
   const rng = createSeededRng(`reflexa-koth-hourly-${sessionId}`);
@@ -247,8 +246,9 @@ export function getCurrentKothSession(nowMs = Date.now()): {
     sessionId,
     slotKey,
     game,
-    phase: isIntermission ? 'intermission' : 'playing',
-    secRemaining: Math.max(1, secRemaining),
+    phase: 'playing',
+    msRemaining,
+    secRemaining,
   };
 }
 

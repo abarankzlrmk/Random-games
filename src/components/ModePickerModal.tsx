@@ -28,12 +28,6 @@ interface ModePickerModalProps {
 
 type ModeInfoId = 'rush' | 'koth' | 'gauntlet' | 'cup';
 
-function formatMinSec(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
 export function ModePickerModal({
   onClose,
   onOpenLive,
@@ -42,15 +36,18 @@ export function ModePickerModal({
   onOpenCup,
 }: ModePickerModalProps) {
   const { t, lang } = useLanguage();
-  const [rushSlot, setRushSlot] = useState(() => getCurrentHourlyRushSlot());
-  const [kothSession, setKothSession] = useState(() => getCurrentKothSession());
+  const [rushSlot, setRushSlot] = useState(() => getCurrentHourlyRushSlot(Date.now()));
+  const [kothSession, setKothSession] = useState(() => getCurrentKothSession(Date.now()));
   const [openInfo, setOpenInfo] = useState<ModeInfoId | null>(null);
 
   useEffect(() => {
-    const id = window.setInterval(() => {
-      setRushSlot(getCurrentHourlyRushSlot());
-      setKothSession(getCurrentKothSession());
-    }, 1000);
+    const sync = () => {
+      const now = Date.now();
+      setRushSlot(getCurrentHourlyRushSlot(now));
+      setKothSession(getCurrentKothSession(now));
+    };
+    sync();
+    const id = window.setInterval(sync, 1000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -210,7 +207,7 @@ export function ModePickerModal({
                             {lang === 'en' ? 'King of the Hill' : 'Tepenin Kralı'}
                           </span>
                           <span className="rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
-                            {formatMinSec(kothSession.secRemaining)}
+                            {formatCountdown(kothSession.msRemaining)}
                           </span>
                         </div>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
