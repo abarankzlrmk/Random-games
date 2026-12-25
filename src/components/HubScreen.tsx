@@ -291,13 +291,13 @@ export function HubScreen({
                 <Radio className="h-4 w-4 animate-pulse" />
               </div>
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                <span>1S · {countdown}</span>
+                <span>{lang === 'en' ? '1H' : '1S'} · {countdown}</span>
               </span>
             </div>
             <div className="mt-2.5 min-w-0">
               <div className="flex items-center justify-between gap-1">
                 <span className="font-display text-sm sm:text-base font-bold truncate">
-                  Score Rush
+                  {lang === 'en' ? 'Score Rush' : 'Skor Yarışı'}
                 </span>
                 <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </div>
@@ -583,7 +583,7 @@ export function HubScreen({
                 >
                   <span className="flex items-center gap-2.5">
                     <Crown className="h-4 w-4 text-amber-500" />
-                    <span>{lang === 'en' ? 'King of the Hill (3m)' : 'Tepenin Kralı (3dk)'}</span>
+                    <span>{lang === 'en' ? 'King of the Hill (1h)' : 'Tepenin Kralı (1sa)'}</span>
                   </span>
                   <ChevronRight className="h-4 w-4 text-zinc-400" />
                 </button>

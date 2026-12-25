@@ -25,10 +25,32 @@ interface KingOfTheHillShellProps {
   onBackToHub: () => void;
 }
 
+const KOTH_STORAGE_KEY = 'reflexa_koth_hourly_v1';
+
+function loadKothProgress(slotKey: string): { best: number; runs: number } {
+  try {
+    const raw = localStorage.getItem(KOTH_STORAGE_KEY);
+    if (!raw) return { best: 0, runs: 0 };
+    const parsed = JSON.parse(raw) as { slotKey?: string; best?: number; runs?: number };
+    if (parsed.slotKey !== slotKey) return { best: 0, runs: 0 };
+    return { best: Number(parsed.best) || 0, runs: Number(parsed.runs) || 0 };
+  } catch {
+    return { best: 0, runs: 0 };
+  }
+}
+
+function saveKothProgress(slotKey: string, best: number, runs: number): void {
+  try {
+    localStorage.setItem(KOTH_STORAGE_KEY, JSON.stringify({ slotKey, best, runs }));
+  } catch {
+    // ignore
+  }
+}
+
 function formatMinSec(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
 export function KingOfTheHillShell({
@@ -47,9 +69,10 @@ export function KingOfTheHillShell({
   const selfId = user?.id ? `u-${user.id}` : fallbackId;
   const selfName = username || (lang === 'en' ? 'Guest' : 'Misafir');
 
-  const [bestRun, setBestRun] = useState(0);
+  const initialSaved = useMemo(() => loadKothProgress(session.slotKey), [session.slotKey]);
+  const [bestRun, setBestRun] = useState(initialSaved.best);
   const [runScore, setRunScore] = useState(0);
-  const [runsCount, setRunsCount] = useState(0);
+  const [runsCount, setRunsCount] = useState(initialSaved.runs);
   const [isPlaying, setIsPlaying] = useState(false);
   const [players, setPlayers] = useState<LiveSessionPlayer[]>([]);
   const [lastRunScore, setLastRunScore] = useState<number | null>(null);
@@ -87,8 +110,13 @@ export function KingOfTheHillShell({
     return () => window.clearInterval(id);
   }, []);
 
-  // Connect to current 3-min session Presence channel
+  // Connect to current 1-hour session Presence channel
   useEffect(() => {
+    const saved = loadKothProgress(session.slotKey);
+    bestRunRef.current = saved.best;
+    runsRef.current = saved.runs;
+    setBestRun(saved.best);
+    setRunsCount(saved.runs);
     const client = new LiveSessionClient(
       'reflexa-koth',
       session.slotKey,
@@ -98,7 +126,7 @@ export function KingOfTheHillShell({
       (list) => setPlayers(list)
     );
     clientRef.current = client;
-    client.connect(0, 0);
+    client.connect(saved.best, saved.runs);
     return () => {
       client.disconnect();
       clientRef.current = null;
@@ -176,6 +204,7 @@ export function KingOfTheHillShell({
           const peak = Math.max(bestRunRef.current, sc);
           bestRunRef.current = peak;
           runsRef.current += 1;
+          saveKothProgress(session.slotKey, peak, runsRef.current);
           setBestRun(peak);
           setRunsCount(runsRef.current);
           setRunScore(0);
@@ -317,7 +346,7 @@ export function KingOfTheHillShell({
                 <Crown className="mx-auto h-12 w-12 text-amber-400" />
                 <div>
                   <div className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                    {lang === 'en' ? '3-MINUTE SESSION WINNER' : '3 DAKİKALIK SEANS KRALI'}
+                    {lang === 'en' ? 'HOURLY KING OF THE HILL' : 'SAATLİK TEPENİN KRALI'}
                   </div>
                   <h2 className="mt-1 font-display text-2xl font-black">
                     {king && king.primaryScore > 0 ? king.name : '—'}
@@ -354,7 +383,7 @@ export function KingOfTheHillShell({
                   <div className="w-full max-w-sm rounded-2xl border border-zinc-700 bg-[#111113] p-6 text-center text-white shadow-2xl animate-modal-in space-y-4">
                     <div>
                       <div className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                        {lang === 'en' ? 'Session Best Run' : 'Seans En İyi Skorun'}
+                        {lang === 'en' ? 'Hourly Best Run' : 'Saatlik En İyi Skorun'}
                       </div>
                       <div className="mt-1 font-mono-num text-4xl font-black">
                         {formatNumber(bestRun, lang)}
@@ -386,7 +415,7 @@ export function KingOfTheHillShell({
           <div className="flex items-center justify-between border-b border-zinc-300/70 dark:border-zinc-800 px-4 py-3">
             <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider">
               <Crown className="h-3.5 w-3.5 text-amber-500" />
-              <span>{lang === 'en' ? 'Session Best' : 'Seans En İyileri'}</span>
+              <span>{lang === 'en' ? 'Hourly Best' : 'Saatlik En İyiler'}</span>
             </div>
             <span className="inline-flex items-center gap-1 rounded-lg bg-zinc-200 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-800 px-2 py-1 font-mono-num text-xs font-bold">
               <Users className="h-3.5 w-3.5 text-amber-500" />

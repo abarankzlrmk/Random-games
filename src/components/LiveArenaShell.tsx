@@ -281,7 +281,7 @@ export function LiveArenaShell({
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/45 bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-300 shrink-0">
             <Radio className="h-3 w-3 animate-pulse" />
-            <span>SCORE RUSH</span>
+            <span>{lang === 'en' ? 'SCORE RUSH' : 'SKOR YARIŞI'}</span>
           </span>
           <span className="font-display text-sm sm:text-base font-bold truncate">
             {gt.title}
