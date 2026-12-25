@@ -225,6 +225,11 @@ export default function App() {
       ) : route.view === 'party' ? (
         <Suspense fallback={<RouteLoadingFallback />}>
           <PartyShell
+            key={
+              route.roomCode
+                ? `${route.roomCode}-${partyInitialIsHost ? 'h' : 'g'}`
+                : 'party-entry'
+            }
             initialRoomCode={route.roomCode}
             initialIsHost={partyInitialIsHost}
             initialTab={partyInitialTab}
