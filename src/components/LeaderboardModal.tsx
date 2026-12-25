@@ -110,21 +110,9 @@ export function LeaderboardModal({
   const [weeklyChampions, setWeeklyChampions] = useState<WeeklyChampionBadge[]>([]);
   const [showHallOfChampions, setShowHallOfChampions] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const pickerRef = useRef<HTMLDivElement | null>(null);
   const [dailyCountdown, setDailyCountdown] = useState(() =>
     formatCountdown(getMsUntilNextUtcMidnight())
   );
-
-  useEffect(() => {
-    if (!pickerOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
-        setPickerOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [pickerOpen]);
 
   useEffect(() => {
     if (period !== 'daily') return;
@@ -375,110 +363,44 @@ export function LeaderboardModal({
           </div>
         </div>
 
-        {/* Studio-Clean Single Control Bar: Custom Styled Game Picker Popover + Period Pills */}
+        {/* Studio-Clean Single Control Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0c0c0e] px-4 py-3">
-          {/* Custom Styled Picker Button + Popover */}
+          {/* Board / Game Selector Toggle Button */}
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <div ref={pickerRef} className="relative flex-1 sm:flex-initial min-w-0 sm:min-w-[230px]">
-              <button
-                type="button"
-                onClick={() => setPickerOpen((o) => !o)}
-                className="flex w-full min-h-[38px] items-center justify-between gap-2 rounded-xl border border-zinc-300 dark:border-zinc-700/90 bg-white dark:bg-zinc-900 hover:border-zinc-400 dark:hover:border-zinc-600 px-3 text-xs font-bold text-zinc-900 dark:text-zinc-100 transition-colors"
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  {showHallOfChampions ? (
-                    <Crown className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                  ) : isEloTab ? (
-                    <Shield className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                  ) : isOverall ? (
-                    <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                  ) : (
-                    <span
-                      className="h-2.5 w-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: selectedGame?.accent ?? '#f59e0b' }}
-                    />
-                  )}
-                  <span className="truncate">
-                    {showHallOfChampions
-                      ? lang === 'en'
-                        ? 'Hall of Champions'
-                        : 'Şampiyonlar Duvarı'
-                      : isEloTab && activeEloMode
-                        ? getEloTabLabel(activeEloMode)
-                        : isOverall
-                          ? t.overallTab
-                          : selectedText?.title}
-                  </span>
+            <button
+              type="button"
+              onClick={() => setPickerOpen((o) => !o)}
+              className={`flex w-full sm:w-auto sm:min-w-[240px] min-h-[38px] items-center justify-between gap-2.5 rounded-xl border px-3.5 text-xs font-bold transition-colors ${
+                pickerOpen
+                  ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950'
+                  : 'border-zinc-300 dark:border-zinc-700/90 bg-white dark:bg-zinc-900 hover:border-zinc-400 dark:hover:border-zinc-600 text-zinc-900 dark:text-zinc-100'
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                {isOverall ? (
+                  <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                ) : (
+                  <span
+                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: selectedGame?.accent ?? '#f59e0b' }}
+                  />
+                )}
+                <span className="truncate">
+                  {pickerOpen
+                    ? lang === 'en'
+                      ? 'Choose Game / Board'
+                      : 'Oyun veya Tablo Seç'
+                    : isOverall
+                      ? t.overallTab
+                      : selectedText?.title}
                 </span>
-                <ChevronDown
-                  className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${
-                    pickerOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              {pickerOpen && (
-                <div className="absolute left-0 top-[calc(100%+6px)] z-30 w-[min(90vw,360px)] rounded-2xl border border-zinc-300 dark:border-zinc-700/80 bg-white dark:bg-[#141418] p-2.5 shadow-2xl animate-modal-in">
-                  {/* Overall Board */}
-                  <div className="pb-2 border-b border-zinc-200 dark:border-zinc-800">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        selectGameOrOverallTab('overall');
-                        setPickerOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-bold transition-colors ${
-                        isOverall
-                          ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                          : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/80 text-zinc-700 dark:text-zinc-200'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 truncate">
-                        <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                        <span className="truncate">{t.overallTab}</span>
-                      </span>
-                      {isOverall && <Check className="h-3.5 w-3.5 shrink-0" />}
-                    </button>
-                  </div>
-
-                  {/* Games 2-Column Clean Grid */}
-                  <div className="pt-2">
-                    <div className="px-2 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                      {lang === 'en' ? 'Games' : 'Oyunlar'}
-                    </div>
-                    <div className="grid grid-cols-2 gap-1 max-h-[260px] overflow-y-auto pr-0.5">
-                      {games.map((g) => {
-                        const active = selectedTab === g.id;
-                        return (
-                          <button
-                            key={g.id}
-                            type="button"
-                            onClick={() => {
-                              selectGameOrOverallTab(g.id);
-                              setPickerOpen(false);
-                            }}
-                            className={`flex items-center justify-between gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-semibold transition-colors text-left ${
-                              active
-                                ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950'
-                                : 'hover:bg-zinc-100 dark:hover:bg-zinc-800/80 text-zinc-700 dark:text-zinc-300'
-                            }`}
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <span
-                                className="h-2 w-2 rounded-full shrink-0"
-                                style={{ backgroundColor: g.accent }}
-                              />
-                              <span className="truncate">{t.games[g.id].title}</span>
-                            </span>
-                            {active && <Check className="h-3 w-3 shrink-0" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 opacity-70 transition-transform ${
+                  pickerOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
           </div>
 
           {/* Timeframe Pills (only for Overall / Games) */}
@@ -521,8 +443,8 @@ export function LeaderboardModal({
           )}
         </div>
 
-        {/* Player summary strip (hidden while viewing Hall of Champions archive) */}
-        {!showHallOfChampions && (
+        {/* Player summary strip (hidden while picking game or viewing Hall of Champions) */}
+        {!showHallOfChampions && !pickerOpen && (
         <div className="flex items-center justify-between gap-3 bg-zinc-50 dark:bg-zinc-900/50 border-b border-zinc-200 dark:border-zinc-800 px-5 py-2.5 text-xs">
           <div className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400">
             <Award className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
@@ -576,9 +498,77 @@ export function LeaderboardModal({
         </div>
         )}
 
-        {/* Entries list */}
+        {/* Entries list OR Full-Width Scrollable Game Picker */}
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1.5">
-          {!isEloTab && showHallOfChampions ? (
+          {pickerOpen ? (
+            <div className="space-y-4 py-1 animate-modal-in">
+              {/* Featured Overall Board Card */}
+              <button
+                type="button"
+                onClick={() => {
+                  selectGameOrOverallTab('overall');
+                  setPickerOpen(false);
+                }}
+                className={`flex w-full items-center justify-between gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+                  isOverall
+                    ? 'border-amber-500/60 bg-amber-500/12 text-amber-900 dark:text-amber-200'
+                    : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 hover:border-amber-500/40 text-zinc-900 dark:text-zinc-100'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                    <Trophy className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold truncate">{t.overallTab}</div>
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                      {lang === 'en'
+                        ? 'Combined best scores across all games'
+                        : 'Tüm oyunlardaki en iyi skorların toplamı'}
+                    </div>
+                  </div>
+                </div>
+                {isOverall && <Check className="h-4 w-4 shrink-0 text-amber-500" />}
+              </button>
+
+              {/* Clean 2/3-Column Games Grid */}
+              <div>
+                <div className="px-1 pb-2 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                  {lang === 'en' ? `Individual Games (${games.length})` : `Oyun Skorları (${games.length})`}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {games.map((g) => {
+                    const active = selectedTab === g.id;
+                    const gt = t.games[g.id];
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => {
+                          selectGameOrOverallTab(g.id);
+                          setPickerOpen(false);
+                        }}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                          active
+                            ? 'border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-950 shadow-xs'
+                            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 hover:border-zinc-400 dark:hover:border-zinc-600 text-zinc-800 dark:text-zinc-200'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: g.accent }}
+                          />
+                          <span className="truncate text-xs font-semibold">{gt.title}</span>
+                        </span>
+                        {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : !isEloTab && showHallOfChampions ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-gradient-to-r from-amber-500/12 to-transparent px-3.5 py-2.5">
                 <div className="flex items-center gap-2">
