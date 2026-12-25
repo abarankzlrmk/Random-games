@@ -81,6 +81,7 @@ export default function App() {
   const [partyInitialIsHost, setPartyInitialIsHost] = useState(false);
   const [pendingFriendRequests, setPendingFriendRequests] = useState(0);
   const [incomingInvite, setIncomingInvite] = useState<DuelInvitePayload | null>(null);
+  const [afkNotice, setAfkNotice] = useState<string | null>(null);
   const [showNudge, setShowNudge] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
 
@@ -148,6 +149,22 @@ export default function App() {
       unsub();
     };
   }, [refreshPendingFriends, user?.id]);
+
+  // Auto-dismiss AFK notice banner after 9s
+  useEffect(() => {
+    if (!afkNotice) return;
+    const tid = window.setTimeout(() => setAfkNotice(null), 9000);
+    return () => window.clearTimeout(tid);
+  }, [afkNotice]);
+
+  const handleAfkKick = useCallback(
+    (msg: string) => {
+      setAfkNotice(msg);
+      setPartyInitialIsHost(false);
+      goTo({ view: 'hub' });
+    },
+    [goTo]
+  );
 
   // Auto-dismiss stale duel invite banner after 60s
   useEffect(() => {
@@ -250,6 +267,7 @@ export default function App() {
               setPartyInitialIsHost(false);
               goTo({ view: 'hub' });
             }}
+            onAfkKick={handleAfkKick}
           />
         </Suspense>
       ) : route.view === 'ranked' ? (
@@ -259,6 +277,7 @@ export default function App() {
             muted={profile.muted}
             onToggleMute={handleToggleMute}
             onBackToHub={() => goTo({ view: 'hub' })}
+            onAfkKick={handleAfkKick}
           />
         </Suspense>
       ) : route.view === 'cup' ? (
@@ -371,6 +390,21 @@ export default function App() {
             onInviteFriend={(friendId) => void handleInviteFriend(friendId)}
           />
         </Suspense>
+      )}
+      {afkNotice && !incomingInvite && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[88] w-[calc(100%-1.5rem)] max-w-md rounded-2xl border border-rose-500/45 bg-white/95 dark:bg-[#14161c]/95 backdrop-blur-md shadow-2xl px-4 py-3 flex items-center justify-between gap-3 animate-modal-in">
+          <div className="text-xs font-semibold text-rose-700 dark:text-rose-300 leading-snug">
+            {afkNotice}
+          </div>
+          <button
+            type="button"
+            onClick={() => setAfkNotice(null)}
+            aria-label={lang === 'en' ? 'Dismiss' : 'Kapat'}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       )}
       {incomingInvite && (
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[90] w-[calc(100%-1.5rem)] max-w-md rounded-2xl border border-emerald-500/40 bg-white/95 dark:bg-[#14161c]/95 backdrop-blur-md shadow-2xl px-4 py-3 flex items-center justify-between gap-3 animate-modal-in">

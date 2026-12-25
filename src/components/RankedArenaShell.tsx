@@ -58,6 +58,7 @@ interface RankedArenaShellProps {
   muted: boolean;
   onToggleMute: () => void;
   onBackToHub: () => void;
+  onAfkKick?: (msg: string) => void;
 }
 
 const SPRINT_SECONDS = 30;
@@ -72,6 +73,7 @@ export function RankedArenaShell({
   muted,
   onToggleMute,
   onBackToHub,
+  onAfkKick,
 }: RankedArenaShellProps) {
   const { t, lang } = useLanguage();
   const { user, username, openAuthModal } = useAuth();
@@ -550,7 +552,7 @@ export function RankedArenaShell({
     };
   }, [match?.id, match?.status, match?.player1_id, refreshMyElo, user, view]);
 
-  // AFK Start-Screen Guard: player must start within 15s of match load or auto-forfeit with 0 score
+  // AFK Start-Screen Guard: player must start within 15s of match load or auto-submit 0 and kick to menu
   useEffect(() => {
     if (view !== 'playing' || !match || stageStarted) return;
     setAfkStartLeftSec(AFK_START_LIMIT_SEC);
@@ -558,15 +560,27 @@ export function RankedArenaShell({
       setAfkStartLeftSec((prev) => {
         if (prev <= 1) {
           window.clearInterval(id);
+          const activeId = match.id;
+          // Clear matchRef so unmount cleanup does not double-submit
+          matchRef.current = null;
           setAfkTimedOut(true);
-          void finishMatchRef.current(0, { afk: true, reason: 'start_timeout' });
+          void submitDuelResult(activeId, 0, { afk: true, reason: 'start_timeout' });
+          const msg =
+            lang === 'en'
+              ? 'AFK timeout: returned to main menu because you did not start within 15s (score recorded as 0).'
+              : 'AFK zaman aşımı: 15sn içinde başlamadığın için ana menüye yönlendirildin (skor: 0).';
+          if (onAfkKick) {
+            onAfkKick(msg);
+          } else {
+            onBackToHub();
+          }
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [match?.id, stageStarted, view]);
+  }, [lang, match?.id, onAfkKick, onBackToHub, stageStarted, view]);
 
   // Disconnect-only AFK watch while waiting for opponent on result screen.
   // Never forfeits an actively playing opponent (even on 4-5+ min runs); only triggers
@@ -1415,11 +1429,23 @@ export function RankedArenaShell({
                       const myRowStats = (meIsP1 ? m.player1_stats_json : m.player2_stats_json) as {
                         stages?: Array<{ gameId: GameId; score: number }>;
                         attempts?: number;
+                        afk?: boolean;
+                        abandoned?: boolean;
                       } | null;
                       const oppRowStats = (meIsP1 ? m.player2_stats_json : m.player1_stats_json) as {
                         stages?: Array<{ gameId: GameId; score: number }>;
                         attempts?: number;
+                        afk?: boolean;
+                        abandoned?: boolean;
                       } | null;
+                      const myWasAfk = Boolean(myRowStats?.afk);
+                      const oppWasAfk = Boolean(oppRowStats?.afk);
+                      const forfeitLoserName =
+                        m.end_reason === 'forfeit'
+                          ? m.winner_id === user?.id
+                            ? oppRowName
+                            : username || (lang === 'en' ? 'You' : 'Sen')
+                          : null;
 
                       const isActive = m.status === 'active';
                       const isWin = m.status === 'completed' && m.winner_id === user?.id;
@@ -1507,6 +1533,23 @@ export function RankedArenaShell({
                                 <span className="rounded bg-zinc-200/80 dark:bg-zinc-800 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-600 dark:text-zinc-400">
                                   {modeBadge}
                                 </span>
+                                {myWasAfk && (
+                                  <span className="rounded border border-rose-500/40 bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                                    {lang === 'en' ? 'AFK: You' : 'AFK: Sen'}
+                                  </span>
+                                )}
+                                {oppWasAfk && (
+                                  <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                                    {lang === 'en' ? `AFK: ${oppRowName}` : `AFK: ${oppRowName}`}
+                                  </span>
+                                )}
+                                {!myWasAfk && !oppWasAfk && forfeitLoserName && (
+                                  <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                                    {lang === 'en'
+                                      ? `Timeout: ${forfeitLoserName}`
+                                      : `Zaman Aşımı: ${forfeitLoserName}`}
+                                  </span>
+                                )}
                               </div>
 
                               <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
@@ -1856,6 +1899,17 @@ export function RankedArenaShell({
                   {lang === 'en'
                     ? 'AFK protection triggered: you did not start within 15s (score recorded as 0).'
                     : 'AFK koruması devreye girdi: 15sn içinde başlamadığın için skorun 0 olarak işlendi.'}
+                </div>
+              )}
+              {Boolean(
+                (isP1
+                  ? (match.player2_stats_json as { afk?: boolean } | null)?.afk
+                  : (match.player1_stats_json as { afk?: boolean } | null)?.afk)
+              ) && (
+                <div className="mb-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                  {lang === 'en'
+                    ? `${oppName} went AFK (start timeout · score 0).`
+                    : `${oppName} AFK kaldı (zaman aşımı · skor 0).`}
                 </div>
               )}
 

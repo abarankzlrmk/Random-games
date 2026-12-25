@@ -73,6 +73,7 @@ interface PartyShellProps {
   muted: boolean;
   onToggleMute: () => void;
   onBackToHub: () => void;
+  onAfkKick?: (msg: string) => void;
 }
 
 const SPRINT_DURATIONS: PartySprintDuration[] = [15, 30, 45, 60];
@@ -89,6 +90,7 @@ export function PartyShell({
   muted,
   onToggleMute,
   onBackToHub,
+  onAfkKick,
 }: PartyShellProps) {
   const { t, lang } = useLanguage();
   const { user, username } = useAuth();
@@ -328,6 +330,8 @@ export function PartyShell({
         totalScore: p.id === selfId ? myTotalRef.current : p.totalScore,
         rank: idx + 1,
         finishedMatch: p.id === selfId || Boolean(p.isBot) ? true : Boolean(p.finishedMatch),
+        afk: Boolean(p.afk),
+        disconnected: Boolean(p.disconnected),
         perGame: p.id === selfId ? { ...myPerGameRef.current } : { ...p.perGame },
       }));
       mapped.sort((a, b) => b.totalScore - a.totalScore);
@@ -622,7 +626,7 @@ export function PartyShell({
     return () => window.clearInterval(id);
   }, [screen, roundIdx, roundStarted, matchConfig]);
 
-  // Private Room AFK Start-Screen Guard (15s when playing with human rivals)
+  // Private Room AFK Start-Screen Guard (15s when playing with human rivals -> kick to menu & log AFK)
   const hasHumanRivals = players.some((p) => p.id !== selfId && !p.isBot);
   useEffect(() => {
     if (screen !== 'playing' || !matchConfig || roundStarted || !hasHumanRivals) {
@@ -634,14 +638,35 @@ export function PartyShell({
       setAfkStartLeftSec((prev) => {
         if (prev <= 1) {
           window.clearInterval(id);
-          finishRoundRef.current(0, 0);
+          const gid = matchConfig.games[roundIdx] ?? 'razor-gap';
+          clientRef.current?.abandonMatch({
+            roundIndex: roundIdx,
+            gameId: gid,
+            roundScore: 0,
+            maxCombo: 0,
+            durationMs: 0,
+            totalScore: myTotalRef.current,
+            afk: true,
+          });
+          if (clientRef.current) {
+            persistMatchToHistory(matchConfig, clientRef.current.getPlayers());
+          }
+          const msg =
+            lang === 'en'
+              ? 'AFK timeout: returned to main menu because you did not start within 15s (score recorded as 0).'
+              : 'AFK zaman aşımı: 15sn içinde başlamadığın için ana menüye yönlendirildin (skor: 0).';
+          if (onAfkKick) {
+            onAfkKick(msg);
+          } else {
+            onBackToHub();
+          }
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [hasHumanRivals, matchConfig, roundIdx, roundStarted, screen]);
+  }, [hasHumanRivals, lang, matchConfig, onAfkKick, onBackToHub, persistMatchToHistory, roundIdx, roundStarted, screen]);
 
   // Realistic Bot simulation during active match
   useEffect(() => {
@@ -1109,6 +1134,22 @@ export function PartyShell({
                     <span className="truncate text-xs font-bold text-[#18181B] dark:text-zinc-100">
                       vs {rivalNames}
                     </span>
+                    {match.players
+                      .filter((p) => p.afk || p.disconnected)
+                      .map((p) => (
+                        <span
+                          key={`flag-${p.id}`}
+                          className="rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300"
+                        >
+                          {p.afk
+                            ? lang === 'en'
+                              ? `AFK: ${p.name}`
+                              : `AFK: ${p.name}`
+                            : lang === 'en'
+                              ? `Left: ${p.name}`
+                              : `Ayrıldı: ${p.name}`}
+                        </span>
+                      ))}
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
                     <span className="font-mono-num uppercase">#{match.roomCode}</span>
@@ -1157,6 +1198,16 @@ export function PartyShell({
                       >
                         <span className="font-mono-num opacity-70">#{p.rank}</span>
                         <span>{p.name}</span>
+                        {p.afk && (
+                          <span className="rounded bg-rose-500/15 px-1 py-0.2 text-[9px] font-extrabold text-rose-600 dark:text-rose-400">
+                            AFK
+                          </span>
+                        )}
+                        {!p.afk && p.disconnected && (
+                          <span className="rounded bg-zinc-500/15 px-1 py-0.2 text-[9px] font-extrabold text-zinc-500">
+                            {lang === 'en' ? 'LEFT' : 'AYRILDI'}
+                          </span>
+                        )}
                         <span className="font-mono-num font-bold">
                           {formatNumber(p.totalScore, lang)}
                         </span>
@@ -2307,7 +2358,12 @@ export function PartyShell({
                             {lang === 'en' ? `OUT R${p.eliminatedRound ?? '?'}` : `ELENDİ T${p.eliminatedRound ?? '?'}`}
                           </span>
                         )}
-                        {p.disconnected && (
+                        {p.afk && (
+                          <span className="rounded bg-rose-500/15 border border-rose-500/35 px-1.5 py-0.5 text-[10px] font-bold text-rose-500">
+                            {lang === 'en' ? 'AFK TIMEOUT' : 'AFK · ZAMAN AŞIMI'}
+                          </span>
+                        )}
+                        {!p.afk && p.disconnected && (
                           <span className="rounded bg-zinc-500/15 border border-zinc-500/35 px-1.5 py-0.5 text-[10px] font-bold text-zinc-500">
                             {lang === 'en' ? 'LEFT' : 'AYRILDI'}
                           </span>

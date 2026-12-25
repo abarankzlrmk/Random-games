@@ -18,6 +18,8 @@ export interface DuelPlayerRecord {
   totalScore: number;
   rank: number;
   finishedMatch?: boolean;
+  afk?: boolean;
+  disconnected?: boolean;
   perGame: Partial<Record<GameId, DuelPlayerGameStat>>;
 }
 
@@ -102,6 +104,8 @@ export function saveDuelMatchLocal(record: DuelMatchRecord): DuelMatchRecord[] {
               ? p.totalScore
               : Math.max(old.totalScore, p.totalScore),
           finishedMatch: Boolean(old.finishedMatch || p.finishedMatch),
+          afk: Boolean(old.afk || p.afk),
+          disconnected: Boolean(old.disconnected || p.disconnected),
           perGame: { ...old.perGame, ...p.perGame },
         });
       }

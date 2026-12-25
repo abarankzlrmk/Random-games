@@ -251,6 +251,7 @@ export interface PartyPlayer {
   inLobby?: boolean;
   roomState?: 'lobby' | 'playing' | 'podium';
   disconnected?: boolean;
+  afk?: boolean;
   totalScore: number;
   roundScore: number;
   roundIndex: number;
@@ -283,6 +284,7 @@ export interface PartyScorePayload {
   totalScore: number;
   finishedRound: boolean;
   finishedMatch: boolean;
+  afk?: boolean;
   perGame?: Partial<Record<GameId, DuelPlayerGameStat>>;
   perRound?: Record<number, DuelPlayerGameStat>;
 }
@@ -488,6 +490,7 @@ export class PartyRoomClient {
         p.totalScore = finishedMatch ? totalScore : Math.max(p.totalScore, totalScore);
         p.finishedRound = finishedRound;
         p.finishedMatch = finishedMatch;
+        if (incoming.afk) p.afk = true;
         if (incoming.perGame && typeof incoming.perGame === 'object') {
           p.perGame = { ...p.perGame, ...incoming.perGame };
         }
@@ -595,6 +598,7 @@ export class PartyRoomClient {
       p.roundIndex = 0;
       p.finishedRound = false;
       p.finishedMatch = false;
+      p.afk = false;
       p.eliminated = false;
       p.eliminatedRound = undefined;
       p.perGame = {};
@@ -913,6 +917,7 @@ export class PartyRoomClient {
     maxCombo: number;
     durationMs: number;
     totalScore: number;
+    afk?: boolean;
   }): void {
     this.updatePlayerProgress({
       playerId: this.selfId,
@@ -924,6 +929,7 @@ export class PartyRoomClient {
       totalScore: args.totalScore,
       finishedRound: true,
       finishedMatch: true,
+      afk: args.afk,
     });
   }
 
@@ -943,6 +949,8 @@ export class PartyRoomClient {
       isBot?: boolean;
       totalScore: number;
       finishedMatch?: boolean;
+      afk?: boolean;
+      disconnected?: boolean;
       perGame?: Partial<Record<GameId, DuelPlayerGameStat>>;
     }>
   ): void {
@@ -979,6 +987,8 @@ export class PartyRoomClient {
         p.totalScore = incomingScore;
         p.finishedMatch = p.finishedMatch || incomingFinished;
         p.finishedRound = p.finishedRound || incomingFinished;
+        if (rec.afk) p.afk = true;
+        if (rec.disconnected) p.disconnected = true;
         if (rec.perGame) {
           p.perGame = { ...p.perGame, ...rec.perGame };
         }
@@ -1000,6 +1010,7 @@ export class PartyRoomClient {
     totalScore: number;
     finishedRound: boolean;
     finishedMatch: boolean;
+    afk?: boolean;
   }): void {
     const p = this.playersMap.get(args.playerId);
     if (p) {
@@ -1013,6 +1024,7 @@ export class PartyRoomClient {
       p.totalScore = args.totalScore;
       p.finishedRound = args.finishedRound;
       p.finishedMatch = args.finishedMatch;
+      if (args.afk) p.afk = true;
       p.perGame = {
         ...p.perGame,
         [args.gameId]: stat,
