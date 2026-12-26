@@ -1,5 +1,15 @@
-import type { GameId } from '../types/arcade';
-import type { ChaosModifiers } from './chaos';
+import { getGameById } from '../games/gamesRegistry';
+import type { GameId, MiniGameInstance } from '../types/arcade';
+import { arcadeAudio } from './audio';
+import { resetChaosModifiers, setActiveChaosModifiers, type ChaosModifiers } from './chaos';
+import {
+  dispatchReplayKey,
+  dispatchReplayPointer,
+  installDeterministicClock,
+  isGameFastForwarding,
+  type DeterministicClockHandle,
+} from './gameClock';
+import { installScopedSeed } from './prng';
 
 export type ReplayInputEvent =
   | { t: number; k: 'act' }
@@ -7,7 +17,6 @@ export type ReplayInputEvent =
   | { t: number; k: 'pu'; nx: number; ny: number }
   | { t: number; k: 'kd'; code: string }
   | { t: number; k: 'ku'; code: string }
-  | { t: number; k: 'rs'; w: number; h: number }
   | { t: number; k: 'restart' };
 
 export interface SpectateSyncPayload {
@@ -17,8 +26,6 @@ export interface SpectateSyncPayload {
   streamId: string;
   gameId: GameId;
   seed: string;
-  simW: number;
-  simH: number;
   roundIndex: number;
   totalRounds: number;
   baseScore: number;
@@ -190,5 +197,139 @@ export function attachBroadcastInputRecorder(
 
   return () => {
     for (const fn of cleanups) fn();
+  };
+}
+
+export interface LiveSpectateStreamMeta {
+  streamId: string;
+  playerName: string;
+  gameId: GameId;
+  seed: string;
+  roundIndex: number;
+  totalRounds: number;
+  baseScore: number;
+  chaos?: ChaosModifiers | null;
+}
+
+/**
+ * Mounts the REAL mini-game engine directly onto the shell's existing full-screen `<canvas>`
+ * at native DPR and container dimensions in read-only `isSpectating` mode.
+ */
+export function mountLiveSpectateEngine(args: {
+  canvas: HTMLCanvasElement;
+  container: HTMLDivElement;
+  meta: LiveSpectateStreamMeta;
+  eventsByTickRef: { current: Map<number, ReplayInputEvent[]> };
+  targetTickRef: { current: number };
+  onLiveScore?: (totalScore: number, combo: number) => void;
+  onGameOver?: () => void;
+}): () => void {
+  const { canvas, container, meta, eventsByTickRef, targetTickRef, onLiveScore, onGameOver } = args;
+
+  let cancelled = false;
+  let inst: MiniGameInstance | null = null;
+  let stopLoop: (() => void) | null = null;
+  let ro: ResizeObserver | null = null;
+  let clock: DeterministicClockHandle | null = null;
+
+  arcadeAudio.unlock();
+
+  const restoreSeed = installScopedSeed(meta.seed);
+  setActiveChaosModifiers(meta.chaos ?? undefined);
+  clock = installDeterministicClock('replay');
+
+  let curW = Math.max(240, Math.round(container.getBoundingClientRect().width || canvas.clientWidth || 800));
+  let curH = Math.max(240, Math.round(container.getBoundingClientRect().height || canvas.clientHeight || 520));
+
+  const applyEventsAtTick = (tick: number) => {
+    if (!inst) return;
+    const list = eventsByTickRef.current.get(tick);
+    if (!list || list.length === 0) return;
+    eventsByTickRef.current.delete(tick);
+    for (const ev of list) {
+      if (ev.k === 'act') {
+        inst.triggerAction();
+      } else if (ev.k === 'pd') {
+        dispatchReplayPointer(canvas, 'pointerdown', ev.nx, ev.ny, curW, curH);
+      } else if (ev.k === 'pu') {
+        dispatchReplayPointer(window, 'pointerup', ev.nx, ev.ny, curW, curH);
+      } else if (ev.k === 'kd') {
+        dispatchReplayKey('keydown', ev.code);
+      } else if (ev.k === 'ku') {
+        dispatchReplayKey('keyup', ev.code);
+      } else if (ev.k === 'restart') {
+        inst.restart();
+      }
+    }
+  };
+
+  const game = getGameById(meta.gameId);
+  game
+    .loadFactory()
+    .then((factory) => {
+      if (cancelled || !clock) return;
+
+      const rect = container.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        curW = Math.max(240, Math.round(rect.width));
+        curH = Math.max(240, Math.round(rect.height));
+      }
+
+      inst = factory(canvas, {
+        onStarted: () => {},
+        onScoreChange: (sc, combo) => {
+          if (!cancelled && !isGameFastForwarding()) {
+            onLiveScore?.(meta.baseScore + sc, combo);
+          }
+        },
+        onGameOver: () => {
+          if (!cancelled) {
+            onGameOver?.();
+          }
+        },
+      });
+      inst.resize(curW, curH);
+
+      ro = new ResizeObserver(() => {
+        if (cancelled || !inst) return;
+        const r = container.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+          curW = Math.max(240, Math.round(r.width));
+          curH = Math.max(240, Math.round(r.height));
+          inst.resize(curW, curH);
+        }
+      });
+      ro.observe(container);
+
+      const catchingUp = targetTickRef.current > 15;
+      if (catchingUp) arcadeAudio.setSuppressed(true);
+      try {
+        applyEventsAtTick(0);
+      } finally {
+        if (catchingUp) arcadeAudio.setSuppressed(false);
+      }
+
+      stopLoop = clock.startReplayLoop({
+        getTargetTick: () => targetTickRef.current,
+        applyEventsAtTick,
+      });
+    })
+    .catch(() => {
+      // Transient chunk failure; next sync will recover
+    });
+
+  return () => {
+    cancelled = true;
+    ro?.disconnect();
+    stopLoop?.();
+    stopLoop = null;
+    inst?.destroy();
+    inst = null;
+    clock?.destroy();
+    clock = null;
+    restoreSeed();
+    resetChaosModifiers();
+    const ctx = canvas.getContext('2d');
+    ctx?.clearRect(0, 0, canvas.width, canvas.height);
   };
 }

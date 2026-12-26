@@ -59,21 +59,23 @@ import { getOrCreateGuestDisplayName, getOrCreateGuestSessionId } from '../utils
 import {
   attachBroadcastInputRecorder,
   createSpectateFeed,
+  mountLiveSpectateEngine,
   NATIVE_POINTER_GAMES,
   SPECTATE_DELTA_INTERVAL_MS,
   SPECTATE_EXPIRY_MS,
   SPECTATE_FINISH_FREEZE_MS,
   SPECTATE_HEARTBEAT_MS,
   SPECTATE_INPUT_THROTTLE_MS,
+  type LiveSpectateStreamMeta,
   type ReplayInputEvent,
   type SpectateFeed,
+  type SpectatePacket,
   type SpectateSyncPayload,
 } from '../utils/spectatorStream';
 import {
   installDeterministicClock,
   type DeterministicClockHandle,
 } from '../utils/gameClock';
-import { SpectatorView } from './SpectatorView';
 import { recordSpecialMilestone } from '../utils/progression';
 import {
   fetchDuelHistory,
@@ -154,12 +156,20 @@ export function PartyShell({
   const [expandedMatchId, setExpandedMatchId] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [resultLocked, setResultLocked] = useState(false);
-  // Live Spectator state (TETR.IO-style deterministic 60 FPS live engine mirror)
+  // Live Spectator state (in-place read-only engine mirror on the exact same full-screen canvas)
   const [spectateTargetId, setSpectateTargetId] = useState<string | null>(null);
+  const [spectateStreamMeta, setSpectateStreamMeta] = useState<LiveSpectateStreamMeta | null>(null);
+  const [spectateLiveScore, setSpectateLiveScore] = useState(0);
+  const [spectateLiveCombo, setSpectateLiveCombo] = useState(0);
+  const [spectateFrozen, setSpectateFrozen] = useState(false);
   const spectateFeedRef = useRef<SpectateFeed | null>(null);
   if (!spectateFeedRef.current) {
     spectateFeedRef.current = createSpectateFeed();
   }
+  const spectateStreamIdRef = useRef<string | null>(null);
+  const spectateEventsByTickRef = useRef<Map<number, ReplayInputEvent[]>>(new Map());
+  const spectateTargetTickRef = useRef<number>(0);
+  const lastResyncReqAtRef = useRef<number>(0);
   const spectatorsRef = useRef<Map<string, number>>(new Map());
   const spectateTargetRef = useRef<string | null>(null);
   spectateTargetRef.current = spectateTargetId;
@@ -167,8 +177,6 @@ export function PartyShell({
     streamId: string;
     gameId: GameId;
     seed: string;
-    simW: number;
-    simH: number;
     roundIndex: number;
     totalRounds: number;
     baseScore: number;
@@ -483,8 +491,6 @@ export function PartyShell({
         streamId: s.streamId,
         gameId: s.gameId,
         seed: s.seed,
-        simW: s.simW,
-        simH: s.simH,
         roundIndex: s.roundIndex,
         totalRounds: s.totalRounds,
         baseScore: s.baseScore,
@@ -585,6 +591,109 @@ export function PartyShell({
       clientRef.current?.sendSpectateStop(spectateTargetId);
     };
   }, [screen, spectateTargetId]);
+
+  // Subscribe to opponent's lightweight JSON input packets while spectating on the same full-screen canvas
+  useEffect(() => {
+    const feed = spectateFeedRef.current;
+    if (screen !== 'spectating' || !spectateTargetId || !feed) {
+      spectateStreamIdRef.current = null;
+      spectateEventsByTickRef.current.clear();
+      spectateTargetTickRef.current = 0;
+      setSpectateStreamMeta(null);
+      setSpectateLiveCombo(0);
+      setSpectateFrozen(false);
+      return;
+    }
+
+    spectateStreamIdRef.current = null;
+    spectateEventsByTickRef.current.clear();
+    spectateTargetTickRef.current = 0;
+    setSpectateStreamMeta(null);
+    setSpectateLiveScore(0);
+    setSpectateLiveCombo(0);
+    setSpectateFrozen(false);
+
+    const ingestSync = (pkt: SpectateSyncPayload) => {
+      const map = new Map<number, ReplayInputEvent[]>();
+      for (const ev of pkt.events) {
+        const arr = map.get(ev.t);
+        if (arr) arr.push(ev);
+        else map.set(ev.t, [ev]);
+      }
+      spectateEventsByTickRef.current = map;
+      spectateTargetTickRef.current = Math.max(0, pkt.upToTick);
+      spectateStreamIdRef.current = pkt.streamId;
+      setSpectateFrozen(false);
+      setSpectateLiveScore((prev) => Math.max(prev, pkt.score));
+      setSpectateLiveCombo(pkt.combo);
+      setSpectateStreamMeta({
+        streamId: pkt.streamId,
+        playerName: pkt.playerName,
+        gameId: pkt.gameId,
+        seed: pkt.seed,
+        roundIndex: pkt.roundIndex,
+        totalRounds: pkt.totalRounds,
+        baseScore: pkt.baseScore,
+        chaos: pkt.chaos ?? null,
+      });
+    };
+
+    const handlePacket = (pkt: SpectatePacket) => {
+      if (pkt.playerId !== spectateTargetId) return;
+      if (pkt.kind === 'sync') {
+        if (spectateStreamIdRef.current === pkt.streamId) {
+          spectateTargetTickRef.current = Math.max(spectateTargetTickRef.current, pkt.upToTick);
+          return;
+        }
+        ingestSync(pkt);
+        return;
+      }
+      if (spectateStreamIdRef.current !== pkt.streamId) {
+        const now = Date.now();
+        if (now - lastResyncReqAtRef.current > 1100) {
+          lastResyncReqAtRef.current = now;
+          clientRef.current?.sendSpectateRequest(spectateTargetId);
+        }
+        return;
+      }
+      const map = spectateEventsByTickRef.current;
+      for (const ev of pkt.events) {
+        const arr = map.get(ev.t);
+        if (arr) arr.push(ev);
+        else map.set(ev.t, [ev]);
+      }
+      spectateTargetTickRef.current = Math.max(spectateTargetTickRef.current, pkt.upToTick);
+      if (pkt.score > 0) setSpectateLiveScore((prev) => Math.max(prev, pkt.score));
+      setSpectateLiveCombo(pkt.combo);
+      if (pkt.alive === false) setSpectateFrozen(true);
+    };
+
+    const cached = feed.getLastSync(spectateTargetId);
+    if (cached) ingestSync(cached);
+
+    return feed.subscribe(handlePacket);
+  }, [screen, spectateTargetId]);
+
+  // Mount the REAL game engine directly onto our existing full-screen `<canvas>` in read-only spectate mode
+  useEffect(() => {
+    if (screen !== 'spectating' || !spectateStreamMeta) return;
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    return mountLiveSpectateEngine({
+      canvas,
+      container,
+      meta: spectateStreamMeta,
+      eventsByTickRef: spectateEventsByTickRef,
+      targetTickRef: spectateTargetTickRef,
+      onLiveScore: (total, combo) => {
+        setSpectateLiveScore((prev) => Math.max(prev, total));
+        setSpectateLiveCombo(combo);
+      },
+      onGameOver: () => setSpectateFrozen(true),
+    });
+  }, [screen, spectateStreamMeta]);
 
   // Live podium score reconciliation: request peer re-broadcast + poll authoritative DB merge
   // so both players always see the exact same final scores & winner even if a WebSocket packet dropped!
@@ -982,8 +1091,6 @@ export function PartyShell({
             streamId,
             gameId: gid,
             seed: roundSeed,
-            simW: initW,
-            simH: initH,
             roundIndex: roundIdx,
             totalRounds: matchConfig.games.length,
             baseScore: myTotalRef.current,
@@ -1102,18 +1209,11 @@ export function PartyShell({
           // Immediately push full sync if any spectator is already watching from previous round
           sendFullSyncRef.current();
 
-          let lastW = initW;
-          let lastH = initH;
           ro = new ResizeObserver(() => {
             if (cancelled) return;
             const r = container.getBoundingClientRect();
-            const nw = Math.max(240, Math.round(r.width));
-            const nh = Math.max(240, Math.round(r.height));
-            if (r.width > 0 && r.height > 0 && (Math.abs(nw - lastW) > 1 || Math.abs(nh - lastH) > 1)) {
-              lastW = nw;
-              lastH = nh;
-              inst.resize(nw, nh);
-              session.events.push({ t: clock.getTick(), k: 'rs', w: nw, h: nh });
+            if (r.width > 0 && r.height > 0) {
+              inst.resize(r.width, r.height);
             }
           });
           ro.observe(container);
@@ -2535,150 +2635,215 @@ export function PartyShell({
           </div>
         )}
 
-        {screen === 'playing' && (
-          <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#0D0F14]">
-            {!roundStarted && !loadingEngine && hasHumanRivals && (
-              <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2">
-                <div
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold shadow-lg backdrop-blur-sm whitespace-nowrap ${
-                    afkStartLeftSec <= 5
-                      ? 'border-rose-500/70 bg-rose-500/25 text-rose-100 animate-pulse'
-                      : 'border-amber-400/50 bg-zinc-950/80 text-amber-200'
-                  }`}
-                >
-                  <Timer className="h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    {lang === 'en'
-                      ? `Tap to start · AFK auto-end in ${afkStartLeftSec}s`
-                      : `Başlamak için dokun · ${afkStartLeftSec}sn AFK koruması`}
-                  </span>
-                </div>
-              </div>
-            )}
-            <canvas
-              key={`party-${roundIdx}-${currentRoundGame?.id ?? 'game'}`}
-              ref={canvasRef}
-              onPointerDown={(e) => {
-                if (!e.isPrimary) return;
-                if (e.pointerType === 'mouse' && e.button !== 0) return;
-                e.preventDefault();
-                if (performance.now() < swallowUntilRef.current) return;
-                if (screenRef.current === 'playing') {
-                  if (instanceRef.current) {
-                    const gidNow = currentRoundGame?.id;
-                    if (!gidNow || !NATIVE_POINTER_GAMES.has(gidNow)) {
-                      const s = replayBroadcastRef.current;
-                      if (s) {
-                        s.events.push({ t: s.getTick(), k: 'act' });
-                        flushDeltaRef.current();
-                      }
-                      instanceRef.current.triggerAction();
-                    }
-                  } else {
-                    pendingStartTapRef.current = true;
-                  }
-                }
-              }}
-              onClick={() => {
-                if (screenRef.current === 'playing' && !roundStartedRef.current) {
-                  if (instanceRef.current) {
-                    const s = replayBroadcastRef.current;
-                    if (s) s.events.push({ t: s.getTick(), k: 'act' });
-                    instanceRef.current.triggerAction();
-                  } else {
-                    pendingStartTapRef.current = true;
-                  }
-                }
-              }}
-              className="block h-full w-full touch-canvas cursor-pointer"
-            />
-            {loadingEngine && (
-              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/15">
-                <Loader2 className="h-6 w-6 animate-spin text-zinc-500 dark:text-zinc-300" />
-              </div>
-            )}
-            {matchConfig?.settings.chaosModifiers?.blackout && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 z-10"
-                style={{
-                  background:
-                    'radial-gradient(circle at 50% 48%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.08) 22%, rgba(0,0,0,0.72) 48%, rgba(0,0,0,0.92) 72%)',
-                }}
-              />
-            )}
-            {/* Brief 500ms micro-pause score / next-game badge (auto-advances, zero click required) */}
-            {roundPause && (
-              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/25">
-                <div className="inline-flex items-center gap-2.5 rounded-2xl border border-white/15 bg-zinc-950/85 px-4 py-2.5 text-white shadow-xl backdrop-blur-sm animate-modal-in">
-                  <span className="font-mono-num text-sm font-extrabold text-emerald-400">
-                    +{formatNumber(roundPause.score, lang)}
-                  </span>
-                  <span className="h-3.5 w-px bg-white/20" />
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold">
-                    <span
-                      className="h-2 w-2 rounded-full shrink-0"
-                      style={{ backgroundColor: roundPause.accent }}
-                    />
-                    <span>{roundPause.nextLabel}</span>
-                  </span>
-                </div>
-              </div>
-            )}
-            {brEliminatedBanner && (
-              <div className="pointer-events-none fixed left-1/2 top-24 z-30 -translate-x-1/2">
-                <div className="rounded-full border border-rose-500/60 bg-rose-600/90 px-4 py-1.5 text-xs font-extrabold text-white shadow-xl backdrop-blur-sm animate-modal-in whitespace-nowrap">
-                  💀 {brEliminatedBanner}
-                </div>
-              </div>
-            )}
-            {/* Brief non-blocking score/round flash (never pauses or blocks input) */}
-            {roundFlash && (
-              <div className="pointer-events-none fixed left-1/2 top-24 z-30 -translate-x-1/2">
-                <div
-                  className={`rounded-full border px-3.5 py-1 text-xs font-bold shadow-lg backdrop-blur-sm animate-modal-in whitespace-nowrap ${
-                    roundFlash.tone === 'rose'
-                      ? 'border-rose-400/60 bg-rose-500/20 text-rose-100'
-                      : 'border-indigo-400/60 bg-indigo-500/25 text-indigo-50'
-                  }`}
-                >
-                  {roundFlash.text}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+        {(screen === 'playing' || screen === 'spectating') && (() => {
+          const isSpectating = screen === 'spectating';
+          const activeRivals = isSpectating
+            ? sortedPlayers.filter(
+                (p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected
+              )
+            : [];
+          const activeTarget = isSpectating
+            ? activeRivals.find((p) => p.id === spectateTargetId) ?? activeRivals[0] ?? null
+            : null;
+          const specDisplayName = spectateStreamMeta?.playerName || activeTarget?.name || '';
+          const specDisplayScore = Math.max(spectateLiveScore, activeTarget?.totalScore ?? 0);
+          const blackoutOn = isSpectating
+            ? Boolean(spectateStreamMeta?.chaos?.blackout)
+            : Boolean(matchConfig?.settings.chaosModifiers?.blackout);
 
-        {screen === 'spectating' && (() => {
-          const activeRivals = sortedPlayers.filter(
-            (p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected
-          );
-          const activeTarget =
-            activeRivals.find((p) => p.id === spectateTargetId) ?? activeRivals[0] ?? null;
-          if (!activeTarget || !spectateFeedRef.current) return null;
           return (
-            <SpectatorView
-              targetId={activeTarget.id}
-              targetName={activeTarget.name}
-              targetScore={activeTarget.totalScore}
-              feed={spectateFeedRef.current}
-              onRequestSync={() => {
-                clientRef.current?.sendSpectateRequest(activeTarget.id);
-              }}
-              targets={activeRivals.map((r) => ({
-                id: r.id,
-                name: r.name,
-                score: r.totalScore,
-              }))}
-              selectedTargetId={activeTarget.id}
-              onSelectTarget={(nextId) => {
-                setSpectateTargetId(nextId);
-              }}
-              onShowResults={() => {
-                setSpectateTargetId(null);
-                setScreen('podium');
-              }}
-            />
+            <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#0D0F14]">
+              {!isSpectating && !roundStarted && !loadingEngine && hasHumanRivals && (
+                <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2">
+                  <div
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold shadow-lg backdrop-blur-sm whitespace-nowrap ${
+                      afkStartLeftSec <= 5
+                        ? 'border-rose-500/70 bg-rose-500/25 text-rose-100 animate-pulse'
+                        : 'border-amber-400/50 bg-zinc-950/80 text-amber-200'
+                    }`}
+                  >
+                    <Timer className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {lang === 'en'
+                        ? `Tap to start · AFK auto-end in ${afkStartLeftSec}s`
+                        : `Başlamak için dokun · ${afkStartLeftSec}sn AFK koruması`}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Minimal top floating pill when spectating in the exact same full-screen canvas */}
+              {isSpectating && activeTarget && (
+                <div className="absolute right-3 top-3 z-20 flex items-center gap-2 rounded-full border border-white/15 bg-zinc-950/75 pl-2.5 pr-1.5 py-1 text-white shadow-xl backdrop-blur-md max-w-[calc(100%-1.5rem)]">
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      spectateFrozen ? 'bg-amber-400' : 'bg-rose-500 animate-pulse'
+                    }`}
+                  />
+                  <Eye className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
+                  <span className="truncate max-w-[140px] sm:max-w-[200px] text-xs font-bold">
+                    {lang === 'en' ? `Spectating: ${specDisplayName}` : `İzleniyor: ${specDisplayName}`}
+                  </span>
+                  <span className="font-mono-num text-xs font-extrabold text-emerald-400 shrink-0">
+                    {formatNumber(specDisplayScore, lang)}
+                  </span>
+                  {spectateLiveCombo >= 2 && (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-300">
+                      <Flame className="h-2.5 w-2.5" />
+                      x{spectateLiveCombo}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSpectateTargetId(null);
+                      setScreen('podium');
+                    }}
+                    className="ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-white/12 hover:bg-white/22 px-2.5 py-1 text-[10px] font-bold text-zinc-100 transition-colors"
+                  >
+                    <span>{lang === 'en' ? 'Results' : 'Sonuç'}</span>
+                  </button>
+                </div>
+              )}
+
+              <canvas
+                key={
+                  isSpectating
+                    ? `party-spec-${spectateStreamMeta?.streamId ?? 'wait'}`
+                    : `party-${roundIdx}-${currentRoundGame?.id ?? 'game'}`
+                }
+                ref={canvasRef}
+                onPointerDown={
+                  isSpectating
+                    ? undefined
+                    : (e) => {
+                        if (!e.isPrimary) return;
+                        if (e.pointerType === 'mouse' && e.button !== 0) return;
+                        e.preventDefault();
+                        if (performance.now() < swallowUntilRef.current) return;
+                        if (screenRef.current === 'playing') {
+                          if (instanceRef.current) {
+                            const gidNow = currentRoundGame?.id;
+                            if (!gidNow || !NATIVE_POINTER_GAMES.has(gidNow)) {
+                              const s = replayBroadcastRef.current;
+                              if (s) {
+                                s.events.push({ t: s.getTick(), k: 'act' });
+                                flushDeltaRef.current();
+                              }
+                              instanceRef.current.triggerAction();
+                            }
+                          } else {
+                            pendingStartTapRef.current = true;
+                          }
+                        }
+                      }
+                }
+                onClick={
+                  isSpectating
+                    ? undefined
+                    : () => {
+                        if (screenRef.current === 'playing' && !roundStartedRef.current) {
+                          if (instanceRef.current) {
+                            const s = replayBroadcastRef.current;
+                            if (s) {
+                              s.events.push({ t: s.getTick(), k: 'act' });
+                              flushDeltaRef.current();
+                            }
+                            instanceRef.current.triggerAction();
+                          } else {
+                            pendingStartTapRef.current = true;
+                          }
+                        }
+                      }
+                }
+                className={`block h-full w-full ${
+                  isSpectating ? 'pointer-events-none select-none' : 'touch-canvas cursor-pointer'
+                }`}
+              />
+
+              {((!isSpectating && loadingEngine) || (isSpectating && !spectateStreamMeta)) && (
+                <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/10">
+                  <Loader2 className="h-6 w-6 animate-spin text-zinc-500 dark:text-zinc-300" />
+                </div>
+              )}
+
+              {blackoutOn && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-10"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 50% 48%, rgba(0,0,0,0) 0%, rgba(0,0,0,0.08) 22%, rgba(0,0,0,0.72) 48%, rgba(0,0,0,0.92) 72%)',
+                  }}
+                />
+              )}
+
+              {/* Multi-rival switcher ONLY when 2+ human rivals are still playing */}
+              {isSpectating && activeRivals.length > 1 && (
+                <div className="absolute bottom-4 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto no-scrollbar rounded-full border border-white/15 bg-zinc-950/75 px-2.5 py-1.5 shadow-xl backdrop-blur-md">
+                  {activeRivals.map((opt) => {
+                    const active = opt.id === activeTarget?.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSpectateTargetId(opt.id)}
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                          active
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-white/10 text-zinc-300 hover:bg-white/20 hover:text-white'
+                        }`}
+                      >
+                        <span className="truncate max-w-[90px]">{opt.name}</span>
+                        <span className="font-mono-num text-[10px] opacity-80">
+                          {formatNumber(opt.totalScore, lang)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Brief 500ms micro-pause score / next-game badge (auto-advances, zero click required) */}
+              {!isSpectating && roundPause && (
+                <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/25">
+                  <div className="inline-flex items-center gap-2.5 rounded-2xl border border-white/15 bg-zinc-950/85 px-4 py-2.5 text-white shadow-xl backdrop-blur-sm animate-modal-in">
+                    <span className="font-mono-num text-sm font-extrabold text-emerald-400">
+                      +{formatNumber(roundPause.score, lang)}
+                    </span>
+                    <span className="h-3.5 w-px bg-white/20" />
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold">
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: roundPause.accent }}
+                      />
+                      <span>{roundPause.nextLabel}</span>
+                    </span>
+                  </div>
+                </div>
+              )}
+              {!isSpectating && brEliminatedBanner && (
+                <div className="pointer-events-none fixed left-1/2 top-24 z-30 -translate-x-1/2">
+                  <div className="rounded-full border border-rose-500/60 bg-rose-600/90 px-4 py-1.5 text-xs font-extrabold text-white shadow-xl backdrop-blur-sm animate-modal-in whitespace-nowrap">
+                    💀 {brEliminatedBanner}
+                  </div>
+                </div>
+              )}
+              {/* Brief non-blocking score/round flash (never pauses or blocks input) */}
+              {!isSpectating && roundFlash && (
+                <div className="pointer-events-none fixed left-1/2 top-24 z-30 -translate-x-1/2">
+                  <div
+                    className={`rounded-full border px-3.5 py-1 text-xs font-bold shadow-lg backdrop-blur-sm animate-modal-in whitespace-nowrap ${
+                      roundFlash.tone === 'rose'
+                        ? 'border-rose-400/60 bg-rose-500/20 text-rose-100'
+                        : 'border-indigo-400/60 bg-indigo-500/25 text-indigo-50'
+                    }`}
+                  >
+                    {roundFlash.text}
+                  </div>
+                </div>
+              )}
+            </div>
           );
         })()}
 

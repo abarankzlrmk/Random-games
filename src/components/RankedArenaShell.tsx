@@ -35,12 +35,14 @@ import { installScopedSeed } from '../utils/prng';
 import {
   attachBroadcastInputRecorder,
   createSpectateFeed,
+  mountLiveSpectateEngine,
   NATIVE_POINTER_GAMES,
   SPECTATE_DELTA_INTERVAL_MS,
   SPECTATE_EXPIRY_MS,
   SPECTATE_FINISH_FREEZE_MS,
   SPECTATE_HEARTBEAT_MS,
   SPECTATE_INPUT_THROTTLE_MS,
+  type LiveSpectateStreamMeta,
   type ReplayInputEvent,
   type SpectateFeed,
   type SpectatePacket,
@@ -50,7 +52,6 @@ import {
   installDeterministicClock,
   type DeterministicClockHandle,
 } from '../utils/gameClock';
-import { SpectatorView } from './SpectatorView';
 import {
   claimDuelForfeit,
   fetchDuelMatch,
@@ -145,18 +146,23 @@ export function RankedArenaShell({
   const [stageStarted, setStageStarted] = useState(false);
   const [afkStartLeftSec, setAfkStartLeftSec] = useState(AFK_START_LIMIT_SEC);
   const [afkTimedOut, setAfkTimedOut] = useState(false);
-  // Live Spectator state (TETR.IO-style deterministic 60 FPS live engine mirror)
+  // Live Spectator state (in-place read-only engine mirror on the exact same full-screen canvas)
+  const [spectateStreamMeta, setSpectateStreamMeta] = useState<LiveSpectateStreamMeta | null>(null);
+  const [spectateLiveCombo, setSpectateLiveCombo] = useState(0);
+  const [spectateFrozen, setSpectateFrozen] = useState(false);
   const spectateFeedRef = useRef<SpectateFeed | null>(null);
   if (!spectateFeedRef.current) {
     spectateFeedRef.current = createSpectateFeed();
   }
+  const spectateStreamIdRef = useRef<string | null>(null);
+  const spectateEventsByTickRef = useRef<Map<number, ReplayInputEvent[]>>(new Map());
+  const spectateTargetTickRef = useRef<number>(0);
+  const lastResyncReqAtRef = useRef<number>(0);
   const spectatorActiveUntilRef = useRef<number>(0);
   const replayBroadcastRef = useRef<{
     streamId: string;
     gameId: GameId;
     seed: string;
-    simW: number;
-    simH: number;
     roundIndex: number;
     totalRounds: number;
     baseScore: number;
@@ -794,8 +800,6 @@ export function RankedArenaShell({
             streamId: `${match.id}-s${stageIdx}`,
             gameId: currentGameId,
             seed: stageSeed,
-            simW: initW,
-            simH: initH,
             roundIndex: stageIdx,
             totalRounds: gamesList.length,
             baseScore: match.mode === 'marathon' ? accumulatedRef.current : 0,
@@ -926,18 +930,11 @@ export function RankedArenaShell({
           stopBroadcastLoop = clock.startBroadcastLoop();
           sendFullSyncRef.current();
 
-          let lastW = initW;
-          let lastH = initH;
           ro = new ResizeObserver(() => {
             if (cancelled) return;
             const r = container.getBoundingClientRect();
-            const nw = Math.max(240, Math.round(r.width));
-            const nh = Math.max(240, Math.round(r.height));
-            if (r.width > 0 && r.height > 0 && (Math.abs(nw - lastW) > 1 || Math.abs(nh - lastH) > 1)) {
-              lastW = nw;
-              lastH = nh;
-              inst.resize(nw, nh);
-              session.events.push({ t: clock.getTick(), k: 'rs', w: nw, h: nh });
+            if (r.width > 0 && r.height > 0) {
+              inst.resize(r.width, r.height);
             }
           });
           ro.observe(container);
@@ -1024,8 +1021,6 @@ export function RankedArenaShell({
         streamId: s.streamId,
         gameId: s.gameId,
         seed: s.seed,
-        simW: s.simW,
-        simH: s.simH,
         roundIndex: s.roundIndex,
         totalRounds: s.totalRounds,
         baseScore: s.baseScore,
@@ -1100,6 +1095,109 @@ export function RankedArenaShell({
       duelSubRef.current?.sendSpectateStop();
     };
   }, [matchIdForSpectate, rivalFinishedForSpectate, view]);
+
+  // Subscribe to opponent's lightweight JSON input packets while spectating on the same full-screen canvas
+  const oppIdForSpectate = match && user ? (match.player1_id === user.id ? match.player2_id : match.player1_id) : null;
+  useEffect(() => {
+    const feed = spectateFeedRef.current;
+    if (view !== 'spectating' || !oppIdForSpectate || !feed) {
+      spectateStreamIdRef.current = null;
+      spectateEventsByTickRef.current.clear();
+      spectateTargetTickRef.current = 0;
+      setSpectateStreamMeta(null);
+      setSpectateLiveCombo(0);
+      setSpectateFrozen(false);
+      return;
+    }
+
+    spectateStreamIdRef.current = null;
+    spectateEventsByTickRef.current.clear();
+    spectateTargetTickRef.current = 0;
+    setSpectateStreamMeta(null);
+    setSpectateLiveCombo(0);
+    setSpectateFrozen(false);
+
+    const ingestSync = (pkt: SpectateSyncPayload) => {
+      const map = new Map<number, ReplayInputEvent[]>();
+      for (const ev of pkt.events) {
+        const arr = map.get(ev.t);
+        if (arr) arr.push(ev);
+        else map.set(ev.t, [ev]);
+      }
+      spectateEventsByTickRef.current = map;
+      spectateTargetTickRef.current = Math.max(0, pkt.upToTick);
+      spectateStreamIdRef.current = pkt.streamId;
+      setSpectateFrozen(false);
+      if (pkt.score > 0) setRivalLiveScore((prev) => Math.max(prev, pkt.score));
+      setSpectateLiveCombo(pkt.combo);
+      setSpectateStreamMeta({
+        streamId: pkt.streamId,
+        playerName: pkt.playerName,
+        gameId: pkt.gameId,
+        seed: pkt.seed,
+        roundIndex: pkt.roundIndex,
+        totalRounds: pkt.totalRounds,
+        baseScore: pkt.baseScore,
+        chaos: pkt.chaos ?? null,
+      });
+    };
+
+    const handlePacket = (pkt: SpectatePacket) => {
+      if (pkt.playerId !== oppIdForSpectate) return;
+      if (pkt.kind === 'sync') {
+        if (spectateStreamIdRef.current === pkt.streamId) {
+          spectateTargetTickRef.current = Math.max(spectateTargetTickRef.current, pkt.upToTick);
+          return;
+        }
+        ingestSync(pkt);
+        return;
+      }
+      if (spectateStreamIdRef.current !== pkt.streamId) {
+        const now = Date.now();
+        if (now - lastResyncReqAtRef.current > 1100) {
+          lastResyncReqAtRef.current = now;
+          duelSubRef.current?.sendSpectateRequest();
+        }
+        return;
+      }
+      const map = spectateEventsByTickRef.current;
+      for (const ev of pkt.events) {
+        const arr = map.get(ev.t);
+        if (arr) arr.push(ev);
+        else map.set(ev.t, [ev]);
+      }
+      spectateTargetTickRef.current = Math.max(spectateTargetTickRef.current, pkt.upToTick);
+      if (pkt.score > 0) setRivalLiveScore((prev) => Math.max(prev, pkt.score));
+      setSpectateLiveCombo(pkt.combo);
+      if (pkt.alive === false) setSpectateFrozen(true);
+    };
+
+    const cached = feed.getLastSync(oppIdForSpectate);
+    if (cached) ingestSync(cached);
+
+    return feed.subscribe(handlePacket);
+  }, [oppIdForSpectate, view]);
+
+  // Mount the REAL game engine directly onto our existing full-screen `<canvas>` in read-only spectate mode
+  useEffect(() => {
+    if (view !== 'spectating' || !spectateStreamMeta) return;
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    return mountLiveSpectateEngine({
+      canvas,
+      container,
+      meta: spectateStreamMeta,
+      eventsByTickRef: spectateEventsByTickRef,
+      targetTickRef: spectateTargetTickRef,
+      onLiveScore: (total, combo) => {
+        setRivalLiveScore((prev) => Math.max(prev, total));
+        setSpectateLiveCombo(combo);
+      },
+      onGameOver: () => setSpectateFrozen(true),
+    });
+  }, [spectateStreamMeta, view]);
 
   // Leave active match cleanly (submits current score so match doesn't become a zombie)
   const handleSafeBack = useCallback(() => {
@@ -2140,101 +2238,150 @@ export function RankedArenaShell({
           </div>
         )}
 
-        {/* PLAYING CANVAS */}
-        {view === 'playing' && match && (
-          <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#0D0F14]">
-            {!stageStarted && !loadingEngine && (
-              <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2">
-                <div
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold shadow-lg backdrop-blur-sm whitespace-nowrap ${
-                    afkStartLeftSec <= 5
-                      ? 'border-rose-500/70 bg-rose-500/25 text-rose-100 animate-pulse'
-                      : 'border-amber-400/50 bg-zinc-950/80 text-amber-200'
-                  }`}
-                >
-                  <Timer className="h-3.5 w-3.5 shrink-0" />
-                  <span>
-                    {lang === 'en'
-                      ? `Tap to start · AFK forfeit in ${afkStartLeftSec}s`
-                      : `Başlamak için dokun · ${afkStartLeftSec}sn AFK koruması`}
-                  </span>
-                </div>
-              </div>
-            )}
-            <canvas
-              key={`ranked-${match.id}-${stageIdx}-${currentGameId}`}
-              ref={canvasRef}
-              onPointerDown={(e) => {
-                if (!e.isPrimary) return;
-                if (e.pointerType === 'mouse' && e.button !== 0) return;
-                e.preventDefault();
-                if (performance.now() < swallowUntilRef.current) return;
-                if (viewRef.current === 'playing') {
-                  if (instanceRef.current) {
-                    if (!NATIVE_POINTER_GAMES.has(currentGameId)) {
-                      const s = replayBroadcastRef.current;
-                      if (s) {
-                        s.events.push({ t: s.getTick(), k: 'act' });
-                        flushDeltaRef.current();
-                      }
-                      instanceRef.current.triggerAction();
-                    }
-                  } else {
-                    pendingStartTapRef.current = true;
-                  }
-                }
-              }}
-              onClick={() => {
-                if (viewRef.current === 'playing' && !stageStartedRef.current) {
-                  if (instanceRef.current) {
-                    const s = replayBroadcastRef.current;
-                    if (s) s.events.push({ t: s.getTick(), k: 'act' });
-                    instanceRef.current.triggerAction();
-                  } else {
-                    pendingStartTapRef.current = true;
-                  }
-                }
-              }}
-              className="block h-full w-full touch-canvas cursor-pointer"
-            />
-            {loadingEngine && (
-              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/15">
-                <Loader2 className="h-6 w-6 animate-spin text-zinc-500 dark:text-zinc-300" />
-              </div>
-            )}
-          </div>
-        )}
+        {/* UNIFIED FULL-SCREEN GAME CANVAS (local play + read-only isSpectating mode) */}
+        {(view === 'playing' || view === 'spectating') && match && (() => {
+          const isSpectating = view === 'spectating';
+          const specDisplayName = spectateStreamMeta?.playerName || oppName;
+          const canClaimForfeit =
+            oppSilentSec >= FORFEIT_DISCONNECT_SEC ||
+            matchAgeSec >=
+              (match.mode === 'sprint' ? FORFEIT_SPRINT_CAP_SEC : FORFEIT_LONG_CAP_SEC);
 
-        {/* FULL-SCREEN TETR.IO-STYLE AUTO-SPECTATE VIEW AFTER BURNOUT */}
-        {view === 'spectating' && match && spectateFeedRef.current && (
-          <SpectatorView
-            targetId={isP1 ? match.player2_id : match.player1_id}
-            targetName={oppName}
-            targetScore={rivalLiveScore}
-            feed={spectateFeedRef.current}
-            onRequestSync={() => duelSubRef.current?.sendSpectateRequest()}
-            onLiveScore={(sc) => setRivalLiveScore((prev) => Math.max(prev, sc))}
-            onShowResults={() => setView('result')}
-            statusBanner={
-              oppSilentSec >= 10
-                ? lang === 'en'
-                  ? `Opponent disconnected… (${Math.max(0, FORFEIT_DISCONNECT_SEC - oppSilentSec)}s)`
-                  : `Rakip bağlantısı koptu… (${Math.max(0, FORFEIT_DISCONNECT_SEC - oppSilentSec)}sn)`
-                : null
-            }
-            actionLabel={
-              oppSilentSec >= FORFEIT_DISCONNECT_SEC ||
-              matchAgeSec >=
-                (match.mode === 'sprint' ? FORFEIT_SPRINT_CAP_SEC : FORFEIT_LONG_CAP_SEC)
-                ? lang === 'en'
-                  ? 'Claim Forfeit Win'
-                  : 'Hükmen Galibiyet Al'
-                : null
-            }
-            actionLoading={claimingForfeit}
-            onAction={() => void handleClaimForfeit()}
-          />
-        )}
+          return (
+            <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#0D0F14]">
+              {!isSpectating && !stageStarted && !loadingEngine && (
+                <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2">
+                  <div
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold shadow-lg backdrop-blur-sm whitespace-nowrap ${
+                      afkStartLeftSec <= 5
+                        ? 'border-rose-500/70 bg-rose-500/25 text-rose-100 animate-pulse'
+                        : 'border-amber-400/50 bg-zinc-950/80 text-amber-200'
+                    }`}
+                  >
+                    <Timer className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {lang === 'en'
+                        ? `Tap to start · AFK forfeit in ${afkStartLeftSec}s`
+                        : `Başlamak için dokun · ${afkStartLeftSec}sn AFK koruması`}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Minimal floating spectator pill over the exact same full-screen game canvas */}
+              {isSpectating && (
+                <div className="absolute right-3 top-3 z-20 flex items-center gap-2 rounded-full border border-white/15 bg-zinc-950/75 pl-2.5 pr-1.5 py-1 text-white shadow-xl backdrop-blur-md max-w-[calc(100%-1.5rem)]">
+                  <span
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      spectateFrozen ? 'bg-amber-400' : 'bg-rose-500 animate-pulse'
+                    }`}
+                  />
+                  <Eye className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
+                  <span className="truncate max-w-[140px] sm:max-w-[200px] text-xs font-bold">
+                    {lang === 'en' ? `Spectating: ${specDisplayName}` : `İzleniyor: ${specDisplayName}`}
+                  </span>
+                  <span className="font-mono-num text-xs font-extrabold text-emerald-400 shrink-0">
+                    {formatNumber(rivalLiveScore, lang)}
+                  </span>
+                  {spectateLiveCombo >= 2 && (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-300">
+                      <Flame className="h-2.5 w-2.5" />
+                      x{spectateLiveCombo}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setView('result')}
+                    className="ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-white/12 hover:bg-white/22 px-2.5 py-1 text-[10px] font-bold text-zinc-100 transition-colors"
+                  >
+                    <span>{lang === 'en' ? 'Results' : 'Sonuç'}</span>
+                  </button>
+                </div>
+              )}
+
+              {isSpectating && oppSilentSec >= 10 && (
+                <div className="absolute left-1/2 top-16 z-20 -translate-x-1/2 flex flex-col items-center gap-2 px-3">
+                  <div className="rounded-full border border-amber-400/50 bg-zinc-950/85 px-3.5 py-1.5 text-xs font-bold text-amber-200 shadow-lg backdrop-blur-md whitespace-nowrap">
+                    {lang === 'en'
+                      ? `Opponent disconnected… (${Math.max(0, FORFEIT_DISCONNECT_SEC - oppSilentSec)}s)`
+                      : `Rakip bağlantısı koptu… (${Math.max(0, FORFEIT_DISCONNECT_SEC - oppSilentSec)}sn)`}
+                  </div>
+                  {canClaimForfeit && (
+                    <button
+                      type="button"
+                      disabled={claimingForfeit}
+                      onClick={() => void handleClaimForfeit()}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 text-xs font-bold shadow-lg disabled:opacity-60 transition-colors"
+                    >
+                      {claimingForfeit && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      <span>{lang === 'en' ? 'Claim Forfeit Win' : 'Hükmen Galibiyet Al'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <canvas
+                key={
+                  isSpectating
+                    ? `ranked-spec-${spectateStreamMeta?.streamId ?? 'wait'}`
+                    : `ranked-${match.id}-${stageIdx}-${currentGameId}`
+                }
+                ref={canvasRef}
+                onPointerDown={
+                  isSpectating
+                    ? undefined
+                    : (e) => {
+                        if (!e.isPrimary) return;
+                        if (e.pointerType === 'mouse' && e.button !== 0) return;
+                        e.preventDefault();
+                        if (performance.now() < swallowUntilRef.current) return;
+                        if (viewRef.current === 'playing') {
+                          if (instanceRef.current) {
+                            if (!NATIVE_POINTER_GAMES.has(currentGameId)) {
+                              const s = replayBroadcastRef.current;
+                              if (s) {
+                                s.events.push({ t: s.getTick(), k: 'act' });
+                                flushDeltaRef.current();
+                              }
+                              instanceRef.current.triggerAction();
+                            }
+                          } else {
+                            pendingStartTapRef.current = true;
+                          }
+                        }
+                      }
+                }
+                onClick={
+                  isSpectating
+                    ? undefined
+                    : () => {
+                        if (viewRef.current === 'playing' && !stageStartedRef.current) {
+                          if (instanceRef.current) {
+                            const s = replayBroadcastRef.current;
+                            if (s) {
+                              s.events.push({ t: s.getTick(), k: 'act' });
+                              flushDeltaRef.current();
+                            }
+                            instanceRef.current.triggerAction();
+                          } else {
+                            pendingStartTapRef.current = true;
+                          }
+                        }
+                      }
+                }
+                className={`block h-full w-full ${
+                  isSpectating ? 'pointer-events-none select-none' : 'touch-canvas cursor-pointer'
+                }`}
+              />
+
+              {((!isSpectating && loadingEngine) || (isSpectating && !spectateStreamMeta)) && (
+                <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/10">
+                  <Loader2 className="h-6 w-6 animate-spin text-zinc-500 dark:text-zinc-300" />
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* INTERMISSION BETWEEN MARATHON STAGES */}
         {view === 'intermission' && match && (
