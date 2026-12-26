@@ -1,4 +1,4 @@
-import { Eye, Flame, Loader2, X } from 'lucide-react';
+import { Eye, Flame, Loader2, Trophy } from 'lucide-react';
 import { getGameById } from '../games/gamesRegistry';
 import type { GameId } from '../types/arcade';
 import { useLanguage } from '../context/LanguageContext';
@@ -18,8 +18,11 @@ interface SpectatorViewProps {
   targets?: SpectateTargetOption[];
   selectedTargetId?: string | null;
   onSelectTarget?: (id: string) => void;
-  onClose: () => void;
-  accentClass?: string;
+  onShowResults: () => void;
+  statusBanner?: string | null;
+  actionLabel?: string | null;
+  actionLoading?: boolean;
+  onAction?: () => void;
 }
 
 export function SpectatorView({
@@ -29,55 +32,112 @@ export function SpectatorView({
   targets,
   selectedTargetId,
   onSelectTarget,
-  onClose,
+  onShowResults,
+  statusBanner,
+  actionLabel,
+  actionLoading,
+  onAction,
 }: SpectatorViewProps) {
   const { t, lang } = useLanguage();
+  const displayName = frame?.playerName || targetName;
   const gameTitle = frame?.gameId
     ? t.games[frame.gameId as GameId]?.title ?? getGameById(frame.gameId).title
     : null;
   const displayScore = frame ? Math.max(frame.score, targetScore) : targetScore;
 
   return (
-    <div className="mt-4 overflow-hidden rounded-2xl border border-indigo-500/45 bg-zinc-950 text-white shadow-2xl animate-modal-in">
-      {/* Top live bar */}
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-zinc-900/90 px-3.5 py-2.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-rose-500/50 bg-rose-500/20 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-rose-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" />
-            <span>{lang === 'en' ? 'LIVE' : 'CANLI'}</span>
-          </span>
-          <span className="truncate text-xs font-bold">{frame?.playerName || targetName}</span>
-          {gameTitle && (
-            <span className="hidden sm:inline truncate text-[10px] font-semibold text-zinc-400">
-              · {gameTitle}
-            </span>
-          )}
+    <div className="relative h-full w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#0D0F14] select-none">
+      {/* Full-viewport rival gameplay canvas mirror */}
+      {frame?.frame ? (
+        <img
+          src={frame.frame}
+          alt={`${displayName} live gameplay`}
+          draggable={false}
+          className="block h-full w-full object-contain pointer-events-none select-none"
+        />
+      ) : (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-indigo-500/35 bg-indigo-500/12 text-indigo-500 dark:text-indigo-400">
+            <Loader2 className="h-5 w-5 animate-spin" />
+          </div>
+          <div className="space-y-1">
+            <div className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
+              {lang === 'en' ? `Watching ${displayName}` : `${displayName} izleniyor`}
+            </div>
+            <div className="text-xs text-zinc-500 dark:text-zinc-400">
+              {lang === 'en'
+                ? 'Connecting to live gameplay…'
+                : 'Canlı oynanışa bağlanılıyor…'}
+            </div>
+          </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="font-mono-num text-xs font-extrabold text-emerald-400">
-            {formatNumber(displayScore, lang)}
+      )}
+
+      {/* Top-right compact floating spectator pill ("<oyuncu adı> izleniyor") */}
+      <div className="absolute right-3 top-3 z-20 flex flex-col items-end gap-1.5 max-w-[calc(100%-1.5rem)]">
+        <div className="flex items-center gap-2 rounded-full border border-white/15 bg-zinc-950/80 pl-2.5 pr-1.5 py-1 text-white shadow-xl backdrop-blur-md">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500 animate-pulse" />
+          <Eye className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
+          <span className="truncate max-w-[140px] sm:max-w-[200px] text-xs font-bold">
+            {lang === 'en' ? `Watching ${displayName}` : `${displayName} izleniyor`}
           </span>
           {frame && frame.combo >= 2 && (
-            <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-300">
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-300">
               <Flame className="h-2.5 w-2.5" />
               x{frame.combo}
             </span>
           )}
+          <span className="font-mono-num text-xs font-extrabold text-emerald-400 shrink-0">
+            {formatNumber(displayScore, lang)}
+          </span>
           <button
             type="button"
-            onClick={onClose}
-            aria-label={lang === 'en' ? 'Stop watching' : 'İzlemeyi kapat'}
-            className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-zinc-300 transition-colors"
+            onClick={onShowResults}
+            className="ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-white/12 hover:bg-white/22 px-2.5 py-1 text-[10px] font-bold text-zinc-100 transition-colors"
+            title={lang === 'en' ? 'View Results' : 'Sonuçları Gör'}
           >
-            <X className="h-3.5 w-3.5" />
+            <Trophy className="h-3 w-3 text-amber-300" />
+            <span>{lang === 'en' ? 'Results' : 'Sonuç'}</span>
           </button>
         </div>
+
+        {(gameTitle || (frame && frame.totalRounds > 1)) && (
+          <div className="pointer-events-none flex items-center gap-1.5 rounded-full border border-white/10 bg-zinc-950/65 px-2.5 py-0.5 text-[10px] font-semibold text-zinc-300 backdrop-blur-sm">
+            {gameTitle && <span className="truncate max-w-[160px]">{gameTitle}</span>}
+            {frame && frame.totalRounds > 1 && (
+              <span className="font-mono-num text-indigo-300">
+                {lang === 'en'
+                  ? `R${frame.roundIndex + 1}/${frame.totalRounds}`
+                  : `T${frame.roundIndex + 1}/${frame.totalRounds}`}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Multi-rival switcher (Party / Battle Royale) */}
+      {/* Optional disconnect / forfeit floating banner (Ranked) */}
+      {statusBanner && (
+        <div className="absolute left-1/2 top-16 z-20 -translate-x-1/2 flex flex-col items-center gap-2 px-3">
+          <div className="rounded-full border border-amber-400/50 bg-zinc-950/85 px-3.5 py-1.5 text-xs font-bold text-amber-200 shadow-lg backdrop-blur-md whitespace-nowrap">
+            {statusBanner}
+          </div>
+          {actionLabel && onAction && (
+            <button
+              type="button"
+              disabled={actionLoading}
+              onClick={onAction}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 text-xs font-bold shadow-lg disabled:opacity-60 transition-colors"
+            >
+              {actionLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              <span>{actionLabel}</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Multi-rival camera switcher when 2+ human rivals are still playing */}
       {targets && targets.length > 1 && onSelectTarget && (
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-white/10 bg-zinc-900/60 px-3 py-1.5">
-          <Eye className="h-3 w-3 shrink-0 text-indigo-400" />
+        <div className="absolute bottom-4 left-1/2 z-20 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto no-scrollbar rounded-full border border-white/15 bg-zinc-950/80 px-2.5 py-1.5 shadow-xl backdrop-blur-md">
           {targets.map((opt) => {
             const active = opt.id === selectedTargetId;
             return (
@@ -85,48 +145,21 @@ export function SpectatorView({
                 key={opt.id}
                 type="button"
                 onClick={() => onSelectTarget(opt.id)}
-                className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
                   active
-                    ? 'border-indigo-400 bg-indigo-500/25 text-indigo-200'
-                    : 'border-white/10 bg-white/5 text-zinc-400 hover:text-white'
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'bg-white/10 text-zinc-300 hover:bg-white/20 hover:text-white'
                 }`}
               >
-                {opt.name}
+                <span className="truncate max-w-[90px]">{opt.name}</span>
+                <span className="font-mono-num text-[10px] opacity-80">
+                  {formatNumber(opt.score, lang)}
+                </span>
               </button>
             );
           })}
         </div>
       )}
-
-      {/* Live canvas frame */}
-      <div className="relative flex min-h-[240px] max-h-[380px] w-full items-center justify-center bg-[#090b10] p-2">
-        {frame?.frame ? (
-          <>
-            <img
-              src={frame.frame}
-              alt={`${targetName} live screen`}
-              draggable={false}
-              className="max-h-[360px] w-auto max-w-full rounded-xl border border-white/10 object-contain select-none"
-            />
-            {frame.totalRounds > 1 && (
-              <span className="pointer-events-none absolute right-3 top-3 rounded-full bg-black/75 border border-white/15 px-2 py-0.5 font-mono-num text-[10px] font-bold text-zinc-200 backdrop-blur-sm">
-                {lang === 'en'
-                  ? `R${frame.roundIndex + 1}/${frame.totalRounds}`
-                  : `T${frame.roundIndex + 1}/${frame.totalRounds}`}
-              </span>
-            )}
-          </>
-        ) : (
-          <div className="flex flex-col items-center justify-center gap-2 py-12 text-center text-zinc-400">
-            <Loader2 className="h-5 w-5 animate-spin text-indigo-400" />
-            <span className="text-xs font-medium">
-              {lang === 'en'
-                ? `Connecting to ${targetName}'s live screen…`
-                : `${targetName} canlı ekranına bağlanılıyor…`}
-            </span>
-          </div>
-        )}
-      </div>
     </div>
   );
 }

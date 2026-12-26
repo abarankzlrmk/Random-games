@@ -103,7 +103,7 @@ export function PartyShell({
   onAfkKick,
 }: PartyShellProps) {
   const { t, lang } = useLanguage();
-  const { user, username } = useAuth();
+  const { user, username, loading: authLoading } = useAuth();
 
   const fallbackGuestId = useMemo(() => getOrCreateGuestSessionId('p'), []);
   const selfId = user?.id ? `u-${user.id}` : fallbackGuestId;
@@ -118,9 +118,10 @@ export function PartyShell({
   const [isHost, setIsHost] = useState(false);
   const [entryTab, setEntryTab] = useState<'play' | 'history'>(initialTab);
   const [screen, setScreen] = useState<
-    'entry' | 'lobby' | 'playing' | 'podium' | 'history'
+    'entry' | 'lobby' | 'playing' | 'spectating' | 'podium' | 'history'
   >('entry');
   const [connecting, setConnecting] = useState(false);
+  const [loadingEngine, setLoadingEngine] = useState(false);
   const [onlineRoom, setOnlineRoom] = useState(false);
   const [players, setPlayers] = useState<PartyPlayer[]>([]);
   const [settings, setSettings] = useState<PartyRoomSettings>(() =>
@@ -143,12 +144,18 @@ export function PartyShell({
   const [expandedMatchId, setExpandedMatchId] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [resultLocked, setResultLocked] = useState(false);
-  // Live Spectator state (demand-driven canvas streaming)
+  // Live Spectator state (demand-driven full-screen canvas streaming)
   const [spectateTargetId, setSpectateTargetId] = useState<string | null>(null);
   const [spectateFrame, setSpectateFrame] = useState<SpectateFramePayload | null>(null);
   const spectatorsRef = useRef<Map<string, number>>(new Map());
   const spectateTargetRef = useRef<string | null>(null);
   spectateTargetRef.current = spectateTargetId;
+  const pushSpectateFrameRef = useRef<() => void>(() => {});
+  const connectSeqRef = useRef(0);
+  const autoJoinedKeyRef = useRef<string | null>(null);
+  const pendingStartTapRef = useRef(false);
+  const roundStartedRef = useRef(false);
+  roundStartedRef.current = roundStarted;
 
   // Timed Sprint state
   const [sprintTimeLeft, setSprintTimeLeft] = useState(30);
@@ -243,8 +250,9 @@ export function PartyShell({
     async (code: string, hostFlag: boolean) => {
       const cleanCode = code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
       if (cleanCode.length < 3) return;
+      const seq = ++connectSeqRef.current;
       setConnecting(true);
-      clientRef.current?.disconnect();
+      clientRef.current?.disconnect(true);
 
       const client = new PartyRoomClient(
         cleanCode,
@@ -252,6 +260,7 @@ export function PartyShell({
         playerName.trim() || getOrCreateGuestDisplayName('racer', lang),
         hostFlag,
         (ev) => {
+          if (clientRef.current !== client) return;
           if (ev.type === 'players') {
             setPlayers(ev.players);
           } else if (ev.type === 'settings') {
@@ -275,6 +284,7 @@ export function PartyShell({
             setSprintResetFlash(false);
             roundStartRef.current = 0;
             hasMatchStartedRef.current = false;
+            pendingStartTapRef.current = false;
             swallowUntilRef.current = 0;
             if (advanceTimerRef.current !== null) {
               window.clearTimeout(advanceTimerRef.current);
@@ -291,11 +301,13 @@ export function PartyShell({
             myPerRoundRef.current = {};
             matchSavedRef.current = false;
             botTargetsRef.current.clear();
+            spectatorsRef.current.clear();
             setSpectateTargetId(null);
             setSpectateFrame(null);
             setScreen('playing');
           } else if (ev.type === 'spectate_request') {
             spectatorsRef.current.set(ev.spectatorId, Date.now() + SPECTATE_EXPIRY_MS);
+            pushSpectateFrameRef.current();
           } else if (ev.type === 'spectate_stop') {
             spectatorsRef.current.delete(ev.spectatorId);
           } else if (ev.type === 'spectate_frame') {
@@ -309,17 +321,25 @@ export function PartyShell({
 
       clientRef.current = client;
       const res = await client.connect();
+      if (connectSeqRef.current !== seq || clientRef.current !== client) return;
       setOnlineRoom(res.online);
       setRoomCode(cleanCode);
       setIsHost(client.getIsHost());
       setConnecting(false);
-      setScreen('lobby');
+      // Never pull a player out of an already-started match if party_start arrived right as connect resolved
+      if (screenRef.current === 'entry') {
+        setScreen('lobby');
+      }
     },
     [lang, playerName, selfId]
   );
 
   useEffect(() => {
+    if (authLoading) return;
     if (initialRoomCode && screen === 'entry') {
+      const joinKey = `${initialRoomCode.toUpperCase()}-${Boolean(initialIsHost)}`;
+      if (autoJoinedKeyRef.current === joinKey) return;
+      autoJoinedKeyRef.current = joinKey;
       void connectRoom(initialRoomCode, Boolean(initialIsHost));
     } else if (initialPreset === 'battle-royale' && screen === 'entry' && !autoBrInitRef.current) {
       autoBrInitRef.current = true;
@@ -331,7 +351,7 @@ export function PartyShell({
         clientRef.current?.addBotPlayer('NovaBot_5');
       });
     }
-  }, [initialRoomCode, initialIsHost, initialPreset, screen, connectRoom]);
+  }, [authLoading, initialRoomCode, initialIsHost, initialPreset, screen, connectRoom]);
 
   useEffect(() => {
     const onPageHide = () => {
@@ -343,6 +363,9 @@ export function PartyShell({
       if (lockTimerRef.current) window.clearTimeout(lockTimerRef.current);
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
       if (advanceTimerRef.current !== null) window.clearTimeout(advanceTimerRef.current);
+      connectSeqRef.current += 1;
+      autoJoinedKeyRef.current = null;
+      autoBrInitRef.current = false;
       clientRef.current?.disconnect();
       instanceRef.current?.destroy();
     };
@@ -403,9 +426,9 @@ export function PartyShell({
     [loadHistory, selfId, user?.id]
   );
 
-  // Auto-update saved duel record while on podium if rival finishes later
+  // Auto-update saved duel record while spectating or on podium if rival finishes later
   useEffect(() => {
-    if (screen !== 'podium' || !matchConfig || !matchSavedRef.current) return;
+    if ((screen !== 'podium' && screen !== 'spectating') || !matchConfig || !matchSavedRef.current) return;
     if (!players.length) return;
     const tId = window.setTimeout(() => {
       persistMatchToHistory(matchConfig, players);
@@ -413,12 +436,18 @@ export function PartyShell({
     return () => window.clearTimeout(tId);
   }, [screen, matchConfig, players, persistMatchToHistory]);
 
-  // Broadcast lightweight canvas frames ONLY while playing AND at least one spectator is watching
+  // Broadcast crisp canvas frames ONLY while playing AND at least one spectator is watching
   useEffect(() => {
-    if (screen !== 'playing' || !matchConfig) return;
+    if (screen !== 'playing' || !matchConfig) {
+      pushSpectateFrameRef.current = () => {};
+      return;
+    }
     const gameId = matchConfig.games[roundIdx] ?? matchConfig.games[0];
-    if (!gameId) return;
-    const id = window.setInterval(() => {
+    if (!gameId) {
+      pushSpectateFrameRef.current = () => {};
+      return;
+    }
+    const sendFrameNow = () => {
       const now = Date.now();
       for (const [sid, exp] of spectatorsRef.current.entries()) {
         if (exp <= now) spectatorsRef.current.delete(sid);
@@ -437,30 +466,42 @@ export function PartyShell({
         frame,
         ts: now,
       });
-    }, SPECTATE_FRAME_INTERVAL_MS);
-    return () => window.clearInterval(id);
+    };
+    pushSpectateFrameRef.current = sendFrameNow;
+    const id = window.setInterval(sendFrameNow, SPECTATE_FRAME_INTERVAL_MS);
+    return () => {
+      window.clearInterval(id);
+      pushSpectateFrameRef.current = () => {};
+    };
   }, [lang, matchConfig, playerName, roundIdx, screen, selfId]);
 
-  // Stop spectating automatically when leaving podium or when target finishes/disconnects
+  // Auto-switch camera to next active rival, or transition straight to podium once all rivals finish
   useEffect(() => {
-    if (!spectateTargetId) return;
-    if (screen !== 'podium') {
-      setSpectateTargetId(null);
-      setSpectateFrame(null);
+    if (screen !== 'spectating') {
+      if (spectateTargetId) {
+        setSpectateTargetId(null);
+        setSpectateFrame(null);
+      }
       return;
     }
-    const targetStillActive = players.some(
-      (p) => p.id === spectateTargetId && !p.isBot && !p.finishedMatch && !p.disconnected
+    const activeRivals = players.filter(
+      (p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected
     );
-    if (!targetStillActive) {
+    if (activeRivals.length === 0) {
       setSpectateTargetId(null);
       setSpectateFrame(null);
+      setScreen('podium');
+      return;
     }
-  }, [players, screen, spectateTargetId]);
+    if (!spectateTargetId || !activeRivals.some((p) => p.id === spectateTargetId)) {
+      setSpectateFrame(null);
+      setSpectateTargetId(activeRivals[0].id);
+    }
+  }, [players, screen, selfId, spectateTargetId]);
 
   // Spectator heartbeat & cleanup (isolated from `players` updates to avoid stop/request thrashing)
   useEffect(() => {
-    if (screen !== 'podium' || !spectateTargetId) return;
+    if (screen !== 'spectating' || !spectateTargetId) return;
     clientRef.current?.sendSpectateRequest(spectateTargetId);
     const hb = window.setInterval(() => {
       clientRef.current?.sendSpectateRequest(spectateTargetId);
@@ -474,7 +515,7 @@ export function PartyShell({
   // Live podium score reconciliation: request peer re-broadcast + poll authoritative DB merge
   // so both players always see the exact same final scores & winner even if a WebSocket packet dropped!
   useEffect(() => {
-    if (screen !== 'podium' || !matchConfig) return;
+    if ((screen !== 'podium' && screen !== 'spectating') || !matchConfig) return;
     clientRef.current?.requestScoreSync();
 
     let cancelled = false;
@@ -584,7 +625,17 @@ export function PartyShell({
           persistMatchToHistory(matchConfig, clientRef.current.getPlayers());
         }
         clientRef.current?.setRoomState('podium');
-        setScreen('podium');
+        const activeHumans =
+          clientRef.current
+            ?.getPlayers()
+            .filter((p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected) ?? [];
+        if (activeHumans.length > 0) {
+          setSpectateFrame(null);
+          setSpectateTargetId(activeHumans[0].id);
+          setScreen('spectating');
+        } else {
+          setScreen('podium');
+        }
       } else {
         // Battle Royale per-round knockout check
         const isBR = Boolean(
@@ -626,7 +677,16 @@ export function PartyShell({
             engageGhostClickLock();
             persistMatchToHistory(matchConfig, clientRef.current.getPlayers());
             clientRef.current?.setRoomState('podium');
-        setScreen('podium');
+            const activeHumans = clientRef.current
+              .getPlayers()
+              .filter((p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected);
+            if (activeHumans.length > 0) {
+              setSpectateFrame(null);
+              setSpectateTargetId(activeHumans[0].id);
+              setScreen('spectating');
+            } else {
+              setScreen('podium');
+            }
             return;
           }
         }
@@ -716,44 +776,45 @@ export function PartyShell({
   // Private Room AFK Start-Screen Guard (15s when playing with human rivals -> kick to menu & log AFK)
   const hasHumanRivals = players.some((p) => p.id !== selfId && !p.isBot);
   useEffect(() => {
-    if (screen !== 'playing' || !matchConfig || roundStarted || !hasHumanRivals) {
+    if (screen !== 'playing' || !matchConfig || roundStarted || !hasHumanRivals || loadingEngine) {
       setAfkStartLeftSec(PARTY_AFK_START_LIMIT_SEC);
       return;
     }
-    setAfkStartLeftSec(PARTY_AFK_START_LIMIT_SEC);
+    let left = PARTY_AFK_START_LIMIT_SEC;
+    setAfkStartLeftSec(left);
     const id = window.setInterval(() => {
-      setAfkStartLeftSec((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id);
-          const gid = matchConfig.games[roundIdx] ?? 'razor-gap';
-          clientRef.current?.abandonMatch({
-            roundIndex: roundIdx,
-            gameId: gid,
-            roundScore: 0,
-            maxCombo: 0,
-            durationMs: 0,
-            totalScore: myTotalRef.current,
-            afk: true,
-          });
-          if (clientRef.current) {
-            persistMatchToHistory(matchConfig, clientRef.current.getPlayers());
-          }
-          const msg =
-            lang === 'en'
-              ? 'AFK timeout: returned to main menu because you did not start within 15s (score recorded as 0).'
-              : 'AFK zaman aşımı: 15sn içinde başlamadığın için ana menüye yönlendirildin (skor: 0).';
-          if (onAfkKick) {
-            onAfkKick(msg);
-          } else {
-            onBackToHub();
-          }
-          return 0;
+      left -= 1;
+      if (left <= 0) {
+        window.clearInterval(id);
+        setAfkStartLeftSec(0);
+        const gid = matchConfig.games[roundIdx] ?? 'razor-gap';
+        clientRef.current?.abandonMatch({
+          roundIndex: roundIdx,
+          gameId: gid,
+          roundScore: 0,
+          maxCombo: 0,
+          durationMs: 0,
+          totalScore: myTotalRef.current,
+          afk: true,
+        });
+        if (clientRef.current) {
+          persistMatchToHistory(matchConfig, clientRef.current.getPlayers());
         }
-        return prev - 1;
-      });
+        const msg =
+          lang === 'en'
+            ? 'AFK timeout: returned to main menu because you did not start within 15s (score recorded as 0).'
+            : 'AFK zaman aşımı: 15sn içinde başlamadığın için ana menüye yönlendirildin (skor: 0).';
+        if (onAfkKick) {
+          onAfkKick(msg);
+        } else {
+          onBackToHub();
+        }
+        return;
+      }
+      setAfkStartLeftSec(left);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [hasHumanRivals, lang, matchConfig, onAfkKick, onBackToHub, persistMatchToHistory, roundIdx, roundStarted, screen]);
+  }, [hasHumanRivals, lang, loadingEngine, matchConfig, onAfkKick, onBackToHub, persistMatchToHistory, roundIdx, roundStarted, screen]);
 
   // Realistic Bot simulation during active match
   useEffect(() => {
@@ -824,99 +885,127 @@ export function PartyShell({
     clearCtx?.clearRect(0, 0, canvas.width, canvas.height);
     instanceRef.current?.destroy();
     instanceRef.current = null;
+    setLoadingEngine(true);
 
-    game.loadFactory().then((factory) => {
-      if (cancelled || screenRef.current !== 'playing') return;
-      const inst = factory(canvas, {
-        onStarted: () => {
-          if (cancelled) return;
-          hasMatchStartedRef.current = true;
-          if (!roundStartRef.current) roundStartRef.current = performance.now();
-          setRoundStarted(true);
-        },
-        onScoreChange: (sc, c) => {
-          if (cancelled) return;
-          setMyRoundScore(sc);
-          if (c > myRoundComboRef.current) setMyRoundCombo(c);
-          const effectiveScore = isEndlessSprint
-            ? matchConfig.settings.sprintScoring === 'cumulative'
-              ? sprintCumRef.current + sc
-              : Math.max(sprintBestRef.current, sc)
-            : sc;
-          const now = performance.now();
-          if (now - lastBroadcast > 450) {
-            lastBroadcast = now;
-            clientRef.current?.updatePlayerProgress({
-              playerId: selfId,
-              roundIndex: roundIdx,
-              gameId: gid,
-              roundScore: effectiveScore,
-              maxCombo: Math.max(myRoundComboRef.current, c),
-              durationMs: Math.max(250, Math.round(now - (roundStartRef.current || now))),
-              totalScore: myTotalRef.current + effectiveScore,
-              finishedRound: false,
-              finishedMatch: false,
-            });
-          }
-        },
-        onGameOver: (summary) => {
-          if (cancelled) return;
-          if (isEndlessSprint) {
-            // Zero-flicker instant restart from 0 inside the SAME mounted canvas & Sprint countdown!
-            const runScore = Math.max(0, Math.floor(summary.score));
-            const nextBest = Math.max(sprintBestRef.current, runScore);
-            const nextCum = sprintCumRef.current + runScore;
-            const nextAttempt = sprintAttemptsRef.current + 1;
-            sprintBestRef.current = nextBest;
-            sprintCumRef.current = nextCum;
-            sprintAttemptsRef.current = nextAttempt;
-            setSprintBestScore(nextBest);
-            setSprintCumScore(nextCum);
-            setSprintAttempts(nextAttempt);
-            setMyRoundScore(0);
-            if (summary.maxCombo > myRoundComboRef.current) {
-              setMyRoundCombo(summary.maxCombo);
-            }
-            swallowUntilRef.current = performance.now() + 160;
-            setSprintResetFlash(true);
-            triggerRoundFlash(
-              lang === 'en' ? `Retry #${nextAttempt}` : `Deneme #${nextAttempt}`,
-              'rose'
-            );
-            window.setTimeout(() => setSprintResetFlash(false), 320);
-            if (retryTimer) window.clearTimeout(retryTimer);
-            retryTimer = window.setTimeout(() => {
-              retryTimer = null;
-              if (!cancelled && screenRef.current === 'playing' && activeInstance) {
-                activeInstance.restart();
-                activeInstance.triggerAction();
+    const mountWithRetry = (attempt: number) => {
+      game
+        .loadFactory()
+        .then((factory) => {
+          if (cancelled || screenRef.current !== 'playing') return;
+          setLoadingEngine(false);
+          const inst = factory(canvas, {
+            onStarted: () => {
+              if (cancelled) return;
+              hasMatchStartedRef.current = true;
+              roundStartedRef.current = true;
+              if (!roundStartRef.current) roundStartRef.current = performance.now();
+              setRoundStarted(true);
+            },
+            onScoreChange: (sc, c) => {
+              if (cancelled) return;
+              if (sc > 0 && !roundStartedRef.current) {
+                hasMatchStartedRef.current = true;
+                roundStartedRef.current = true;
+                if (!roundStartRef.current) roundStartRef.current = performance.now();
+                setRoundStarted(true);
               }
-            }, 0);
-            return;
+              setMyRoundScore(sc);
+              if (c > myRoundComboRef.current) setMyRoundCombo(c);
+              const effectiveScore = isEndlessSprint
+                ? matchConfig.settings.sprintScoring === 'cumulative'
+                  ? sprintCumRef.current + sc
+                  : Math.max(sprintBestRef.current, sc)
+                : sc;
+              const now = performance.now();
+              if (now - lastBroadcast > 450) {
+                lastBroadcast = now;
+                clientRef.current?.updatePlayerProgress({
+                  playerId: selfId,
+                  roundIndex: roundIdx,
+                  gameId: gid,
+                  roundScore: effectiveScore,
+                  maxCombo: Math.max(myRoundComboRef.current, c),
+                  durationMs: Math.max(250, Math.round(now - (roundStartRef.current || now))),
+                  totalScore: myTotalRef.current + effectiveScore,
+                  finishedRound: false,
+                  finishedMatch: false,
+                });
+              }
+            },
+            onGameOver: (summary) => {
+              if (cancelled) return;
+              if (isEndlessSprint) {
+                // Zero-flicker instant restart from 0 inside the SAME mounted canvas & Sprint countdown!
+                const runScore = Math.max(0, Math.floor(summary.score));
+                const nextBest = Math.max(sprintBestRef.current, runScore);
+                const nextCum = sprintCumRef.current + runScore;
+                const nextAttempt = sprintAttemptsRef.current + 1;
+                sprintBestRef.current = nextBest;
+                sprintCumRef.current = nextCum;
+                sprintAttemptsRef.current = nextAttempt;
+                setSprintBestScore(nextBest);
+                setSprintCumScore(nextCum);
+                setSprintAttempts(nextAttempt);
+                setMyRoundScore(0);
+                if (summary.maxCombo > myRoundComboRef.current) {
+                  setMyRoundCombo(summary.maxCombo);
+                }
+                swallowUntilRef.current = performance.now() + 160;
+                setSprintResetFlash(true);
+                triggerRoundFlash(
+                  lang === 'en' ? `Retry #${nextAttempt}` : `Deneme #${nextAttempt}`,
+                  'rose'
+                );
+                window.setTimeout(() => setSprintResetFlash(false), 320);
+                if (retryTimer) window.clearTimeout(retryTimer);
+                retryTimer = window.setTimeout(() => {
+                  retryTimer = null;
+                  if (!cancelled && screenRef.current === 'playing' && activeInstance) {
+                    activeInstance.restart();
+                    activeInstance.triggerAction();
+                  }
+                }, 0);
+                return;
+              }
+              finishRoundRef.current(summary.score, summary.maxCombo);
+            },
+          });
+          activeInstance = inst;
+          instanceRef.current = inst;
+          const rect = container.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) inst.resize(rect.width, rect.height);
+          // Skip "Tap to start" overlay on every round/game after Round 1 starts; keep 160ms swallow guard active
+          if (shouldAutoStart) {
+            roundStartedRef.current = true;
+            setRoundStarted(true);
+            swallowUntilRef.current = Math.max(swallowUntilRef.current, performance.now() + 160);
+            inst.triggerAction();
+          } else if (pendingStartTapRef.current) {
+            pendingStartTapRef.current = false;
+            inst.triggerAction();
           }
-          finishRoundRef.current(summary.score, summary.maxCombo);
-        },
-      });
-      activeInstance = inst;
-      instanceRef.current = inst;
-      const rect = container.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) inst.resize(rect.width, rect.height);
-      // Skip "Tap to start" overlay on every round/game after Round 1 starts; keep 160ms swallow guard active
-      if (shouldAutoStart) {
-        swallowUntilRef.current = Math.max(swallowUntilRef.current, performance.now() + 160);
-        inst.triggerAction();
-      }
 
-      ro = new ResizeObserver(() => {
-        if (cancelled) return;
-        const r = container.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) inst.resize(r.width, r.height);
-      });
-      ro.observe(container);
-    });
+          ro = new ResizeObserver(() => {
+            if (cancelled) return;
+            const r = container.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) inst.resize(r.width, r.height);
+          });
+          ro.observe(container);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          if (attempt < 2) {
+            window.setTimeout(() => mountWithRetry(attempt + 1), 350);
+          } else {
+            setLoadingEngine(false);
+          }
+        });
+    };
+    mountWithRetry(0);
 
     return () => {
       cancelled = true;
+      setLoadingEngine(false);
       if (retryTimer) window.clearTimeout(retryTimer);
       ro?.disconnect();
       if (activeInstance) {
@@ -974,7 +1063,11 @@ export function PartyShell({
         if (e.repeat) return;
         e.preventDefault();
         if (performance.now() < swallowUntilRef.current) return;
-        instanceRef.current?.triggerAction();
+        if (instanceRef.current) {
+          instanceRef.current.triggerAction();
+        } else {
+          pendingStartTapRef.current = true;
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -1427,11 +1520,11 @@ export function PartyShell({
         </button>
       </header>
 
-      {/* Live Rival Score Strip during match */}
-      {screen === 'playing' && (
+      {/* Live Rival Score Strip during match & spectating */}
+      {(screen === 'playing' || screen === 'spectating') && (
         <>
           <div className="flex items-center justify-center gap-2 overflow-x-auto no-scrollbar border-b border-zinc-300/50 dark:border-zinc-800 bg-white/80 dark:bg-[#111319] px-3 py-1.5 text-xs shrink-0">
-            {matchConfig && matchConfig.games.length > 1 && (
+            {matchConfig && matchConfig.games.length > 1 && screen === 'playing' && (
               <span className="rounded-full border border-indigo-500/35 bg-indigo-500/10 px-2 py-0.5 font-mono-num text-[10px] font-bold text-indigo-700 dark:text-indigo-300 shrink-0">
                 {roundIdx + 1}/{matchConfig.games.length}
               </span>
@@ -1442,21 +1535,30 @@ export function PartyShell({
                 className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 shrink-0 ${
                   p.eliminated
                     ? 'border-rose-500/35 bg-rose-500/10 text-rose-500/70 line-through opacity-60'
-                    : p.id === selfId
-                      ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold'
-                      : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+                    : screen === 'spectating' && p.id === spectateTargetId
+                      ? 'border-indigo-500 bg-indigo-500/20 text-indigo-700 dark:text-indigo-200 font-bold'
+                      : p.id === selfId
+                        ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold'
+                        : 'border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
                 }`}
               >
                 <span className="font-mono-num opacity-70">#{idx + 1}</span>
                 <span className="truncate max-w-[85px]">{p.name}</span>
                 <span className="font-mono-num font-bold">
-                  {formatNumber(p.id === selfId ? myTotal + liveMyRoundScore : p.totalScore, lang)}
+                  {formatNumber(
+                    p.id === selfId
+                      ? screen === 'playing'
+                        ? myTotal + liveMyRoundScore
+                        : myTotal
+                      : p.totalScore,
+                    lang
+                  )}
                 </span>
               </div>
             ))}
           </div>
 
-          {isActiveEndlessSprint && matchConfig && (
+          {screen === 'playing' && isActiveEndlessSprint && matchConfig && (
             <div
               className={`flex items-center justify-center gap-2.5 border-b px-3 py-1 text-[11px] font-semibold shrink-0 transition-colors ${
                 sprintResetFlash
@@ -1485,7 +1587,13 @@ export function PartyShell({
       )}
 
       {/* Body */}
-      <div className="relative flex-1 w-full overflow-y-auto overflow-x-hidden">
+      <div
+        className={`relative flex-1 w-full ${
+          screen === 'playing' || screen === 'spectating'
+            ? 'overflow-hidden'
+            : 'overflow-y-auto overflow-x-hidden'
+        }`}
+      >
         {screen === 'entry' && (
           <div className="mx-auto flex min-h-full max-w-xl flex-col items-center justify-center p-4">
             <div className="w-full rounded-2xl border border-zinc-400/50 dark:border-zinc-800 bg-[#EAEDF1] dark:bg-[#111113] p-5 sm:p-6 shadow-xl">
@@ -2291,8 +2399,8 @@ export function PartyShell({
         )}
 
         {screen === 'playing' && (
-          <div ref={containerRef} className="relative h-full w-full bg-[#F4F4F5] dark:bg-[#0D0F14]">
-            {!roundStarted && hasHumanRivals && (
+          <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#0D0F14]">
+            {!roundStarted && !loadingEngine && hasHumanRivals && (
               <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2">
                 <div
                   className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold shadow-lg backdrop-blur-sm whitespace-nowrap ${
@@ -2319,11 +2427,29 @@ export function PartyShell({
                 e.preventDefault();
                 if (performance.now() < swallowUntilRef.current) return;
                 if (screenRef.current === 'playing') {
-                  instanceRef.current?.triggerAction();
+                  if (instanceRef.current) {
+                    instanceRef.current.triggerAction();
+                  } else {
+                    pendingStartTapRef.current = true;
+                  }
+                }
+              }}
+              onClick={() => {
+                if (screenRef.current === 'playing' && !roundStartedRef.current) {
+                  if (instanceRef.current) {
+                    instanceRef.current.triggerAction();
+                  } else {
+                    pendingStartTapRef.current = true;
+                  }
                 }
               }}
               className="block h-full w-full touch-canvas cursor-pointer"
             />
+            {loadingEngine && (
+              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/15">
+                <Loader2 className="h-6 w-6 animate-spin text-zinc-500 dark:text-zinc-300" />
+              </div>
+            )}
             {matchConfig?.settings.chaosModifiers?.blackout && (
               <div
                 aria-hidden="true"
@@ -2376,6 +2502,39 @@ export function PartyShell({
           </div>
         )}
 
+        {screen === 'spectating' && (() => {
+          const activeRivals = sortedPlayers.filter(
+            (p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected
+          );
+          const activeTarget =
+            activeRivals.find((p) => p.id === spectateTargetId) ?? activeRivals[0] ?? null;
+          if (!activeTarget) return null;
+          return (
+            <SpectatorView
+              targetName={activeTarget.name}
+              targetScore={activeTarget.totalScore}
+              frame={
+                spectateFrame && spectateFrame.playerId === activeTarget.id ? spectateFrame : null
+              }
+              targets={activeRivals.map((r) => ({
+                id: r.id,
+                name: r.name,
+                score: r.totalScore,
+              }))}
+              selectedTargetId={activeTarget.id}
+              onSelectTarget={(nextId) => {
+                setSpectateFrame(null);
+                setSpectateTargetId(nextId);
+              }}
+              onShowResults={() => {
+                setSpectateTargetId(null);
+                setSpectateFrame(null);
+                setScreen('podium');
+              }}
+            />
+          );
+        })()}
+
         {screen === 'podium' && (
           <div className="mx-auto flex min-h-full max-w-lg flex-col items-center justify-center p-4 pb-8">
             <div className="w-full rounded-2xl border border-zinc-300 dark:border-zinc-800 bg-white dark:bg-[#111113] p-5 sm:p-6 text-center shadow-2xl animate-modal-in">
@@ -2420,57 +2579,28 @@ export function PartyShell({
                   (p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected
                 );
                 if (activeRivals.length === 0) return null;
-                const activeTarget = activeRivals.find((p) => p.id === spectateTargetId) ?? null;
                 return (
-                  <div className="mt-2.5 space-y-2">
-                    <div className="flex flex-wrap items-center justify-center gap-2">
-                      <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/10 px-3 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        <span>
-                          {lang === 'en'
-                            ? 'Rival still playing — final scores sync automatically!'
-                            : 'Rakip hâlâ oynuyor — bitirdiğinde skor otomatik işlenir!'}
-                        </span>
-                      </div>
-                      {!activeTarget && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSpectateFrame(null);
-                            setSpectateTargetId(activeRivals[0].id);
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1 text-[11px] font-bold shadow-sm transition-colors"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          <span>{lang === 'en' ? 'Watch Live' : 'Canlı İzle'}</span>
-                        </button>
-                      )}
+                  <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+                    <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/10 px-3 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      <span>
+                        {lang === 'en'
+                          ? 'Rival still playing — final scores sync automatically!'
+                          : 'Rakip hâlâ oynuyor — bitirdiğinde skor otomatik işlenir!'}
+                      </span>
                     </div>
-                    {activeTarget && (
-                      <SpectatorView
-                        targetName={activeTarget.name}
-                        targetScore={activeTarget.totalScore}
-                        frame={
-                          spectateFrame && spectateFrame.playerId === activeTarget.id
-                            ? spectateFrame
-                            : null
-                        }
-                        targets={activeRivals.map((r) => ({
-                          id: r.id,
-                          name: r.name,
-                          score: r.totalScore,
-                        }))}
-                        selectedTargetId={activeTarget.id}
-                        onSelectTarget={(nextId) => {
-                          setSpectateFrame(null);
-                          setSpectateTargetId(nextId);
-                        }}
-                        onClose={() => {
-                          setSpectateTargetId(null);
-                          setSpectateFrame(null);
-                        }}
-                      />
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSpectateFrame(null);
+                        setSpectateTargetId(activeRivals[0].id);
+                        setScreen('spectating');
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1 text-[11px] font-bold shadow-sm transition-colors"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>{lang === 'en' ? 'Watch' : 'İzle'}</span>
+                    </button>
                   </div>
                 );
               })()}
@@ -2509,13 +2639,13 @@ export function PartyShell({
                         {p.id !== selfId &&
                           !p.isBot &&
                           !p.finishedMatch &&
-                          !p.disconnected &&
-                          spectateTargetId !== p.id && (
+                          !p.disconnected && (
                             <button
                               type="button"
                               onClick={() => {
                                 setSpectateFrame(null);
                                 setSpectateTargetId(p.id);
+                                setScreen('spectating');
                               }}
                               className="inline-flex items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/15 hover:bg-indigo-500/25 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 transition-colors"
                             >

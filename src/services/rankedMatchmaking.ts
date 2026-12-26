@@ -391,8 +391,15 @@ export function subscribeToDuelMatch(
       unsubscribe: () => {},
     };
   }
+  const topic = `ranked-duel-${matchId}`;
+  const stale = supabase
+    .getChannels()
+    .filter((c) => c.topic === `realtime:${topic}` || c.topic === topic);
+  for (const old of stale) {
+    void supabase.removeChannel(old);
+  }
   const ch: RealtimeChannel = supabase
-    .channel(`ranked-duel-${matchId}`, {
+    .channel(topic, {
       config: { broadcast: { self: false } },
     })
     .on(

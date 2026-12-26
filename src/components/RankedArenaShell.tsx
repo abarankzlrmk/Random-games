@@ -90,9 +90,10 @@ export function RankedArenaShell({
 
   const [eloProfile, setEloProfile] = useState<PlayerEloProfile | null>(null);
   const [selectedMode, setSelectedMode] = useState<RankedMode>('single');
-  const [view, setView] = useState<'lobby' | 'searching' | 'playing' | 'intermission' | 'result'>(
-    'lobby'
-  );
+  const [view, setView] = useState<
+    'lobby' | 'searching' | 'playing' | 'intermission' | 'spectating' | 'result'
+  >('lobby');
+  const [loadingEngine, setLoadingEngine] = useState(false);
   const [arenaTab, setArenaTab] = useState<'modes' | 'ladder' | 'history'>(initialTab);
   const [ladderMode, setLadderMode] = useState<RankedMode>('marathon');
   const [ladderEntries, setLadderEntries] = useState<EloLeaderboardEntry[]>([]);
@@ -133,10 +134,14 @@ export function RankedArenaShell({
   const [stageStarted, setStageStarted] = useState(false);
   const [afkStartLeftSec, setAfkStartLeftSec] = useState(AFK_START_LIMIT_SEC);
   const [afkTimedOut, setAfkTimedOut] = useState(false);
-  // Live Spectator state (demand-driven canvas streaming)
-  const [spectatingRival, setSpectatingRival] = useState(false);
+  // Live Spectator state (demand-driven full-screen canvas streaming)
   const [spectateFrame, setSpectateFrame] = useState<SpectateFramePayload | null>(null);
   const spectatorActiveUntilRef = useRef<number>(0);
+  const pushSpectateFrameRef = useRef<() => void>(() => {});
+  const pendingStartTapRef = useRef(false);
+  const stageStartedRef = useRef(false);
+  stageStartedRef.current = stageStarted;
+  const stageComboRef = useRef(0);
 
   const oppLastSeenMsRef = useRef<number>(Date.now());
   const finishedAtMsRef = useRef<number>(0);
@@ -329,6 +334,10 @@ export function RankedArenaShell({
               if (updated.winner_id === user.id) playDuelVictory();
               else if (updated.winner_id !== null) playDuelDefeat();
             }
+            if (viewRef.current === 'spectating') {
+              setSpectateFrame(null);
+              setView('result');
+            }
             void refreshMyElo();
           }
         },
@@ -338,6 +347,7 @@ export function RankedArenaShell({
         },
         onSpectateRequest: () => {
           spectatorActiveUntilRef.current = Date.now() + SPECTATE_EXPIRY_MS;
+          pushSpectateFrameRef.current();
         },
         onSpectateStop: () => {
           spectatorActiveUntilRef.current = 0;
@@ -352,6 +362,8 @@ export function RankedArenaShell({
       finishedAtMsRef.current = 0;
       forfeitRequestedRef.current = false;
       playedOutcomeMatchIdRef.current = null;
+      pendingStartTapRef.current = false;
+      stageComboRef.current = 0;
       setOppSilentSec(0);
       setMatchAgeSec(0);
       setClaimingForfeit(false);
@@ -368,7 +380,6 @@ export function RankedArenaShell({
       setSprintStarted(false);
       setRivalLiveScore(0);
       setStageStats([]);
-      setSpectatingRival(false);
       setSpectateFrame(null);
       spectatorActiveUntilRef.current = 0;
       playMatchFound();
@@ -449,7 +460,7 @@ export function RankedArenaShell({
   const finishMatchAndSubmit = useCallback(
     async (finalScore: number, statsObj: Record<string, unknown>) => {
       const active = matchRef.current;
-      if (!active || viewRef.current === 'result') return;
+      if (!active || viewRef.current === 'result' || viewRef.current === 'spectating') return;
 
       instanceRef.current?.destroy();
       instanceRef.current = null;
@@ -459,7 +470,13 @@ export function RankedArenaShell({
       duelSubRef.current?.sendLiveScore(finalScore);
       finishedAtMsRef.current = Date.now();
       forfeitRequestedRef.current = false;
-      setView('result');
+
+      const isMeP1 = user ? active.player1_id === user.id : false;
+      const oppAlreadyDone =
+        active.status === 'completed' ||
+        (isMeP1 ? active.player2_finished : active.player1_finished);
+      setSpectateFrame(null);
+      setView(oppAlreadyDone ? 'result' : 'spectating');
       setSubmittingResult(true);
 
       const updated = await submitDuelResult(active.id, finalScore, statsObj);
@@ -472,6 +489,8 @@ export function RankedArenaShell({
             if (updated.winner_id === user.id) playDuelVictory();
             else if (updated.winner_id !== null) playDuelDefeat();
           }
+          setSpectateFrame(null);
+          setView('result');
           void refreshMyElo();
         }
       }
@@ -493,6 +512,8 @@ export function RankedArenaShell({
           if (res.match.winner_id === user.id) playDuelVictory();
           else if (res.match.winner_id !== null) playDuelDefeat();
         }
+        setSpectateFrame(null);
+        setView('result');
         void refreshMyElo();
         void loadRankedHistory(true);
         return;
@@ -526,7 +547,12 @@ export function RankedArenaShell({
   // Active match heartbeat (every 8s) ONLY while tab is visible so backgrounded/AFK tabs
   // trigger opponent disconnect protection cleanly instead of keeping zombie matches alive.
   useEffect(() => {
-    if ((view !== 'playing' && view !== 'result') || !match || match.status !== 'active' || !user) {
+    if (
+      (view !== 'playing' && view !== 'spectating' && view !== 'result') ||
+      !match ||
+      match.status !== 'active' ||
+      !user
+    ) {
       return;
     }
     const matchId = match.id;
@@ -545,6 +571,10 @@ export function RankedArenaShell({
                 playedOutcomeMatchIdRef.current = fresh.id;
                 if (fresh.winner_id === user.id) playDuelVictory();
                 else if (fresh.winner_id !== null) playDuelDefeat();
+              }
+              if (viewRef.current === 'spectating') {
+                setSpectateFrame(null);
+                setView('result');
               }
               void refreshMyElo();
             }
@@ -584,39 +614,43 @@ export function RankedArenaShell({
 
   // AFK Start-Screen Guard: player must start within 15s of match load or auto-submit 0 and kick to menu
   useEffect(() => {
-    if (view !== 'playing' || !match || stageStarted) return;
-    setAfkStartLeftSec(AFK_START_LIMIT_SEC);
+    if (view !== 'playing' || !match || stageStarted || loadingEngine) {
+      setAfkStartLeftSec(AFK_START_LIMIT_SEC);
+      return;
+    }
+    let left = AFK_START_LIMIT_SEC;
+    setAfkStartLeftSec(left);
     const id = window.setInterval(() => {
-      setAfkStartLeftSec((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id);
-          const activeId = match.id;
-          // Clear matchRef so unmount cleanup does not double-submit
-          matchRef.current = null;
-          setAfkTimedOut(true);
-          void submitDuelResult(activeId, 0, { afk: true, reason: 'start_timeout' });
-          const msg =
-            lang === 'en'
-              ? 'AFK timeout: returned to main menu because you did not start within 15s (score recorded as 0).'
-              : 'AFK zaman aşımı: 15sn içinde başlamadığın için ana menüye yönlendirildin (skor: 0).';
-          if (onAfkKick) {
-            onAfkKick(msg);
-          } else {
-            onBackToHub();
-          }
-          return 0;
+      left -= 1;
+      if (left <= 0) {
+        window.clearInterval(id);
+        setAfkStartLeftSec(0);
+        const activeId = match.id;
+        // Clear matchRef so unmount cleanup does not double-submit
+        matchRef.current = null;
+        setAfkTimedOut(true);
+        void submitDuelResult(activeId, 0, { afk: true, reason: 'start_timeout' });
+        const msg =
+          lang === 'en'
+            ? 'AFK timeout: returned to main menu because you did not start within 15s (score recorded as 0).'
+            : 'AFK zaman aşımı: 15sn içinde başlamadığın için ana menüye yönlendirildin (skor: 0).';
+        if (onAfkKick) {
+          onAfkKick(msg);
+        } else {
+          onBackToHub();
         }
-        return prev - 1;
-      });
+        return;
+      }
+      setAfkStartLeftSec(left);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [lang, match?.id, onAfkKick, onBackToHub, stageStarted, view]);
+  }, [lang, loadingEngine, match?.id, onAfkKick, onBackToHub, stageStarted, view]);
 
-  // Disconnect-only AFK watch while waiting for opponent on result screen.
+  // Disconnect-only AFK watch while waiting/spectating opponent finish.
   // Never forfeits an actively playing opponent (even on 4-5+ min runs); only triggers
   // if opponent stops sending heartbeats (>= 20s) or exceeds mode hard cap (90s sprint / 15m other).
   useEffect(() => {
-    if (view !== 'result' || !match || match.status !== 'active') return;
+    if ((view !== 'result' && view !== 'spectating') || !match || match.status !== 'active') return;
     if (!finishedAtMsRef.current) finishedAtMsRef.current = Date.now();
     const createdMs = Date.parse(match.created_at) || Date.now();
     const hardCapSec = match.mode === 'sprint' ? FORFEIT_SPRINT_CAP_SEC : FORFEIT_LONG_CAP_SEC;
@@ -646,6 +680,10 @@ export function RankedArenaShell({
             playedOutcomeMatchIdRef.current = fresh.id;
             if (fresh.winner_id === user.id) playDuelVictory();
             else if (fresh.winner_id !== null) playDuelDefeat();
+          }
+          if (viewRef.current === 'spectating') {
+            setSpectateFrame(null);
+            setView('result');
           }
           void refreshMyElo();
         }
@@ -712,115 +750,147 @@ export function RankedArenaShell({
     clearCtx?.clearRect(0, 0, canvas.width, canvas.height);
     instanceRef.current?.destroy();
     instanceRef.current = null;
+    stageComboRef.current = 0;
+    setLoadingEngine(true);
 
     restoreSeedRef.current?.();
     restoreSeedRef.current = installScopedSeed(`${match.seed}-s${stageIdx}`);
 
-    currentGame.loadFactory().then((factory) => {
-      if (cancelled || viewRef.current !== 'playing') return;
+    const mountWithRetry = (attempt: number) => {
+      currentGame
+        .loadFactory()
+        .then((factory) => {
+          if (cancelled || viewRef.current !== 'playing') return;
+          setLoadingEngine(false);
 
-      const inst = factory(canvas, {
-        onStarted: () => {
-          if (cancelled) return;
-          setStageStarted(true);
-          if (match.mode === 'sprint') {
-            setSprintStarted(true);
-          }
-        },
-        onScoreChange: (sc) => {
-          if (cancelled) return;
-          setStageScore(sc);
-          let broadcastVal = sc;
-          if (match.mode === 'marathon') {
-            broadcastVal = accumulatedRef.current + sc;
-          } else if (match.mode === 'sprint') {
-            const bestNow = Math.max(sprintBestRef.current, sc);
-            if (bestNow > sprintBestRef.current) {
-              setSprintBestScore(bestNow);
-            }
-            broadcastVal = bestNow;
-          }
-          const now = performance.now();
-          if (now - lastSend > 450) {
-            lastSend = now;
-            duelSubRef.current?.sendLiveScore(broadcastVal);
-          }
-        },
-        onGameOver: (summary) => {
-          if (cancelled) return;
-          const runScore = Math.max(0, Math.floor(summary.score));
-
-          if (match.mode === 'sprint') {
-            // Sprint mode: update Best Single Run and INSTANTLY restart from 0 inside the 30s window
-            // with 160ms input swallow + setTimeout(..., 0) so rapid mobile double-taps never cause frame-1 deaths!
-            const nextBest = Math.max(sprintBestRef.current, runScore);
-            setSprintBestScore(nextBest);
-            duelSubRef.current?.sendLiveScore(nextBest);
-            setSprintAttempts((a) => a + 1);
-            setStageScore(0);
-            swallowUntilRef.current = performance.now() + 160;
-            setSprintResetFlash(true);
-            window.setTimeout(() => setSprintResetFlash(false), 260);
-            if (sprintRetryTimerRef.current !== null) {
-              window.clearTimeout(sprintRetryTimerRef.current);
-            }
-            sprintRetryTimerRef.current = window.setTimeout(() => {
-              sprintRetryTimerRef.current = null;
-              if (!cancelled && viewRef.current === 'playing' && activeInstance) {
-                activeInstance.restart();
-                activeInstance.triggerAction();
+          const inst = factory(canvas, {
+            onStarted: () => {
+              if (cancelled) return;
+              stageStartedRef.current = true;
+              setStageStarted(true);
+              if (match.mode === 'sprint') {
+                setSprintStarted(true);
               }
-            }, 0);
-            return;
+            },
+            onScoreChange: (sc, c) => {
+              if (cancelled) return;
+              stageComboRef.current = c;
+              if (sc > 0 && !stageStartedRef.current) {
+                stageStartedRef.current = true;
+                setStageStarted(true);
+                if (match.mode === 'sprint') {
+                  setSprintStarted(true);
+                }
+              }
+              setStageScore(sc);
+              let broadcastVal = sc;
+              if (match.mode === 'marathon') {
+                broadcastVal = accumulatedRef.current + sc;
+              } else if (match.mode === 'sprint') {
+                const bestNow = Math.max(sprintBestRef.current, sc);
+                if (bestNow > sprintBestRef.current) {
+                  setSprintBestScore(bestNow);
+                }
+                broadcastVal = bestNow;
+              }
+              const now = performance.now();
+              if (now - lastSend > 450) {
+                lastSend = now;
+                duelSubRef.current?.sendLiveScore(broadcastVal);
+              }
+            },
+            onGameOver: (summary) => {
+              if (cancelled) return;
+              const runScore = Math.max(0, Math.floor(summary.score));
+
+              if (match.mode === 'sprint') {
+                // Sprint mode: update Best Single Run and INSTANTLY restart from 0 inside the 30s window
+                // with 160ms input swallow + setTimeout(..., 0) so rapid mobile double-taps never cause frame-1 deaths!
+                const nextBest = Math.max(sprintBestRef.current, runScore);
+                setSprintBestScore(nextBest);
+                duelSubRef.current?.sendLiveScore(nextBest);
+                setSprintAttempts((a) => a + 1);
+                setStageScore(0);
+                stageComboRef.current = 0;
+                swallowUntilRef.current = performance.now() + 160;
+                setSprintResetFlash(true);
+                window.setTimeout(() => setSprintResetFlash(false), 260);
+                if (sprintRetryTimerRef.current !== null) {
+                  window.clearTimeout(sprintRetryTimerRef.current);
+                }
+                sprintRetryTimerRef.current = window.setTimeout(() => {
+                  sprintRetryTimerRef.current = null;
+                  if (!cancelled && viewRef.current === 'playing' && activeInstance) {
+                    activeInstance.restart();
+                    activeInstance.triggerAction();
+                  }
+                }, 0);
+                return;
+              }
+
+              if (match.mode === 'single') {
+                void finishMatchRef.current(runScore, {
+                  gameId: currentGameId,
+                  maxCombo: summary.maxCombo,
+                });
+                return;
+              }
+
+              // Marathon mode: accumulate across 3 seeded games back-to-back
+              const nextAcc = accumulatedRef.current + runScore;
+              const nextStats = [...stageStatsRef.current, { gameId: currentGameId, score: runScore }];
+              setAccumulatedScore(nextAcc);
+              setStageStats(nextStats);
+              setStageScore(0);
+              stageComboRef.current = 0;
+              duelSubRef.current?.sendLiveScore(nextAcc);
+
+              if (stageIdx + 1 >= gamesList.length) {
+                void finishMatchRef.current(nextAcc, { stages: nextStats });
+              } else {
+                arcadeAudio.playStageClear();
+                setStageIdx((i) => i + 1);
+                setView('intermission');
+              }
+            },
+          });
+
+          activeInstance = inst;
+          instanceRef.current = inst;
+          const rect = container.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) inst.resize(rect.width, rect.height);
+
+          // Auto-start Marathon Stages 2 & 3 smoothly, or honour an early tap during load
+          if (match.mode === 'marathon' && stageIdx > 0) {
+            stageStartedRef.current = true;
+            setStageStarted(true);
+            inst.triggerAction();
+          } else if (pendingStartTapRef.current) {
+            pendingStartTapRef.current = false;
+            inst.triggerAction();
           }
 
-          if (match.mode === 'single') {
-            void finishMatchRef.current(runScore, {
-              gameId: currentGameId,
-              maxCombo: summary.maxCombo,
-            });
-            return;
-          }
-
-          // Marathon mode: accumulate across 3 seeded games back-to-back
-          const nextAcc = accumulatedRef.current + runScore;
-          const nextStats = [...stageStatsRef.current, { gameId: currentGameId, score: runScore }];
-          setAccumulatedScore(nextAcc);
-          setStageStats(nextStats);
-          setStageScore(0);
-          duelSubRef.current?.sendLiveScore(nextAcc);
-
-          if (stageIdx + 1 >= gamesList.length) {
-            void finishMatchRef.current(nextAcc, { stages: nextStats });
+          ro = new ResizeObserver(() => {
+            if (cancelled) return;
+            const r = container.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) inst.resize(r.width, r.height);
+          });
+          ro.observe(container);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          if (attempt < 2) {
+            window.setTimeout(() => mountWithRetry(attempt + 1), 350);
           } else {
-            arcadeAudio.playStageClear();
-            setStageIdx((i) => i + 1);
-            setView('intermission');
+            setLoadingEngine(false);
           }
-        },
-      });
-
-      activeInstance = inst;
-      instanceRef.current = inst;
-      const rect = container.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) inst.resize(rect.width, rect.height);
-
-      // Auto-start Marathon Stages 2 & 3 smoothly
-      if (match.mode === 'marathon' && stageIdx > 0) {
-        setStageStarted(true);
-        inst.triggerAction();
-      }
-
-      ro = new ResizeObserver(() => {
-        if (cancelled) return;
-        const r = container.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) inst.resize(r.width, r.height);
-      });
-      ro.observe(container);
-    });
+        });
+    };
+    mountWithRetry(0);
 
     return () => {
       cancelled = true;
+      setLoadingEngine(false);
       if (sprintRetryTimerRef.current !== null) {
         window.clearTimeout(sprintRetryTimerRef.current);
         sprintRetryTimerRef.current = null;
@@ -841,7 +911,7 @@ export function RankedArenaShell({
     };
   }, [currentGame, currentGameId, gamesList.length, match?.id, match?.mode, match?.seed, stageIdx, view]);
 
-  // Demand-driven lightweight canvas broadcast while playing AND opponent is spectating
+  // Demand-driven crisp canvas broadcast while playing AND opponent is spectating
   const matchIdForSpectate = match?.id ?? null;
   const matchModeForSpectate = match?.mode ?? null;
   const rivalFinishedForSpectate = Boolean(
@@ -852,15 +922,24 @@ export function RankedArenaShell({
   );
 
   useEffect(() => {
-    if (view !== 'playing' || !matchIdForSpectate || !matchModeForSpectate || !user?.id) return;
+    if (view !== 'playing' || !matchIdForSpectate || !matchModeForSpectate || !user?.id) {
+      pushSpectateFrameRef.current = () => {};
+      return;
+    }
     const mSnap = matchRef.current;
-    if (!mSnap) return;
+    if (!mSnap) {
+      pushSpectateFrameRef.current = () => {};
+      return;
+    }
     const gId = (mSnap.games_json[stageIdx] ?? mSnap.games_json[0]) as GameId | undefined;
-    if (!gId) return;
+    if (!gId) {
+      pushSpectateFrameRef.current = () => {};
+      return;
+    }
     const totalRounds = Array.isArray(mSnap.games_json) ? mSnap.games_json.length : 1;
     const pName = mSnap.player1_id === user.id ? mSnap.player1_name : mSnap.player2_name;
     const userId = user.id;
-    const id = window.setInterval(() => {
+    const sendFrameNow = () => {
       if (Date.now() >= spectatorActiveUntilRef.current) return;
       const frame = captureCanvasSnapshot(canvasRef.current);
       if (!frame) return;
@@ -875,28 +954,33 @@ export function RankedArenaShell({
         playerName: pName,
         gameId: gId,
         score: curTotal,
-        combo: 0,
+        combo: stageComboRef.current,
         roundIndex: stageIdx,
         totalRounds,
         frame,
         ts: Date.now(),
       });
-    }, SPECTATE_FRAME_INTERVAL_MS);
-    return () => window.clearInterval(id);
+    };
+    pushSpectateFrameRef.current = sendFrameNow;
+    const id = window.setInterval(sendFrameNow, SPECTATE_FRAME_INTERVAL_MS);
+    return () => {
+      window.clearInterval(id);
+      pushSpectateFrameRef.current = () => {};
+    };
   }, [matchIdForSpectate, matchModeForSpectate, stageIdx, user?.id, view]);
 
-  // Stop spectating automatically when leaving result screen or when rival finishes
+  // Transition automatically from full-screen spectating to result the moment rival finishes
   useEffect(() => {
-    if (!spectatingRival) return;
-    if (view !== 'result' || !matchIdForSpectate || rivalFinishedForSpectate) {
-      setSpectatingRival(false);
+    if (view !== 'spectating') return;
+    if (!matchIdForSpectate || rivalFinishedForSpectate) {
       setSpectateFrame(null);
+      setView('result');
     }
-  }, [matchIdForSpectate, rivalFinishedForSpectate, spectatingRival, view]);
+  }, [matchIdForSpectate, rivalFinishedForSpectate, view]);
 
   // Spectator heartbeat & cleanup while watching opponent finish (stable across match row updates)
   useEffect(() => {
-    if (view !== 'result' || !spectatingRival || !matchIdForSpectate || rivalFinishedForSpectate) {
+    if (view !== 'spectating' || !matchIdForSpectate || rivalFinishedForSpectate) {
       return;
     }
     duelSubRef.current?.sendSpectateRequest();
@@ -907,7 +991,7 @@ export function RankedArenaShell({
       window.clearInterval(hb);
       duelSubRef.current?.sendSpectateStop();
     };
-  }, [matchIdForSpectate, rivalFinishedForSpectate, spectatingRival, view]);
+  }, [matchIdForSpectate, rivalFinishedForSpectate, view]);
 
   // Leave active match cleanly (submits current score so match doesn't become a zombie)
   const handleSafeBack = useCallback(() => {
@@ -940,7 +1024,11 @@ export function RankedArenaShell({
         if (e.repeat) return;
         e.preventDefault();
         if (performance.now() < swallowUntilRef.current) return;
-        instanceRef.current?.triggerAction();
+        if (instanceRef.current) {
+          instanceRef.current.triggerAction();
+        } else {
+          pendingStartTapRef.current = true;
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -1051,7 +1139,7 @@ export function RankedArenaShell({
           <span className="hidden sm:inline">{t.backToHub}</span>
         </button>
 
-        {view === 'playing' && match ? (
+        {(view === 'playing' || view === 'spectating') && match ? (
           <div className="flex items-center gap-2 sm:gap-5 min-w-0">
             <div className="text-right leading-tight min-w-0">
               <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 truncate max-w-[76px] sm:max-w-[150px]">
@@ -1059,11 +1147,11 @@ export function RankedArenaShell({
                 <span className="hidden sm:inline"> ({myEloBefore})</span>
               </div>
               <div className="font-mono-num text-base sm:text-xl font-bold">
-                {formatNumber(liveMyScore, lang)}
+                {formatNumber(view === 'playing' ? liveMyScore : myFinalScore, lang)}
               </div>
             </div>
 
-            {match.mode === 'sprint' ? (
+            {view === 'playing' && match.mode === 'sprint' ? (
               <div
                 className={`flex flex-col items-center rounded-xl border px-2 sm:px-3 py-0.5 sm:py-1 font-mono-num shrink-0 ${
                   sprintTimeLeft <= 5
@@ -1076,7 +1164,7 @@ export function RankedArenaShell({
                   {lang === 'en' ? `#${sprintAttempts}` : `#${sprintAttempts}`}
                 </span>
               </div>
-            ) : match.mode === 'marathon' ? (
+            ) : view === 'playing' && match.mode === 'marathon' ? (
               <span className="rounded-full border border-rose-500/40 bg-rose-500/10 px-2 sm:px-2.5 py-0.5 sm:py-1 font-mono-num text-[11px] sm:text-xs font-bold text-rose-600 dark:text-rose-300 shrink-0">
                 {stageIdx + 1}/{gamesList.length}
               </span>
@@ -1092,7 +1180,10 @@ export function RankedArenaShell({
                 <span className="hidden sm:inline"> ({oppEloBefore})</span>
               </div>
               <div className="font-mono-num text-base sm:text-xl font-bold text-zinc-600 dark:text-zinc-300">
-                {formatNumber(rivalLiveScore, lang)}
+                {formatNumber(
+                  Math.max(rivalLiveScore, spectateFrame?.score ?? 0),
+                  lang
+                )}
               </div>
             </div>
           </div>
@@ -1137,7 +1228,11 @@ export function RankedArenaShell({
       )}
 
       {/* Main Content */}
-      <div className="relative flex-1 w-full overflow-y-auto">
+      <div
+        className={`relative flex-1 w-full ${
+          view === 'playing' || view === 'spectating' ? 'overflow-hidden' : 'overflow-y-auto'
+        }`}
+      >
         {/* LOBBY: 3 Separate ELO Modes & ELO Ladders */}
         {view === 'lobby' && (
           <div className="mx-auto max-w-4xl p-4 sm:p-6 space-y-5">
@@ -1935,8 +2030,8 @@ export function RankedArenaShell({
 
         {/* PLAYING CANVAS */}
         {view === 'playing' && match && (
-          <div ref={containerRef} className="relative h-full w-full bg-[#F4F4F5] dark:bg-[#0D0F14]">
-            {!stageStarted && (
+          <div ref={containerRef} className="relative h-full w-full overflow-hidden bg-[#F4F4F5] dark:bg-[#0D0F14]">
+            {!stageStarted && !loadingEngine && (
               <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2">
                 <div
                   className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold shadow-lg backdrop-blur-sm whitespace-nowrap ${
@@ -1963,12 +2058,58 @@ export function RankedArenaShell({
                 e.preventDefault();
                 if (performance.now() < swallowUntilRef.current) return;
                 if (viewRef.current === 'playing') {
-                  instanceRef.current?.triggerAction();
+                  if (instanceRef.current) {
+                    instanceRef.current.triggerAction();
+                  } else {
+                    pendingStartTapRef.current = true;
+                  }
+                }
+              }}
+              onClick={() => {
+                if (viewRef.current === 'playing' && !stageStartedRef.current) {
+                  if (instanceRef.current) {
+                    instanceRef.current.triggerAction();
+                  } else {
+                    pendingStartTapRef.current = true;
+                  }
                 }
               }}
               className="block h-full w-full touch-canvas cursor-pointer"
             />
+            {loadingEngine && (
+              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/15">
+                <Loader2 className="h-6 w-6 animate-spin text-zinc-500 dark:text-zinc-300" />
+              </div>
+            )}
           </div>
+        )}
+
+        {/* FULL-SCREEN AUTO-SPECTATE VIEW AFTER BURNOUT */}
+        {view === 'spectating' && match && (
+          <SpectatorView
+            targetName={oppName}
+            targetScore={rivalLiveScore}
+            frame={spectateFrame}
+            onShowResults={() => setView('result')}
+            statusBanner={
+              oppSilentSec >= 10
+                ? lang === 'en'
+                  ? `Opponent disconnected… (${Math.max(0, FORFEIT_DISCONNECT_SEC - oppSilentSec)}s)`
+                  : `Rakip bağlantısı koptu… (${Math.max(0, FORFEIT_DISCONNECT_SEC - oppSilentSec)}sn)`
+                : null
+            }
+            actionLabel={
+              oppSilentSec >= FORFEIT_DISCONNECT_SEC ||
+              matchAgeSec >=
+                (match.mode === 'sprint' ? FORFEIT_SPRINT_CAP_SEC : FORFEIT_LONG_CAP_SEC)
+                ? lang === 'en'
+                  ? 'Claim Forfeit Win'
+                  : 'Hükmen Galibiyet Al'
+                : null
+            }
+            actionLoading={claimingForfeit}
+            onAction={() => void handleClaimForfeit()}
+          />
         )}
 
         {/* INTERMISSION BETWEEN MARATHON STAGES */}
@@ -2088,31 +2229,20 @@ export function RankedArenaShell({
                         ? 'You can leave now — this match stays as "In Progress" in Match History and updates your ELO once your opponent finishes.'
                         : 'Şimdi çıksan da maç geçmişinde "Devam Ediyor" olarak görünür; rakip bitirdiğinde ELO otomatik işlenir.'}
                     </div>
-                  {!oppFinished && oppSilentSec < 10 && !spectatingRival && (
+                  {!oppFinished && oppSilentSec < 10 && (
                     <div className="pt-1">
                       <button
                         type="button"
                         onClick={() => {
                           setSpectateFrame(null);
-                          setSpectatingRival(true);
+                          setView('spectating');
                         }}
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 text-xs font-bold shadow-sm transition-colors"
                       >
                         <Eye className="h-3.5 w-3.5" />
-                        <span>{lang === 'en' ? 'Watch Opponent Live' : 'Rakibi Canlı İzle'}</span>
+                        <span>{lang === 'en' ? 'Watch Opponent' : 'Rakibi İzle'}</span>
                       </button>
                     </div>
-                  )}
-                  {!oppFinished && spectatingRival && (
-                    <SpectatorView
-                      targetName={oppName}
-                      targetScore={rivalLiveScore}
-                      frame={spectateFrame}
-                      onClose={() => {
-                        setSpectatingRival(false);
-                        setSpectateFrame(null);
-                      }}
-                    />
                   )}
                   {(oppSilentSec >= FORFEIT_DISCONNECT_SEC ||
                     matchAgeSec >= (match.mode === 'sprint' ? FORFEIT_SPRINT_CAP_SEC : FORFEIT_LONG_CAP_SEC)) && (

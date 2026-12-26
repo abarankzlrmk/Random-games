@@ -327,8 +327,10 @@ export class PartyRoomClient {
   private currentMatchId: string | null = null;
   private lastSelfScorePayload: PartyScorePayload | null = null;
   private finishRetryTimers: number[] = [];
+  private startRetryTimer: number | null = null;
   private disconnectTimers = new Map<string, number>();
   private departedIds = new Set<string>();
+  private disconnected = false;
   private onEvent: (ev: PartyEvent) => void;
 
   constructor(
@@ -365,7 +367,7 @@ export class PartyRoomClient {
 
   public async connect(): Promise<{ online: boolean }> {
     this.emitPlayers();
-    if (!supabase) {
+    if (!supabase || this.disconnected) {
       return { online: false };
     }
 
@@ -376,6 +378,9 @@ export class PartyRoomClient {
     for (const ch of stale) {
       await supabase.removeChannel(ch);
     }
+    if (this.disconnected) {
+      return { online: false };
+    }
 
     const channel = supabase.channel(topic, {
       config: {
@@ -383,6 +388,7 @@ export class PartyRoomClient {
         broadcast: { self: false },
       },
     });
+    this.channel = channel;
 
     channel
       .on('presence', { event: 'join' }, ({ key }) => {
@@ -426,6 +432,9 @@ export class PartyRoomClient {
       .on('broadcast', { event: 'party_start' }, ({ payload }) => {
         if (payload && payload.config) {
           const cfg = payload.config as PartyMatchConfig;
+          if (this.matchActive && this.currentMatchId === cfg.matchId) {
+            return;
+          }
           this.beginMatchState(cfg);
           this.onEvent({ type: 'start', config: cfg });
         }
@@ -555,6 +564,11 @@ export class PartyRoomClient {
 
     await new Promise<void>((resolve) => {
       channel.subscribe(async (status) => {
+        if (this.disconnected || this.channel !== channel) {
+          void supabase?.removeChannel(channel);
+          resolve();
+          return;
+        }
         if (status === 'SUBSCRIBED') {
           this.connectedAt = Date.now();
           await channel.track({
@@ -573,7 +587,9 @@ export class PartyRoomClient {
       });
     });
 
-    this.channel = channel;
+    if (this.disconnected || this.channel !== channel) {
+      return { online: false };
+    }
     return { online: true };
   }
 
@@ -585,7 +601,9 @@ export class PartyRoomClient {
         id: this.selfId,
         name: this.selfName,
         isHost: true,
+        originalHost: this.originalHost,
         inLobby: this.inLobby,
+        roomState: this.roomState,
         settings: this.settings,
       });
       void this.channel.send({
@@ -871,6 +889,7 @@ export class PartyRoomClient {
         id: this.selfId,
         name: this.selfName,
         isHost: this.isHost,
+        originalHost: this.originalHost,
         inLobby: false,
         roomState: 'playing',
         ...(this.isHost ? { settings: this.settings } : {}),
@@ -907,6 +926,7 @@ export class PartyRoomClient {
         id: this.selfId,
         name: this.selfName,
         isHost: this.isHost,
+        originalHost: this.originalHost,
         inLobby: this.inLobby,
         roomState: this.roomState,
         ...(this.isHost ? { settings: this.settings } : {}),
@@ -917,6 +937,10 @@ export class PartyRoomClient {
   public returnToLobby(): void {
     this.clearFinishRetryTimers();
     this.clearDisconnectTimers();
+    if (this.startRetryTimer !== null) {
+      window.clearTimeout(this.startRetryTimer);
+      this.startRetryTimer = null;
+    }
     this.matchActive = false;
     this.inLobby = true;
     this.roomState = 'lobby';
@@ -929,6 +953,7 @@ export class PartyRoomClient {
         id: this.selfId,
         name: this.selfName,
         isHost: this.isHost,
+        originalHost: this.originalHost,
         inLobby: true,
         roomState: 'lobby',
         ...(this.isHost ? { settings: this.settings } : {}),
@@ -1116,12 +1141,32 @@ export class PartyRoomClient {
       participants,
     };
     this.beginMatchState(fullConfig);
+    if (this.startRetryTimer !== null) {
+      window.clearTimeout(this.startRetryTimer);
+      this.startRetryTimer = null;
+    }
     if (this.channel) {
       void this.channel.send({
         type: 'broadcast',
         event: 'party_start',
         payload: { config: fullConfig },
       });
+      // Single idempotent retry in case a guest briefly hiccuped when Host clicked Start
+      this.startRetryTimer = window.setTimeout(() => {
+        this.startRetryTimer = null;
+        if (
+          !this.disconnected &&
+          this.channel &&
+          this.matchActive &&
+          this.currentMatchId === fullConfig.matchId
+        ) {
+          void this.channel.send({
+            type: 'broadcast',
+            event: 'party_start',
+            payload: { config: fullConfig },
+          });
+        }
+      }, 450);
     }
     this.onEvent({ type: 'start', config: fullConfig });
   }
@@ -1197,9 +1242,14 @@ export class PartyRoomClient {
     this.onEvent({ type: 'players', players: this.getPlayers() });
   }
 
-  public disconnect(): void {
+  public disconnect(immediate = false): void {
+    this.disconnected = true;
     this.clearFinishRetryTimers();
     this.clearDisconnectTimers();
+    if (this.startRetryTimer !== null) {
+      window.clearTimeout(this.startRetryTimer);
+      this.startRetryTimer = null;
+    }
     if (this.hostGraceTimer !== null) {
       window.clearTimeout(this.hostGraceTimer);
       this.hostGraceTimer = null;
@@ -1208,6 +1258,11 @@ export class PartyRoomClient {
     this.channel = null;
     if (ch && supabase) {
       const sb = supabase;
+      if (immediate) {
+        void ch.untrack();
+        void sb.removeChannel(ch);
+        return;
+      }
       void ch
         .send({
           type: 'broadcast',
@@ -1218,7 +1273,9 @@ export class PartyRoomClient {
         .finally(() => {
           void ch.untrack();
           window.setTimeout(() => {
-            void sb.removeChannel(ch);
+            if (sb.getChannels().includes(ch)) {
+              void sb.removeChannel(ch);
+            }
           }, 120);
         });
     }
