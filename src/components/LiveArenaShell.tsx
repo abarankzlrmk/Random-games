@@ -15,6 +15,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { arcadeAudio } from '../utils/audio';
 import { formatNumber } from '../utils/format';
+import { getOrCreateGuestDisplayName, getOrCreateGuestSessionId } from '../utils/storage';
 import { formatCountdown } from '../utils/dailyChallenge';
 import {
   fetchLiveArenaLeaderboard,
@@ -68,9 +69,9 @@ export function LiveArenaShell({
   const game = slot.game;
   const gt = t.games[game.id];
 
-  const fallbackId = useMemo(() => `rush-${Math.random().toString(36).slice(2, 8)}`, []);
+  const fallbackId = useMemo(() => getOrCreateGuestSessionId('rush'), []);
   const selfId = user?.id ? `u-${user.id}` : fallbackId;
-  const selfName = username || (lang === 'en' ? 'Guest' : 'Misafir');
+  const selfName = username || getOrCreateGuestDisplayName('guest', lang);
 
   const initialSaved = useMemo(() => loadHourlyProgress(slot.slotKey), [slot.slotKey]);
   const [savedTotal, setSavedTotal] = useState(initialSaved.total);

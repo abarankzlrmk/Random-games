@@ -253,6 +253,45 @@ export function clearGuestScores(): void {
   }
 }
 
+const GUEST_TAG_KEY = 'reflexa_guest_tag_v1';
+const GUEST_SESSION_ID_KEY = 'reflexa_guest_sid_v1';
+
+export function getOrCreateGuestTag(): string {
+  try {
+    const existing = localStorage.getItem(GUEST_TAG_KEY);
+    if (existing && /^\d{3,4}$/.test(existing)) return existing;
+    const tag = String(1000 + Math.floor(Math.random() * 9000));
+    localStorage.setItem(GUEST_TAG_KEY, tag);
+    return tag;
+  } catch {
+    return String(1000 + Math.floor(Math.random() * 9000));
+  }
+}
+
+export function getOrCreateGuestDisplayName(
+  kind: 'racer' | 'guest',
+  lang: Lang = getCurrentLang()
+): string {
+  const tag = getOrCreateGuestTag();
+  if (kind === 'racer') {
+    return (lang === 'en' ? `Racer-${tag}` : `Yarışçı-${tag}`).slice(0, 14);
+  }
+  return (lang === 'en' ? `Guest-${tag}` : `Misafir-${tag}`).slice(0, 14);
+}
+
+export function getOrCreateGuestSessionId(prefix = 'p'): string {
+  try {
+    const key = `${GUEST_SESSION_ID_KEY}_${prefix}`;
+    const existing = sessionStorage.getItem(key);
+    if (existing) return existing;
+    const id = `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
+    sessionStorage.setItem(key, id);
+    return id;
+  } catch {
+    return `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
+  }
+}
+
 export function getRatingFromScores(
   scoresByGame: Partial<Record<GameId, number>>,
   gameIds: GameId[]

@@ -2,7 +2,27 @@ import { supabase } from '../lib/supabase';
 import type { GameId } from '../types/arcade';
 import type { PartyRoomSettings } from '../services/partyRoom';
 
-const DUEL_HISTORY_KEY = 'reflexa_duel_history_v1';
+const LEGACY_DUEL_HISTORY_KEY = 'reflexa_duel_history_v1';
+
+function getDuelHistoryStorageKey(userId?: string | null): string {
+  return userId ? `${LEGACY_DUEL_HISTORY_KEY}_${userId}` : `${LEGACY_DUEL_HISTORY_KEY}_guest`;
+}
+
+export function clearLegacyDuelHistory(): void {
+  try {
+    localStorage.removeItem(LEGACY_DUEL_HISTORY_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearGuestDuelHistory(): void {
+  try {
+    localStorage.removeItem(`${LEGACY_DUEL_HISTORY_KEY}_guest`);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface DuelPlayerGameStat {
   score: number;
@@ -68,9 +88,9 @@ function recomputeOutcomeAndRanks(
   return { players: cloned, outcome, selfScore };
 }
 
-export function getLocalDuelHistory(): DuelMatchRecord[] {
+export function getLocalDuelHistory(userId?: string | null): DuelMatchRecord[] {
   try {
-    const raw = localStorage.getItem(DUEL_HISTORY_KEY);
+    const raw = localStorage.getItem(getDuelHistoryStorageKey(userId));
     if (!raw) return [];
     const parsed = JSON.parse(raw) as DuelMatchRecord[];
     return Array.isArray(parsed) ? parsed : [];
@@ -79,8 +99,11 @@ export function getLocalDuelHistory(): DuelMatchRecord[] {
   }
 }
 
-export function saveDuelMatchLocal(record: DuelMatchRecord): DuelMatchRecord[] {
-  const existing = getLocalDuelHistory();
+export function saveDuelMatchLocal(
+  record: DuelMatchRecord,
+  userId?: string | null
+): DuelMatchRecord[] {
+  const existing = getLocalDuelHistory(userId);
   const matchKey = record.matchId || record.id;
   const prev = existing.find((m) => (m.matchId || m.id) === matchKey);
 
@@ -130,7 +153,7 @@ export function saveDuelMatchLocal(record: DuelMatchRecord): DuelMatchRecord[] {
     ...existing.filter((m) => (m.matchId || m.id) !== matchKey),
   ].slice(0, 50);
   try {
-    localStorage.setItem(DUEL_HISTORY_KEY, JSON.stringify(deduped));
+    localStorage.setItem(getDuelHistoryStorageKey(userId), JSON.stringify(deduped));
   } catch {
     // ignore storage errors
   }
@@ -165,7 +188,7 @@ export async function saveDuelMatch(
   record: DuelMatchRecord,
   userId?: string | null
 ): Promise<void> {
-  saveDuelMatchLocal(record);
+  saveDuelMatchLocal(record, userId);
   if (!supabase || !userId) return;
 
   const isComplete = record.isComplete ?? record.players.every((p) => p.isBot || p.finishedMatch !== false);
@@ -188,7 +211,7 @@ export async function saveDuelMatch(
     }
     const { data, error } = await supabase.rpc('record_party_player_finish', rpcPayload);
     if (!error && data === true) {
-      saveDuelMatchLocal({ ...record, synced: true, isComplete });
+      saveDuelMatchLocal({ ...record, synced: true, isComplete }, userId);
       return;
     }
     // Retry without p_settings_json in case the v3.1 migration hasn't been run yet
@@ -196,7 +219,7 @@ export async function saveDuelMatch(
       delete rpcPayload.p_settings_json;
       const retry = await supabase.rpc('record_party_player_finish', rpcPayload);
       if (!retry.error && retry.data === true) {
-        saveDuelMatchLocal({ ...record, synced: true, isComplete });
+        saveDuelMatchLocal({ ...record, synced: true, isComplete }, userId);
         return;
       }
     }
@@ -216,7 +239,7 @@ export async function saveDuelMatch(
       played_at: new Date(record.playedAt).toISOString(),
     });
     if (!error) {
-      saveDuelMatchLocal({ ...record, synced: true, isComplete });
+      saveDuelMatchLocal({ ...record, synced: true, isComplete }, userId);
     }
   } catch {
     // Table may not exist yet before SQL migration — local history already saved!
@@ -224,7 +247,7 @@ export async function saveDuelMatch(
 }
 
 export async function fetchDuelHistory(userId?: string | null): Promise<DuelMatchRecord[]> {
-  const local = getLocalDuelHistory();
+  const local = getLocalDuelHistory(userId);
   if (!supabase || !userId) return local;
 
   const mapRows = (

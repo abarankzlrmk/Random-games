@@ -24,6 +24,7 @@ import {
 import { computeTotalMasteryGp, type GlobalPointsBreakdown } from '../utils/scoringSystem';
 import { arcadeAudio } from '../utils/audio';
 import { saveProfile, getProfile } from '../utils/storage';
+import { clearLegacyDuelHistory } from '../utils/duelHistory';
 
 export type AuthModalTab = 'login' | 'signup';
 
@@ -645,6 +646,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (supabase) {
       await supabase.auth.signOut();
     }
+    clearLegacyDuelHistory();
+    invalidateGlobalRankCache();
     setUser(null);
     setUsername(null);
     setNeedsUsername(false);

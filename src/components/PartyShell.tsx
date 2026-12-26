@@ -54,6 +54,7 @@ import { installScopedSeed } from '../utils/prng';
 import { buildPartyShareUrl } from '../utils/router';
 import { arcadeAudio } from '../utils/audio';
 import { formatDurationMs, formatNumber } from '../utils/format';
+import { getOrCreateGuestDisplayName, getOrCreateGuestSessionId } from '../utils/storage';
 import { recordSpecialMilestone } from '../utils/progression';
 import {
   fetchDuelHistory,
@@ -95,11 +96,14 @@ export function PartyShell({
   const { t, lang } = useLanguage();
   const { user, username } = useAuth();
 
-  const fallbackGuestId = useMemo(() => `p-${Math.random().toString(36).slice(2, 9)}`, []);
+  const fallbackGuestId = useMemo(() => getOrCreateGuestSessionId('p'), []);
   const selfId = user?.id ? `u-${user.id}` : fallbackGuestId;
   const [playerName, setPlayerName] = useState(
-    () => username || (lang === 'en' ? 'Racer' : 'Yarışçı')
+    () => username || getOrCreateGuestDisplayName('racer', lang)
   );
+  useEffect(() => {
+    setPlayerName(username || getOrCreateGuestDisplayName('racer', lang));
+  }, [username, lang]);
   const [roomCode, setRoomCode] = useState(initialRoomCode ?? '');
   const [joinInput, setJoinInput] = useState(initialRoomCode ?? '');
   const [isHost, setIsHost] = useState(false);
@@ -230,7 +234,7 @@ export function PartyShell({
       const client = new PartyRoomClient(
         cleanCode,
         selfId,
-        playerName || 'Player',
+        playerName.trim() || getOrCreateGuestDisplayName('racer', lang),
         hostFlag,
         (ev) => {
           if (ev.type === 'players') {
@@ -286,7 +290,7 @@ export function PartyShell({
       setConnecting(false);
       setScreen('lobby');
     },
-    [playerName, selfId]
+    [lang, playerName, selfId]
   );
 
   useEffect(() => {

@@ -1101,7 +1101,39 @@ export class PartyRoomClient {
   }
 
   public getPlayers(): PartyPlayer[] {
-    return Array.from(this.playersMap.values()).sort((a, b) => b.totalScore - a.totalScore);
+    const list = Array.from(this.playersMap.values());
+    // Deterministic duplicate display-name disambiguation so identical names (e.g. multiple guests) are always distinguishable
+    const counts = new Map<string, number>();
+    for (const p of list) {
+      const key = p.name.trim().toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+
+    const nameOrder = [...list].sort((a, b) => a.id.localeCompare(b.id));
+    const seenIndex = new Map<string, number>();
+    const uniqueNameById = new Map<string, string>();
+    for (const p of nameOrder) {
+      const base = p.name.trim() || 'Player';
+      const key = base.toLowerCase();
+      if ((counts.get(key) ?? 0) > 1) {
+        const idx = (seenIndex.get(key) ?? 0) + 1;
+        seenIndex.set(key, idx);
+        const suffix = ` #${idx}`;
+        uniqueNameById.set(
+          p.id,
+          idx === 1 ? base.slice(0, 14) : `${base.slice(0, Math.max(1, 14 - suffix.length))}${suffix}`
+        );
+      } else {
+        uniqueNameById.set(p.id, base.slice(0, 14));
+      }
+    }
+
+    return list
+      .map((p) => ({
+        ...p,
+        name: uniqueNameById.get(p.id) ?? p.name,
+      }))
+      .sort((a, b) => b.totalScore - a.totalScore);
   }
 
   private emitPlayers(): void {
