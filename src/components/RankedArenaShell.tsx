@@ -38,7 +38,9 @@ import {
   NATIVE_POINTER_GAMES,
   SPECTATE_DELTA_INTERVAL_MS,
   SPECTATE_EXPIRY_MS,
+  SPECTATE_FINISH_FREEZE_MS,
   SPECTATE_HEARTBEAT_MS,
+  SPECTATE_INPUT_THROTTLE_MS,
   type ReplayInputEvent,
   type SpectateFeed,
   type SpectatePacket,
@@ -164,6 +166,8 @@ export function RankedArenaShell({
     lastSentTick: number;
   } | null>(null);
   const sendFullSyncRef = useRef<() => void>(() => {});
+  const flushDeltaRef = useRef<(opts?: { force?: boolean; alive?: boolean }) => void>(() => {});
+  const lastDeltaFlushAtRef = useRef(0);
   const pendingStartTapRef = useRef(false);
   const stageStartedRef = useRef(false);
   stageStartedRef.current = stageStarted;
@@ -360,9 +364,6 @@ export function RankedArenaShell({
               if (updated.winner_id === user.id) playDuelVictory();
               else if (updated.winner_id !== null) playDuelDefeat();
             }
-            if (viewRef.current === 'spectating') {
-              setView('result');
-            }
             void refreshMyElo();
           }
         },
@@ -490,6 +491,7 @@ export function RankedArenaShell({
       const active = matchRef.current;
       if (!active || viewRef.current === 'result' || viewRef.current === 'spectating') return;
 
+      flushDeltaRef.current({ force: true, alive: false });
       instanceRef.current?.destroy();
       instanceRef.current = null;
       restoreSeedRef.current?.();
@@ -597,9 +599,6 @@ export function RankedArenaShell({
                 if (fresh.winner_id === user.id) playDuelVictory();
                 else if (fresh.winner_id !== null) playDuelDefeat();
               }
-              if (viewRef.current === 'spectating') {
-                setView('result');
-              }
               void refreshMyElo();
             }
           });
@@ -704,9 +703,6 @@ export function RankedArenaShell({
             playedOutcomeMatchIdRef.current = fresh.id;
             if (fresh.winner_id === user.id) playDuelVictory();
             else if (fresh.winner_id !== null) playDuelDefeat();
-          }
-          if (viewRef.current === 'spectating') {
-            setView('result');
           }
           void refreshMyElo();
         }
@@ -873,6 +869,7 @@ export function RankedArenaShell({
                     activeInstance.restart();
                     session.events.push({ t: tNow, k: 'act' });
                     activeInstance.triggerAction();
+                    flushDeltaRef.current();
                   }
                 }, 0);
                 return;
@@ -911,6 +908,7 @@ export function RankedArenaShell({
 
           detachRecorder = attachBroadcastInputRecorder(canvas, currentGameId, clock.getTick, (ev) => {
             session.events.push(ev);
+            flushDeltaRef.current();
           });
 
           // Auto-start Marathon Stages 2 & 3 smoothly, or honour an early tap during load
@@ -1036,41 +1034,55 @@ export function RankedArenaShell({
         upToTick: tick,
         events: [...s.events],
       };
+      lastDeltaFlushAtRef.current = performance.now();
       duelSubRef.current?.sendSpectatePacket(syncPkt);
     };
     sendFullSyncRef.current = sendFullSync;
 
-    const id = window.setInterval(() => {
+    const flushDelta = (opts?: { force?: boolean; alive?: boolean }) => {
       if (Date.now() >= spectatorActiveUntilRef.current) return;
+      const perfNow = performance.now();
+      if (!opts?.force && perfNow - lastDeltaFlushAtRef.current < SPECTATE_INPUT_THROTTLE_MS) {
+        return;
+      }
       const s = replayBroadcastRef.current;
       if (!s) return;
       const tick = s.getTick();
       const unsent = s.events.slice(s.lastSentIndex);
-      if (unsent.length === 0 && tick === s.lastSentTick) return;
+      if (!opts?.force && unsent.length === 0 && tick === s.lastSentTick) return;
       s.lastSentIndex = s.events.length;
       s.lastSentTick = tick;
+      lastDeltaFlushAtRef.current = perfNow;
       duelSubRef.current?.sendSpectatePacket({
         kind: 'delta',
         playerId: userId,
         streamId: s.streamId,
         score: getCurTotal(),
         combo: stageComboRef.current,
+        alive: opts?.alive ?? true,
         upToTick: tick,
         events: unsent,
       });
-    }, SPECTATE_DELTA_INTERVAL_MS);
+    };
+    flushDeltaRef.current = flushDelta;
+
+    const id = window.setInterval(() => flushDelta({ force: false }), SPECTATE_DELTA_INTERVAL_MS);
 
     return () => {
       window.clearInterval(id);
       sendFullSyncRef.current = () => {};
+      flushDeltaRef.current = () => {};
     };
   }, [matchIdForSpectate, matchModeForSpectate, stageIdx, user?.id, view]);
 
-  // Transition automatically from full-screen spectating to result the moment rival finishes
+  // Smoothly freeze the final frame briefly, then open the Duel Result modal once rival finishes
   useEffect(() => {
     if (view !== 'spectating') return;
     if (!matchIdForSpectate || rivalFinishedForSpectate) {
-      setView('result');
+      const tid = window.setTimeout(() => {
+        setView('result');
+      }, SPECTATE_FINISH_FREEZE_MS);
+      return () => window.clearTimeout(tid);
     }
   }, [matchIdForSpectate, rivalFinishedForSpectate, view]);
 
@@ -1123,7 +1135,10 @@ export function RankedArenaShell({
         if (instanceRef.current) {
           if (currentGameId !== 'power-leap') {
             const s = replayBroadcastRef.current;
-            if (s) s.events.push({ t: s.getTick(), k: 'act' });
+            if (s) {
+              s.events.push({ t: s.getTick(), k: 'act' });
+              flushDeltaRef.current();
+            }
           }
           instanceRef.current.triggerAction();
         } else {
@@ -2158,7 +2173,10 @@ export function RankedArenaShell({
                   if (instanceRef.current) {
                     if (!NATIVE_POINTER_GAMES.has(currentGameId)) {
                       const s = replayBroadcastRef.current;
-                      if (s) s.events.push({ t: s.getTick(), k: 'act' });
+                      if (s) {
+                        s.events.push({ t: s.getTick(), k: 'act' });
+                        flushDeltaRef.current();
+                      }
                       instanceRef.current.triggerAction();
                     }
                   } else {

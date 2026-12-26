@@ -62,7 +62,9 @@ import {
   NATIVE_POINTER_GAMES,
   SPECTATE_DELTA_INTERVAL_MS,
   SPECTATE_EXPIRY_MS,
+  SPECTATE_FINISH_FREEZE_MS,
   SPECTATE_HEARTBEAT_MS,
+  SPECTATE_INPUT_THROTTLE_MS,
   type ReplayInputEvent,
   type SpectateFeed,
   type SpectateSyncPayload,
@@ -177,6 +179,8 @@ export function PartyShell({
     lastSentTick: number;
   } | null>(null);
   const sendFullSyncRef = useRef<() => void>(() => {});
+  const flushDeltaRef = useRef<(opts?: { force?: boolean; alive?: boolean }) => void>(() => {});
+  const lastDeltaFlushAtRef = useRef(0);
   const connectSeqRef = useRef(0);
   const autoJoinedKeyRef = useRef<string | null>(null);
   const pendingStartTapRef = useRef(false);
@@ -500,42 +504,53 @@ export function PartyShell({
       if (spectatorsRef.current.size === 0) return;
       const syncPkt = buildSync();
       if (syncPkt) {
+        lastDeltaFlushAtRef.current = performance.now();
         clientRef.current?.sendSpectatePacket(syncPkt);
       }
     };
     sendFullSyncRef.current = sendFullSync;
 
-    const id = window.setInterval(() => {
+    const flushDelta = (opts?: { force?: boolean; alive?: boolean }) => {
       const now = Date.now();
       for (const [sid, exp] of spectatorsRef.current.entries()) {
         if (exp <= now) spectatorsRef.current.delete(sid);
       }
       if (spectatorsRef.current.size === 0) return;
+      const perfNow = performance.now();
+      if (!opts?.force && perfNow - lastDeltaFlushAtRef.current < SPECTATE_INPUT_THROTTLE_MS) {
+        return;
+      }
       const s = replayBroadcastRef.current;
       if (!s) return;
       const tick = s.getTick();
       const unsent = s.events.slice(s.lastSentIndex);
-      if (unsent.length === 0 && tick === s.lastSentTick) return;
+      if (!opts?.force && unsent.length === 0 && tick === s.lastSentTick) return;
       s.lastSentIndex = s.events.length;
       s.lastSentTick = tick;
+      lastDeltaFlushAtRef.current = perfNow;
       clientRef.current?.sendSpectatePacket({
         kind: 'delta',
         playerId: selfId,
         streamId: s.streamId,
         score: myTotalRef.current + myRoundScoreRef.current,
         combo: myRoundComboRef.current,
+        alive: opts?.alive ?? true,
         upToTick: tick,
         events: unsent,
       });
-    }, SPECTATE_DELTA_INTERVAL_MS);
+    };
+    flushDeltaRef.current = flushDelta;
+
+    const id = window.setInterval(() => flushDelta({ force: false }), SPECTATE_DELTA_INTERVAL_MS);
 
     return () => {
       window.clearInterval(id);
       sendFullSyncRef.current = () => {};
+      flushDeltaRef.current = () => {};
     };
   }, [lang, matchConfig, playerName, roundIdx, screen, selfId]);
 
-  // Auto-switch camera to next active rival, or transition straight to podium once all rivals finish
+  // Auto-switch camera to next active rival, or freeze final frame briefly then open podium
   useEffect(() => {
     if (screen !== 'spectating') {
       if (spectateTargetId) {
@@ -547,9 +562,11 @@ export function PartyShell({
       (p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected
     );
     if (activeRivals.length === 0) {
-      setSpectateTargetId(null);
-      setScreen('podium');
-      return;
+      const tid = window.setTimeout(() => {
+        setSpectateTargetId(null);
+        setScreen('podium');
+      }, SPECTATE_FINISH_FREEZE_MS);
+      return () => window.clearTimeout(tid);
     }
     if (!spectateTargetId || !activeRivals.some((p) => p.id === spectateTargetId)) {
       setSpectateTargetId(activeRivals[0].id);
@@ -612,6 +629,7 @@ export function PartyShell({
   const finishRound = useCallback(
     (earned: number, reportedMaxCombo: number) => {
       if (screenRef.current !== 'playing' || !matchConfig) return;
+      flushDeltaRef.current({ force: true, alive: false });
       instanceRef.current?.destroy();
       instanceRef.current = null;
 
@@ -1050,6 +1068,7 @@ export function PartyShell({
                     activeInstance.restart();
                     session.events.push({ t: tNow, k: 'act' });
                     activeInstance.triggerAction();
+                    flushDeltaRef.current();
                   }
                 }, 0);
                 return;
@@ -1063,6 +1082,7 @@ export function PartyShell({
 
           detachRecorder = attachBroadcastInputRecorder(canvas, gid, clock.getTick, (ev) => {
             session.events.push(ev);
+            flushDeltaRef.current();
           });
 
           // Skip "Tap to start" overlay on every round/game after Round 1 starts; keep 160ms swallow guard active
@@ -1176,7 +1196,10 @@ export function PartyShell({
         if (instanceRef.current) {
           if (activeGid !== 'power-leap') {
             const s = replayBroadcastRef.current;
-            if (s) s.events.push({ t: s.getTick(), k: 'act' });
+            if (s) {
+              s.events.push({ t: s.getTick(), k: 'act' });
+              flushDeltaRef.current();
+            }
           }
           instanceRef.current.triggerAction();
         } else {
@@ -2545,7 +2568,10 @@ export function PartyShell({
                     const gidNow = currentRoundGame?.id;
                     if (!gidNow || !NATIVE_POINTER_GAMES.has(gidNow)) {
                       const s = replayBroadcastRef.current;
-                      if (s) s.events.push({ t: s.getTick(), k: 'act' });
+                      if (s) {
+                        s.events.push({ t: s.getTick(), k: 'act' });
+                        flushDeltaRef.current();
+                      }
                       instanceRef.current.triggerAction();
                     }
                   } else {

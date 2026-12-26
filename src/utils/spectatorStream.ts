@@ -35,6 +35,7 @@ export interface SpectateDeltaPayload {
   streamId: string;
   score: number;
   combo: number;
+  alive?: boolean;
   upToTick: number;
   events: ReplayInputEvent[];
 }
@@ -73,9 +74,11 @@ export function createSpectateFeed(): SpectateFeed {
   };
 }
 
-export const SPECTATE_DELTA_INTERVAL_MS = 90; // ~11 lightweight (~100B) delta packets/s while watched
+export const SPECTATE_INPUT_THROTTLE_MS = 25; // Immediate ~25ms-throttled push on live inputs/actions
+export const SPECTATE_DELTA_INTERVAL_MS = 75; // Lightweight (~100B) tick-advance heartbeat when idle
 export const SPECTATE_HEARTBEAT_MS = 2600;
 export const SPECTATE_EXPIRY_MS = 6500;
+export const SPECTATE_FINISH_FREEZE_MS = 750; // Smooth final-frame freeze before opening Result/Podium modal
 
 /**
  * Games that listen directly to native pointerdown/pointerup/keydown/keyup on canvas/window.

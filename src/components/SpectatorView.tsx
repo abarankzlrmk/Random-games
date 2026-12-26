@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Eye, Loader2, Trophy } from 'lucide-react';
+import { Eye, Flame, Loader2, Trophy } from 'lucide-react';
 import { getGameById } from '../games/gamesRegistry';
 import type { GameId, MiniGameInstance } from '../types/arcade';
 import { useLanguage } from '../context/LanguageContext';
@@ -84,6 +84,9 @@ export function SpectatorView({
   const [streamMeta, setStreamMeta] = useState<ActiveStreamMeta | null>(null);
   const [simSize, setSimSize] = useState<{ w: number; h: number }>({ w: 800, h: 520 });
   const [fitScale, setFitScale] = useState(1);
+  const [liveScore, setLiveScore] = useState(targetScore);
+  const [liveCombo, setLiveCombo] = useState(0);
+  const [frozenEnded, setFrozenEnded] = useState(false);
 
   // Mutable replay state (read at 60 FPS inside deterministic replay loop with zero React re-renders)
   const activeStreamIdRef = useRef<string | null>(null);
@@ -122,6 +125,9 @@ export function SpectatorView({
     eventsByTickRef.current.clear();
     targetTickRef.current = 0;
     setStreamMeta(null);
+    setLiveScore(targetScore);
+    setLiveCombo(0);
+    setFrozenEnded(false);
 
     const ingestSync = (pkt: SpectateSyncPayload) => {
       const map = new Map<number, ReplayInputEvent[]>();
@@ -137,6 +143,9 @@ export function SpectatorView({
       const h = Math.max(240, Math.round(pkt.simH || 520));
       simSizeRef.current = { w, h };
       setSimSize({ w, h });
+      setFrozenEnded(false);
+      setLiveScore((prev) => Math.max(prev, pkt.score));
+      setLiveCombo(pkt.combo);
       setStreamMeta({
         streamId: pkt.streamId,
         playerName: pkt.playerName || targetName,
@@ -184,7 +193,12 @@ export function SpectatorView({
       }
       targetTickRef.current = Math.max(targetTickRef.current, pkt.upToTick);
       if (pkt.score > 0) {
+        setLiveScore((prev) => Math.max(prev, pkt.score));
         onLiveScoreRef.current?.(pkt.score);
+      }
+      setLiveCombo(pkt.combo);
+      if (pkt.alive === false) {
+        setFrozenEnded(true);
       }
     };
 
@@ -270,13 +284,19 @@ export function SpectatorView({
 
         inst = factory(canvas, {
           onStarted: () => {},
-          onScoreChange: (sc) => {
+          onScoreChange: (sc, combo) => {
             if (!cancelled && !isGameFastForwarding()) {
-              onLiveScoreRef.current?.(streamMeta.baseScore + sc);
+              const total = streamMeta.baseScore + sc;
+              setLiveScore((prev) => Math.max(prev, total));
+              setLiveCombo(combo);
+              onLiveScoreRef.current?.(total);
             }
           },
           onGameOver: () => {
-            // Do not exit early — wait for rival's authoritative finish or next round sync
+            // Freeze cleanly on the final frame until rival's authoritative result or next round sync opens
+            if (!cancelled) {
+              setFrozenEnded(true);
+            }
           },
         });
         inst.resize(streamMeta.simW, streamMeta.simH);
@@ -315,6 +335,7 @@ export function SpectatorView({
   }, [streamMeta]);
 
   const displayName = streamMeta?.playerName || targetName;
+  const displayScore = Math.max(liveScore, targetScore);
 
   return (
     <div
@@ -353,22 +374,35 @@ export function SpectatorView({
           </div>
           <div className="space-y-1">
             <div className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-              {lang === 'en' ? `Watching ${displayName}` : `${displayName} izleniyor`}
+              {lang === 'en' ? `Spectating: ${displayName}` : `İzleniyor: ${displayName}`}
             </div>
             <div className="text-xs text-zinc-500 dark:text-zinc-400">
-              {lang === 'en' ? 'Syncing live gameplay…' : 'Canlı oyun senkronize ediliyor…'}
+              {lang === 'en' ? 'Syncing live engine…' : 'Canlı oyun motoru bağlanıyor…'}
             </div>
           </div>
         </div>
       )}
 
-      {/* Minimal top-right floating pill: "<oyuncu adı> izleniyor" */}
-      <div className="absolute right-3 top-3 z-20 flex items-center gap-2 rounded-full border border-white/15 bg-zinc-950/75 pl-2.5 pr-1.5 py-1 text-white shadow-xl backdrop-blur-md max-w-[calc(100%-1.5rem)]">
-        <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500 animate-pulse" />
+      {/* Minimal sleek top-right floating spectator pill: "👁 İzleniyor: {opponentName}" + live score/combo */}
+      <div className="absolute right-3 top-3 z-20 flex items-center gap-2 rounded-full border border-white/15 bg-zinc-950/80 pl-2.5 pr-1.5 py-1 text-white shadow-xl backdrop-blur-md max-w-[calc(100%-1.5rem)]">
+        <span
+          className={`h-2 w-2 shrink-0 rounded-full ${
+            frozenEnded ? 'bg-amber-400' : 'bg-rose-500 animate-pulse'
+          }`}
+        />
         <Eye className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
-        <span className="truncate max-w-[150px] sm:max-w-[220px] text-xs font-bold">
-          {lang === 'en' ? `Watching ${displayName}` : `${displayName} izleniyor`}
+        <span className="truncate max-w-[140px] sm:max-w-[200px] text-xs font-bold">
+          {lang === 'en' ? `Spectating: ${displayName}` : `İzleniyor: ${displayName}`}
         </span>
+        <span className="font-mono-num text-xs font-extrabold text-emerald-400 shrink-0">
+          {formatNumber(displayScore, lang)}
+        </span>
+        {liveCombo >= 2 && (
+          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-300">
+            <Flame className="h-2.5 w-2.5" />
+            x{liveCombo}
+          </span>
+        )}
         {streamMeta && streamMeta.totalRounds > 1 && (
           <span className="font-mono-num text-[10px] font-bold text-indigo-300 shrink-0">
             {lang === 'en'
