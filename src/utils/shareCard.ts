@@ -115,7 +115,7 @@ export function renderShareCardDataUrl(opts: ShareCardOptions): string {
       value: `x${opts.maxCombo}`,
     },
     {
-      label: opts.lang === 'en' ? 'RANK' : 'RÜTBE',
+      label: opts.lang === 'en' ? 'GLOBAL RANK' : 'GENEL SIRA',
       value: opts.rankTitle,
     },
   ];
@@ -146,7 +146,7 @@ export function renderShareCardDataUrl(opts: ShareCardOptions): string {
   );
   ctx.fillStyle = '#71717a';
   ctx.font = '600 24px "JetBrains Mono", monospace';
-  ctx.fillText('REFLEXA • 10 REFLEX MINI-GAMES', w / 2, 1220);
+  ctx.fillText('REFLEXA • 17 REFLEX MINI-GAMES', w / 2, 1220);
 
   return canvas.toDataURL('image/png');
 }

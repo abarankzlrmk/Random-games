@@ -1,6 +1,9 @@
 import { supabase } from '../lib/supabase';
 import type { GameId } from '../types/arcade';
 import { getAllEntries } from '../utils/storage';
+import { computeGameMasteryGp, type GlobalPointsBreakdown } from '../utils/scoringSystem';
+import { fetchGlobalRankSnapshot, getCachedGlobalEntry } from './leaderboard';
+import { GAMES } from '../games/gamesRegistry';
 
 export interface GameRunStats {
   avgScore: number;
@@ -51,6 +54,8 @@ export interface PublicPlayerProfileData {
   userId?: string | null;
   nickname: string;
   totalRating: number;
+  globalRank?: number | null;
+  breakdown?: GlobalPointsBreakdown | null;
   games: PlayerGameMetric[];
   weeklyBadges: WeeklyChampionBadge[];
   source: 'online' | 'local';
@@ -179,7 +184,22 @@ export async function fetchPublicPlayerProfile(target: {
   const cleanNick = target.nickname.trim();
 
   if (supabase) {
-    // Try RPC first (includes weekly_champions badges!)
+    const allGameIds = GAMES.map((g) => g.id);
+    // Ensure global rank snapshot is hydrated so we always know the player's true Global Rank & GP breakdown
+    let boardEntry = getCachedGlobalEntry(target.userId, cleanNick);
+    if (!boardEntry) {
+      try {
+        const snap = await fetchGlobalRankSnapshot(allGameIds, target.userId ?? null);
+        boardEntry =
+          (target.userId ? snap.byUserId.get(target.userId) : null) ??
+          snap.byNick.get(cleanNick.toLowerCase()) ??
+          null;
+      } catch {
+        // ignore
+      }
+    }
+
+    // Try RPC first (includes weekly_champions badges & v7 globalRank/breakdown!)
     try {
       const { data, error } = await supabase.rpc('get_public_player_profile', {
         p_user_id: target.userId ?? null,
@@ -190,14 +210,26 @@ export async function fetchPublicPlayerProfile(target: {
           userId?: string | null;
           nickname?: string;
           totalRating?: number;
+          globalRank?: number | null;
+          breakdown?: GlobalPointsBreakdown | null;
           games?: PlayerGameMetric[];
           weeklyBadges?: WeeklyChampionBadge[];
         };
+        const gamesList = Array.isArray(d.games) ? d.games : [];
+        const masteryFallback = gamesList.reduce(
+          (sum, g) => sum + computeGameMasteryGp(g.gameId, g.bestScore),
+          0
+        );
+        const resolvedBreakdown = d.breakdown ?? boardEntry?.breakdown ?? null;
+        const resolvedTotal =
+          resolvedBreakdown?.totalGp ?? boardEntry?.totalScore ?? masteryFallback;
         return {
           userId: d.userId ?? target.userId ?? null,
           nickname: d.nickname || cleanNick,
-          totalRating: Number(d.totalRating) || 0,
-          games: Array.isArray(d.games) ? d.games : [],
+          totalRating: resolvedTotal,
+          globalRank: d.globalRank ?? boardEntry?.rank ?? null,
+          breakdown: resolvedBreakdown,
+          games: gamesList,
           weeklyBadges: Array.isArray(d.weeklyBadges) ? d.weeklyBadges : [],
           source: 'online',
         };
@@ -206,7 +238,7 @@ export async function fetchPublicPlayerProfile(target: {
       // fall through to direct table aggregation
     }
 
-    // Direct query fallback (calculates PB & AVG 10 cleanly from scores right away!)
+    // Direct query fallback (calculates PB, AVG 10 & normalized GP cleanly from scores right away!)
     try {
       let query = supabase
         .from('scores')
@@ -231,19 +263,21 @@ export async function fetchPublicPlayerProfile(target: {
           byGame.get(gid)!.push(sc);
         }
         const games: PlayerGameMetric[] = [];
-        let total = 0;
+        let masteryTotal = 0;
         for (const [gid, scores] of byGame.entries()) {
           const best = Math.max(...scores);
           const last10 = scores.slice(0, 10);
           const avg10 = Math.round(last10.reduce((a, b) => a + b, 0) / last10.length);
-          total += best;
+          masteryTotal += computeGameMasteryGp(gid, best);
           games.push({ gameId: gid, bestScore: best, avg10, runsCount: scores.length });
         }
         games.sort((a, b) => b.bestScore - a.bestScore);
         return {
           userId: target.userId ?? null,
           nickname: cleanNick,
-          totalRating: total,
+          totalRating: boardEntry?.totalScore ?? masteryTotal,
+          globalRank: boardEntry?.rank ?? null,
+          breakdown: boardEntry?.breakdown ?? null,
           games,
           weeklyBadges: [],
           source: 'online',
@@ -258,6 +292,8 @@ export async function fetchPublicPlayerProfile(target: {
     userId: target.userId ?? null,
     nickname: cleanNick,
     totalRating: 0,
+    globalRank: null,
+    breakdown: null,
     games: [],
     weeklyBadges: [],
     source: 'local',

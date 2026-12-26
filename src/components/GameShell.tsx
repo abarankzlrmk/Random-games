@@ -26,13 +26,15 @@ import type {
   RunTelemetry,
 } from '../types/arcade';
 import {
-  getGuestBestScores,
   getGuestPersonalBest,
   getTopScore,
   recordGuestScore,
 } from '../utils/storage';
-import { getRankInfo } from '../utils/ranks';
-import { GAMES } from '../games/gamesRegistry';
+import {
+  computeGameMasteryGp,
+  getGamePerformanceGrade,
+} from '../utils/scoringSystem';
+import { GlobalRankBadge } from './GlobalRankBadge';
 import { getGameOverCommentary } from '../utils/commentary';
 import { arcadeAudio } from '../utils/audio';
 import { useLanguage } from '../context/LanguageContext';
@@ -89,7 +91,15 @@ export function GameShell({
   onGuestRunFinished,
 }: GameShellProps) {
   const { t, lang } = useLanguage();
-  const { user, username, userBestScores, recordSignedInRun, openAuthModal } = useAuth();
+  const {
+    user,
+    username,
+    userBestScores,
+    globalRank,
+    globalNextRival,
+    recordSignedInRun,
+    openAuthModal,
+  } = useAuth();
   const isSignedIn = Boolean(user && username);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -566,14 +576,7 @@ export function GameShell({
       ? personalBest - score
       : null;
 
-  const allIds = GAMES.map((g) => g.id);
-  const totalRatingNow = isSignedIn
-    ? allIds.reduce((sum, id) => sum + (userBestScores[id] ?? 0), 0)
-    : (() => {
-        const gb = getGuestBestScores(allIds);
-        return allIds.reduce((sum, id) => sum + (gb[id]?.score ?? 0), 0);
-      })();
-  const currentRankTitle = getRankInfo(totalRatingNow, lang).rankTitle;
+  const currentRankTitle = globalRank ? `#${globalRank}` : lang === 'en' ? 'Unranked' : 'Sırasız';
 
   return (
     <div className="flex h-[100dvh] w-full flex-col bg-[#F4F4F5] dark:bg-[#0D0F14] text-zinc-900 dark:text-zinc-50 overflow-hidden select-none transition-colors duration-200">
@@ -940,7 +943,40 @@ export function GameShell({
                       </div>
                     </div>
 
-                    {/* Global Average & Percentile Comparative Line (replaces Rank Pill) */}
+                    {/* Performance Grade + Mastery GP Gain + Global Rank Impact */}
+                    {gameOver.summary.score > 0 && gameOver.syncState !== 'practice' && (() => {
+                      const gradeInfo = getGamePerformanceGrade(game.id, gameOver.summary.score);
+                      const prevGp = computeGameMasteryGp(game.id, gameOver.result.previousPB);
+                      const gpDelta = Math.max(0, gradeInfo.gp - prevGp);
+                      return (
+                        <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono-num text-[11px] font-extrabold ${gradeInfo.badgeClass}`}
+                          >
+                            <span>{gradeInfo.grade}</span>
+                            <span>·</span>
+                            <span>{gradeInfo.gp}/1000 GP</span>
+                          </span>
+                          {gpDelta > 0 && (
+                            <span className="inline-flex items-center rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono-num text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
+                              +{gpDelta} GP
+                            </span>
+                          )}
+                          {isSignedIn && globalRank && (
+                            <GlobalRankBadge rank={globalRank} size="xs" />
+                          )}
+                          {isSignedIn && globalNextRival && (
+                            <span className="w-full text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
+                              {lang === 'en'
+                                ? `#${globalNextRival.rank} ${globalNextRival.nickname} is +${formatNumber(globalNextRival.gap, lang)} GP ahead`
+                                : `#${globalNextRival.rank} ${globalNextRival.nickname}'i geçmek için +${formatNumber(globalNextRival.gap, lang)} GP`}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {/* Global Average & Percentile Comparative Line */}
                     {gameOver.runStats && gameOver.runStats.avgScore > 0 && gameOver.syncState !== 'practice' && (
                       <div className="mt-2.5 flex items-center justify-center">
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/70 px-3 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">

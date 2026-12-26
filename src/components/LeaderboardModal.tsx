@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Crown,
+  Info,
   Loader2,
   Medal,
   RefreshCw,
@@ -22,13 +23,15 @@ import {
 import {
   fetchGlobalLeaderboard,
   fetchLeaderboard,
+  getCachedGlobalRank,
   getLocalGlobalLeaderboard,
   type GlobalScoreEntry,
   type LeaderboardSource,
 } from '../services/leaderboard';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
-import { getRankInfo } from '../utils/ranks';
+import { computeTotalMasteryGp } from '../utils/scoringSystem';
+import { GlobalRankBadge } from './GlobalRankBadge';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { formatNumber } from '../utils/format';
 import {
@@ -81,7 +84,7 @@ export function LeaderboardModal({
   onOpenRanked,
 }: LeaderboardModalProps) {
   const { t, lang } = useLanguage();
-  const { user, username, userBestScores } = useAuth();
+  const { user, username, userBestScores, globalPoints } = useAuth();
   const isSignedIn = Boolean(user && username);
   const gameIds = useMemo(() => games.map((g) => g.id), [games]);
 
@@ -111,6 +114,7 @@ export function LeaderboardModal({
   const [inspectedPlayer, setInspectedPlayer] = useState<PlayerProfileTarget | null>(null);
   const [weeklyChampions, setWeeklyChampions] = useState<WeeklyChampionBadge[]>([]);
   const [showHallOfChampions, setShowHallOfChampions] = useState(false);
+  const [showGpGuide, setShowGpGuide] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [boardScope, setBoardScope] = useState<'all' | 'friends'>('all');
   const [friendIds, setFriendIds] = useState<Set<string>>(new Set());
@@ -257,15 +261,18 @@ export function LeaderboardModal({
     }
     if (isOverall) {
       if (isSignedIn) {
-        return gameIds.reduce((sum, id) => sum + (userBestScores[id] ?? 0), 0);
+        const masteryOnly = computeTotalMasteryGp(userBestScores, gameIds);
+        return period === 'all' ? Math.max(globalPoints, masteryOnly) : masteryOnly;
       }
       const guest = getGuestBestScores(gameIds);
-      return gameIds.reduce((sum, id) => sum + (guest[id]?.score ?? 0), 0);
+      const map: Partial<Record<GameId, number>> = {};
+      for (const id of gameIds) map[id] = guest[id]?.score ?? 0;
+      return computeTotalMasteryGp(map, gameIds);
     }
     return isSignedIn
       ? Math.max(userBestScores[selectedTab as GameId] ?? 0, onlinePlayerBest)
       : getGuestPersonalBest(selectedTab as GameId);
-  }, [activeEloMode, gameIds, isEloTab, isOverall, isSignedIn, myEloProfile, onlinePlayerBest, selectedTab, userBestScores]);
+  }, [activeEloMode, gameIds, globalPoints, isEloTab, isOverall, isSignedIn, myEloProfile, onlinePlayerBest, period, selectedTab, userBestScores]);
 
   const playerRank = useMemo(() => {
     if (!isSignedIn || isOverall) return -1;
@@ -494,25 +501,41 @@ export function LeaderboardModal({
               <div className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
                 <Award className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {isOverall ? t.totalPoints : t.yourBest}:{' '}
+                  {isOverall ? (lang === 'en' ? 'Your GP' : 'Genel Puanın') : t.yourBest}:{' '}
                   <strong className="font-mono-num text-zinc-900 dark:text-zinc-50">
                     {formatNumber(
                       isOverall && overallPlayerEntry
-                        ? Math.max(personalBest, overallPlayerEntry.totalScore)
+                        ? period === 'all'
+                          ? Math.max(personalBest, overallPlayerEntry.totalScore)
+                          : overallPlayerEntry.totalScore
                         : personalBest,
                       lang
                     )}
+                    {isOverall ? ' GP' : ''}
                   </strong>
                 </span>
                 {isOverall && overallPlayerRankNumber > 0 ? (
-                  <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                    #{overallPlayerRankNumber}
-                  </span>
+                  <GlobalRankBadge rank={overallPlayerRankNumber} size="xs" />
                 ) : !isOverall && playerRank >= 0 ? (
                   <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                     #{playerRank + 1}
                   </span>
                 ) : null}
+                {isOverall && (
+                  <button
+                    type="button"
+                    onClick={() => setShowGpGuide((v) => !v)}
+                    className={`ml-1 inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[10px] font-bold transition-colors ${
+                      showGpGuide
+                        ? 'border-amber-500/60 bg-amber-500/18 text-amber-800 dark:text-amber-300'
+                        : 'border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:border-amber-500/50'
+                    }`}
+                    title={lang === 'en' ? 'How Global Points work' : 'Puan sistemi nasıl çalışır?'}
+                  >
+                    <Info className="h-3 w-3" />
+                    <span>GP?</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -543,8 +566,8 @@ export function LeaderboardModal({
                     <div className="text-sm font-bold truncate">{t.overallTab}</div>
                     <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
                       {lang === 'en'
-                        ? 'Combined best scores across all games'
-                        : 'Tüm oyunlardaki en iyi skorların toplamı'}
+                        ? 'Unified GP from all 17 games & public modes (excl. Private & ELO)'
+                        : '17 oyun + tüm mod dereceleri birleşik GP (Özel Oda & ELO hariç)'}
                     </div>
                   </div>
                 </div>
@@ -807,7 +830,7 @@ export function LeaderboardModal({
                         {rank <= 3 ? <Medal className="w-3.5 h-3.5" /> : rank}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() =>
@@ -823,6 +846,10 @@ export function LeaderboardModal({
                           >
                             {entry.nickname}
                           </button>
+                          <GlobalRankBadge
+                            rank={getCachedGlobalRank(entry.userId, entry.nickname)}
+                            size="xs"
+                          />
                           {isPlayer && (
                             <span className="rounded bg-emerald-100 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                               {t.youBadge}
@@ -851,7 +878,55 @@ export function LeaderboardModal({
               </>
             )
           ) : isOverall ? (
-            loading && visibleGlobalEntries.length === 0 ? (
+            <>
+              {showGpGuide && (
+                <div className="mb-2.5 rounded-xl border border-amber-500/35 bg-amber-500/8 dark:bg-amber-500/10 p-3.5 text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-300 space-y-2 animate-modal-in">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-xs text-amber-800 dark:text-amber-300">
+                      {lang === 'en' ? 'Unified Global Points (GP) System' : 'Genel Puan (GP) Sistemi & Denge'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowGpGuide(false)}
+                      className="text-[10px] font-bold text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+                    >
+                      {t.close}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 font-mono-num text-[10px]">
+                    <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 px-2.5 py-1.5">
+                      <strong>🎮 {lang === 'en' ? '17-Game Mastery:' : '17 Oyun Ustalığı:'}</strong>{' '}
+                      {lang === 'en' ? '0–1,000 GP/game (balanced per game)' : 'Oyuna özel denge · maks 1.000 GP/oyun'}
+                    </div>
+                    <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 px-2.5 py-1.5">
+                      <strong>👑 {lang === 'en' ? 'Per-Game Top 10:' : 'Oyun Sıralaması:'}</strong>{' '}
+                      #1 +250 · #2 +175 · #3 +125 · Top10 +40
+                    </div>
+                    <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 px-2.5 py-1.5">
+                      <strong>📅 {lang === 'en' ? 'Daily Challenge:' : 'Günlük Mücadele:'}</strong>{' '}
+                      #1 +300 · #2 +200 · #3 +130 · +25
+                    </div>
+                    <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 px-2.5 py-1.5">
+                      <strong>⚔️ {lang === 'en' ? 'Daily Marathon:' : 'Günlük Maraton:'}</strong>{' '}
+                      #1 +400 · #2 +270 · #3 +180 · +35
+                    </div>
+                    <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 px-2.5 py-1.5">
+                      <strong>🏆 {lang === 'en' ? 'Weekly Cup:' : 'Haftalık Kupa:'}</strong>{' '}
+                      #1 +850 · #2 +600 · #3 +420 · +80
+                    </div>
+                    <div className="rounded-lg bg-white/80 dark:bg-zinc-900/70 px-2.5 py-1.5">
+                      <strong>⚡ {lang === 'en' ? 'Rush / KotH (1H):' : 'Yarış / Kral (1S):'}</strong>{' '}
+                      #1 +110/+120 (3+ {lang === 'en' ? 'players' : 'oyuncu'}, 300/gün limit)
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-zinc-500 dark:text-zinc-400">
+                    {lang === 'en'
+                      ? 'Anti-farm: Private Rooms & Ranked 1v1 ELO are excluded. Solo/empty lobbies grant reduced or no podium GP.'
+                      : 'Anti-farm: Özel Oda ve Dereceli ELO dahil değildir. Tek kişilik boş odalarda podyum puanı verilmez; saatlik arenalar günlük 300 GP ile sınırlıdır.'}
+                  </p>
+                </div>
+              )}
+              {loading && visibleGlobalEntries.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 text-zinc-500 gap-2">
                 <Loader2 className="w-5 h-5 animate-spin" />
                 <span className="text-xs font-medium">{t.loadingBoard}</span>
@@ -884,9 +959,12 @@ export function LeaderboardModal({
                 )}
                 {visibleGlobalEntries.map((entry, idx) => {
                   const rank = boardScope === 'friends' ? idx + 1 : entry.rank ?? idx + 1;
+                  const globalRankNum = entry.rank ?? rank;
                   const isPlayer = isEntryCurrentUser(entry);
                   const isRank1 = rank === 1;
-                  const entryRank = getRankInfo(entry.totalScore, lang);
+                  const modeBonusGp = entry.breakdown
+                    ? entry.breakdown.totalGp - entry.breakdown.masteryGp
+                    : 0;
 
                   return (
                     <div
@@ -906,7 +984,7 @@ export function LeaderboardModal({
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() =>
@@ -922,6 +1000,7 @@ export function LeaderboardModal({
                           >
                             {entry.nickname}
                           </button>
+                          <GlobalRankBadge rank={globalRankNum} size="xs" />
                           {isPlayer && (
                             <span className="rounded bg-emerald-100 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                               {t.youBadge}
@@ -929,18 +1008,20 @@ export function LeaderboardModal({
                           )}
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${entryRank.tier.pillClass}`}
-                          >
-                            <span
-                              className="h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: entryRank.tier.dotColor }}
-                            />
-                            {entryRank.rankTitle}
-                          </span>
                           <span className="inline-flex items-center rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
                             {t.gamesPlayedLabel(entry.gamesPlayed, entry.totalGames)}
                           </span>
+                          {modeBonusGp > 0 && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/12 border border-amber-500/25 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                              <Trophy className="h-2.5 w-2.5" />
+                              +{formatNumber(modeBonusGp, lang)} {lang === 'en' ? 'mode' : 'mod'}
+                            </span>
+                          )}
+                          {(entry.top3Crowns ?? 0) > 0 && (
+                            <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/12 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                              👑 {entry.top3Crowns}
+                            </span>
+                          )}
                           <span className="whitespace-nowrap text-[10px] sm:text-[11px] text-zinc-500">
                             {formatRelativeTime(entry.timestamp, lang)}
                           </span>
@@ -948,76 +1029,67 @@ export function LeaderboardModal({
                       </div>
 
                       <div
-                        className={`font-mono-num text-base font-bold ${
+                        className={`font-mono-num text-base font-bold shrink-0 ${
                           isRank1
                             ? 'text-amber-700 dark:text-amber-300'
                             : 'text-zinc-900 dark:text-zinc-50'
                         }`}
                       >
-                        {formatNumber(entry.totalScore, lang)}
+                        {formatNumber(entry.totalScore, lang)}{' '}
+                        <span className="text-[10px] font-bold text-zinc-500">GP</span>
                       </div>
                     </div>
                   );
                 })}
 
                 {isPlayerOutsideVisibleOverall &&
-                  overallPlayerEntry &&
-                  (() => {
-                    const playerRankBadge = getRankInfo(overallPlayerEntry.totalScore, lang);
-                    return (
-                      <div className="pt-2">
-                        <div className="mb-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
-                          {t.outsideTopNotice}
+                  overallPlayerEntry && (
+                    <div className="pt-2">
+                      <div className="mb-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                        {t.outsideTopNotice}
+                      </div>
+                      <div className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 border bg-emerald-50/70 border-emerald-300 dark:bg-emerald-500/10 dark:border-emerald-500/40">
+                        <div className="flex h-7 min-w-[28px] px-1 shrink-0 items-center justify-center rounded-lg border font-mono-num text-xs font-bold bg-zinc-50 border-zinc-200 text-zinc-700 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-200">
+                          #{overallPlayerRankNumber}
                         </div>
-                        <div className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 border bg-emerald-50/70 border-emerald-300 dark:bg-emerald-500/10 dark:border-emerald-500/40">
-                          <div className="flex h-7 min-w-[28px] px-1 shrink-0 items-center justify-center rounded-lg border font-mono-num text-xs font-bold bg-zinc-50 border-zinc-200 text-zinc-700 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-200">
-                            #{overallPlayerRankNumber}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInspectedPlayer({
+                                  userId: overallPlayerEntry.userId,
+                                  nickname: overallPlayerEntry.nickname,
+                                })
+                              }
+                              className="truncate text-sm font-semibold text-emerald-700 dark:text-emerald-300 hover:underline text-left"
+                            >
+                              {overallPlayerEntry.nickname}
+                            </button>
+                            <GlobalRankBadge rank={overallPlayerRankNumber} size="xs" />
+                            <span className="rounded bg-emerald-100 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                              {t.youBadge}
+                            </span>
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setInspectedPlayer({
-                                    userId: overallPlayerEntry.userId,
-                                    nickname: overallPlayerEntry.nickname,
-                                  })
-                                }
-                                className="truncate text-sm font-semibold text-emerald-700 dark:text-emerald-300 hover:underline text-left"
-                              >
-                                {overallPlayerEntry.nickname}
-                              </button>
-                              <span className="rounded bg-emerald-100 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
-                                {t.youBadge}
-                              </span>
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                              <span
-                                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${playerRankBadge.tier.pillClass}`}
-                              >
-                                <span
-                                  className="h-1.5 w-1.5 rounded-full"
-                                  style={{ backgroundColor: playerRankBadge.tier.dotColor }}
-                                />
-                                {playerRankBadge.rankTitle}
-                              </span>
-                              <span className="inline-flex items-center rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
-                                {t.gamesPlayedLabel(
-                                  overallPlayerEntry.gamesPlayed,
-                                  overallPlayerEntry.totalGames
-                                )}
-                              </span>
-                            </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center rounded bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-zinc-600 dark:text-zinc-300">
+                              {t.gamesPlayedLabel(
+                                overallPlayerEntry.gamesPlayed,
+                                overallPlayerEntry.totalGames
+                              )}
+                            </span>
                           </div>
-                          <div className="font-mono-num text-base font-bold text-zinc-900 dark:text-zinc-50">
-                            {formatNumber(overallPlayerEntry.totalScore, lang)}
-                          </div>
+                        </div>
+                        <div className="font-mono-num text-base font-bold text-zinc-900 dark:text-zinc-50 shrink-0">
+                          {formatNumber(overallPlayerEntry.totalScore, lang)}{' '}
+                          <span className="text-[10px] font-bold text-zinc-500">GP</span>
                         </div>
                       </div>
-                    );
-                  })()}
+                    </div>
+                  )}
               </>
-            )
+            )}
+            </>
           ) : loading && visibleEntries.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-zinc-500 gap-2">
               <Loader2 className="w-5 h-5 animate-spin" />
@@ -1069,7 +1141,7 @@ export function LeaderboardModal({
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
@@ -1083,6 +1155,10 @@ export function LeaderboardModal({
                         >
                           {entry.nickname}
                         </button>
+                        <GlobalRankBadge
+                          rank={getCachedGlobalRank(entry.userId, entry.nickname)}
+                          size="xs"
+                        />
                         {isPlayer && (
                           <span className="rounded bg-emerald-100 dark:bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                             {t.youBadge}

@@ -210,7 +210,7 @@ export function createOverchargeGaugeGame(
       // Bounce safely away from the red wall on every sweet-spot hit!
       needleDir = needlePos > 0.3 ? -1 : 1;
       const mult = getMultiplier(combo);
-      const pts = 130 * mult;
+      const pts = 95 * mult;
       score += pts;
       arcadeAudio.playCritical();
       arcadeAudio.playComboChime(combo, difficulty.tier);
@@ -230,7 +230,7 @@ export function createOverchargeGaugeGame(
       // Bounce safely away from the red wall on every sweet-spot hit!
       needleDir = needlePos > 0.3 ? -1 : 1;
       const mult = getMultiplier(combo);
-      const pts = 75 * mult;
+      const pts = 58 * mult;
       score += pts;
       arcadeAudio.playComboChime(combo, difficulty.tier);
       particles.burst(tipX, tipY, '#34d399', 14, 'spark', 210);

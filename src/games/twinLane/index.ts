@@ -200,7 +200,7 @@ export function createTwinLaneGame(
           combo += 1;
           if (combo > maxCombo) maxCombo = combo;
           const mult = getMultiplier(combo);
-          const pts = 140 * mult;
+          const pts = 70 * mult;
           score += pts;
           arcadeAudio.playCritical();
           particles.burst(getLaneCenterX(ob.lane), ob.y, '#facc15', 16, 'confetti', 240);
@@ -223,7 +223,7 @@ export function createTwinLaneGame(
         if (combo > maxCombo) maxCombo = combo;
         const mult = getMultiplier(combo);
         const isCloseCall = time - lastSwitchAt < 0.24;
-        const pts = (isCloseCall ? 110 : 65) * mult;
+        const pts = (isCloseCall ? 55 : 34) * mult;
         score += pts;
 
         if (isCloseCall) {

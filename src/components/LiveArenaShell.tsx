@@ -25,6 +25,8 @@ import {
   type LiveSessionPlayer,
   type PersistentArenaRow,
 } from '../services/liveArena';
+import { getCachedGlobalRank } from '../services/leaderboard';
+import { GlobalRankBadge } from './GlobalRankBadge';
 
 interface LiveArenaShellProps {
   muted: boolean;
@@ -461,9 +463,16 @@ export function LiveArenaShell({
             </span>
           </div>
 
+          <div className="border-b border-zinc-300/60 dark:border-zinc-800 bg-amber-500/8 px-3.5 py-1.5 font-mono-num text-[10px] font-bold text-amber-800 dark:text-amber-300">
+            {lang === 'en'
+              ? 'Hour End GP: #1 +110 · #2 +70 · #3 +45 (3+ players)'
+              : 'Saat Sonu GP: #1 +110 · #2 +70 · #3 +45 (3+ oyuncu)'}
+          </div>
+
           <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
             {sortedPlayers.map((p, idx) => {
               const isMe = p.id === selfId;
+              const pUid = p.id.startsWith('u-') ? p.id.slice(2) : null;
               return (
                 <div
                   key={p.id}
@@ -482,6 +491,7 @@ export function LiveArenaShell({
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 truncate text-xs font-bold">
                         <span className="truncate">{p.name}</span>
+                        <GlobalRankBadge rank={getCachedGlobalRank(pUid, p.name)} size="xs" />
                         {p.isPlaying && (
                           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0 animate-pulse" />
                         )}

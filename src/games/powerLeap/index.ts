@@ -235,10 +235,10 @@ export function createPowerLeapGame(
           leaps += 1;
           const center = nextPlat.x + nextPlat.w / 2;
           const isBullseye = Math.abs(playerX - center) <= Math.max(10, nextPlat.w * 0.18);
-          combo = isBullseye ? combo + 1 : Math.max(1, combo);
+          combo += 1;
           if (combo > maxCombo) maxCombo = combo;
           const mult = getMultiplier(combo);
-          const pts = (isBullseye ? 200 : 110) * mult;
+          const pts = (isBullseye ? 210 : 120) * mult;
           score += pts;
 
           if (isBullseye) {

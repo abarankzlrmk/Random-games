@@ -125,7 +125,7 @@ export function createMemoryFlashGame(
       combo += 1;
       if (combo > maxCombo) maxCombo = combo;
       const mult = getMultiplier(combo);
-      const pts = 90 * mult;
+      const pts = 45 * mult;
       score += pts;
       arcadeAudio.playComboChime(combo, difficulty.tier);
       particles.burst(center.x, center.y, '#38bdf8', 14, 'spark', 200);
@@ -133,7 +133,7 @@ export function createMemoryFlashGame(
       callbacks.onScoreChange(score, combo, mult);
 
       if (picked.size === pattern.size) {
-        const bonus = Math.round(inputTimer * 80) * mult;
+        const bonus = Math.round(inputTimer * 45) + 120 * Math.min(4, mult);
         score += bonus;
         arcadeAudio.playCritical();
         hitStop.trigger(0.03);

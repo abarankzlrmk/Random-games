@@ -92,6 +92,9 @@ export async function submitWeekendCupRun(
     });
     if (!error && data && typeof data === 'object') {
       const d = data as { ok?: boolean; attemptsUsed?: number; remaining?: number; error?: string };
+      if (d.ok && typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('reflexa-global-rank-dirty'));
+      }
       return {
         ok: Boolean(d.ok),
         attemptsUsed: Number(d.attemptsUsed) || local.used,

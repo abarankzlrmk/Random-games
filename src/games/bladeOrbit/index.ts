@@ -271,7 +271,7 @@ export function createBladeOrbitGame(
     for (const c of crystals) {
       if (!c.collected && angleDist(c.angle, relAngle) < 0.28) {
         c.collected = true;
-        crystalBonus = 120;
+        crystalBonus = 100;
         const cX = cx + Math.cos(c.angle + discAngle) * (r + 16);
         const cY = cy + Math.sin(c.angle + discAngle) * (r + 16);
         particles.burst(cX, cY, '#22d3ee', 20, 'spark', 260);
@@ -291,7 +291,7 @@ export function createBladeOrbitGame(
     shake.trigger(4.5);
 
     const mult = getMultiplier(combo);
-    const pts = 60 * mult + crystalBonus;
+    const pts = 40 * mult + crystalBonus;
     score += pts;
 
     arcadeAudio.playWoodThud(combo, difficulty.tier);
@@ -300,7 +300,7 @@ export function createBladeOrbitGame(
     texts.spawn(cx, cy + r + 44, `+${pts}`, '#fda4af', 0.96);
 
     if (bladesLeft <= 0) {
-      const stageBonus = 250 + stage * 50;
+      const stageBonus = 180 + stage * 35;
       score += stageBonus;
       stageFlash = 1;
       hitStop.trigger(0.06);

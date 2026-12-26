@@ -11,6 +11,7 @@ import {
   LogIn,
   Menu,
   Shield,
+  Target,
   Trophy,
   User,
   Users,
@@ -29,8 +30,14 @@ import {
 import { fetchAllTopScores, type LeaderboardSource } from '../services/leaderboard';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
-import { getRankInfo } from '../utils/ranks';
 import { GameCardPreview } from './GameCardPreview';
+import { GlobalRankBadge } from './GlobalRankBadge';
+import {
+  computeGameMasteryGp,
+  getGamePerformanceGrade,
+  getGlobalRankStyle,
+  getQuickestGpOpportunities,
+} from '../utils/scoringSystem';
 import { ThemeLangControls } from './ThemeLangControls';
 import { formatNumber } from '../utils/format';
 import { ModePickerModal } from './ModePickerModal';
@@ -73,7 +80,17 @@ export function HubScreen({
   onToggleMute,
 }: HubScreenProps) {
   const { t, lang } = useLanguage();
-  const { user, username, userBestScores, openAuthModal, openAccountModal } = useAuth();
+  const {
+    user,
+    username,
+    userBestScores,
+    globalRank,
+    globalPoints,
+    globalNextRival,
+    globalLeadOverNext,
+    openAuthModal,
+    openAccountModal,
+  } = useAuth();
   const isSignedIn = Boolean(user && username);
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -122,7 +139,14 @@ export function HubScreen({
     }
   }
   const rating = getRatingFromScores(scoresByGame, gameIds);
-  const rankInfo = getRankInfo(rating.total, lang);
+  const displayGp = isSignedIn ? Math.max(globalPoints, rating.total) : rating.total;
+  const rankStyle = getGlobalRankStyle(globalRank);
+  const gpOpportunities = getQuickestGpOpportunities(scoresByGame, gameIds, 3);
+  const rivalProgressPct = globalNextRival
+    ? Math.max(10, Math.min(99, Math.round((displayGp / Math.max(1, globalNextRival.points)) * 100)))
+    : globalRank === 1
+      ? 100
+      : 0;
 
   const prog = getProgression();
   const questsDone = getDailyQuests(prog).filter((q) => q.completed).length;
@@ -167,11 +191,12 @@ export function HubScreen({
               <button
                 type="button"
                 onClick={openAccountModal}
-                className="flex h-9 sm:h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/45 dark:border-zinc-700 px-2 sm:px-2.5 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors max-w-[74px] min-[400px]:max-w-[108px] sm:max-w-[150px]"
+                className="flex h-9 sm:h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#EAEDF1] dark:bg-zinc-900 hover:bg-[#D5D9E0] dark:hover:bg-zinc-800 border border-zinc-400/45 dark:border-zinc-700 px-2 sm:px-2.5 text-xs font-semibold text-[#18181B] dark:text-zinc-100 transition-colors max-w-[126px] min-[400px]:max-w-[164px] sm:max-w-[205px]"
                 title={t.accountTitle}
               >
                 <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-500" />
                 <span className="truncate">{username}</span>
+                <GlobalRankBadge rank={globalRank} size="xs" />
               </button>
             ) : (
               <button
@@ -299,6 +324,87 @@ export function HubScreen({
           </button>
         </section>
 
+        {/* Live Global Standing + Next Rival Chase Strip */}
+        {isSignedIn && (globalRank || displayGp > 0) && (
+          <section className="mb-5 rounded-2xl border border-zinc-400/40 dark:border-zinc-800 bg-[#EAEDF1] dark:bg-[#111113] p-3.5 sm:p-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => onOpenLeaderboard('overall')}
+                className="flex items-center gap-3 text-left min-w-0 group"
+              >
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-700 dark:text-amber-300 font-mono-num text-sm font-black">
+                  {globalRank ? `#${globalRank}` : '#—'}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono-num text-sm sm:text-base font-extrabold text-zinc-900 dark:text-zinc-50">
+                      {formatNumber(displayGp, lang)}{' '}
+                      <span className="text-[11px] font-bold text-amber-700 dark:text-amber-400">GP</span>
+                    </span>
+                    <GlobalRankBadge rank={globalRank} size="xs" />
+                  </div>
+                  <div className="text-[11px] text-[#52525B] dark:text-zinc-400 truncate mt-0.5">
+                    {globalNextRival ? (
+                      <>
+                        {lang === 'en' ? 'Next target:' : 'Hedef rakip:'}{' '}
+                        <strong className="text-zinc-900 dark:text-zinc-100">
+                          #{globalNextRival.rank} {globalNextRival.nickname}
+                        </strong>{' '}
+                        <span className="font-mono-num font-bold text-emerald-700 dark:text-emerald-400">
+                          (+{formatNumber(globalNextRival.gap, lang)} GP)
+                        </span>
+                      </>
+                    ) : globalRank === 1 && globalLeadOverNext ? (
+                      <>
+                        👑{' '}
+                        {lang === 'en'
+                          ? `You lead #2 ${globalLeadOverNext.nickname} by +${formatNumber(globalLeadOverNext.gap, lang)} GP`
+                          : `Zirvedesin! #2 ${globalLeadOverNext.nickname} ile fark +${formatNumber(globalLeadOverNext.gap, lang)} GP`}
+                      </>
+                    ) : (
+                      lang === 'en'
+                        ? 'Earn GP from all 17 games, daily modes, weekly cup & live arenas'
+                        : '17 oyun, günlük modlar, haftalık kupa ve canlı arenalardan GP kazan'
+                    )}
+                  </div>
+                </div>
+              </button>
+
+              {gpOpportunities.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                  <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 mr-0.5">
+                    <Target className="h-3 w-3 text-emerald-500" />
+                    <span>{lang === 'en' ? 'Fast GP:' : 'Hızlı GP:'}</span>
+                  </span>
+                  {gpOpportunities.slice(0, 2).map((opp) => (
+                    <button
+                      key={opp.gameId}
+                      type="button"
+                      onClick={() => onPlayGame(opp.gameId, 'normal')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/18 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 transition-colors shrink-0"
+                    >
+                      <span className="truncate max-w-[96px]">{t.games[opp.gameId].title}</span>
+                      <span className="font-mono-num text-[10px] font-extrabold">
+                        +{opp.projectedGain}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {globalNextRival && (
+              <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-300/70 dark:bg-zinc-800">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{ width: `${rivalProgressPct}%`, backgroundColor: rankStyle.barColor }}
+                />
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Games Section Header + Category Filter Pills */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 mb-4">
           <div className="flex items-center justify-between">
@@ -348,6 +454,8 @@ export function HubScreen({
             const pb = isSignedIn
               ? userBestScores[game.id] ?? 0
               : getGuestPersonalBest(game.id);
+            const masteryGp = pb > 0 ? computeGameMasteryGp(game.id, pb) : 0;
+            const gradeInfo = pb > 0 ? getGamePerformanceGrade(game.id, pb) : null;
             const top =
               boardSource === 'online'
                 ? (topByGame[game.id] ?? null)
@@ -406,11 +514,23 @@ export function HubScreen({
                 <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-zinc-400/30 dark:border-zinc-800/80 pt-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div>
-                      <div className="text-[9px] font-semibold uppercase tracking-wider text-zinc-500">
-                        {t.personalBest}
+                      <div className="flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wider text-zinc-500">
+                        <span>{t.personalBest}</span>
+                        {gradeInfo && (
+                          <span
+                            className={`rounded border px-1 py-px font-mono-num text-[8px] font-extrabold leading-none ${gradeInfo.badgeClass}`}
+                          >
+                            {gradeInfo.grade}
+                          </span>
+                        )}
                       </div>
-                      <div className="font-mono-num text-xs font-bold text-[#18181B] dark:text-zinc-100">
-                        {pb > 0 ? formatNumber(pb, lang) : '—'}
+                      <div className="flex items-baseline gap-1 font-mono-num text-xs font-bold text-[#18181B] dark:text-zinc-100">
+                        <span>{pb > 0 ? formatNumber(pb, lang) : '—'}</span>
+                        {masteryGp > 0 && (
+                          <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                            · {masteryGp} GP
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="h-6 w-px bg-zinc-400/35 dark:bg-zinc-800" />
@@ -477,12 +597,13 @@ export function HubScreen({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                      {t.totalPoints} ·{' '}
-                      <span className={rankInfo.tier.textClass}>{rankInfo.rankTitle}</span>
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                      <span>{lang === 'en' ? 'Global Points' : 'Genel Puan'}</span>
+                      <GlobalRankBadge rank={globalRank} size="xs" showUnranked={isSignedIn} />
                     </div>
                     <div className="mt-0.5 font-mono-num text-xl font-extrabold">
-                      {formatNumber(rating.total, lang)}
+                      {formatNumber(displayGp, lang)}{' '}
+                      <span className="text-xs font-bold text-amber-600 dark:text-amber-400">GP</span>
                     </div>
                   </div>
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">

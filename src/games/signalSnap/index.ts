@@ -231,7 +231,7 @@ export function createSignalSnapGame(
 
       const isLightning = ms <= 215;
       const isFast = ms <= 305;
-      const basePts = isLightning ? 260 : isFast ? 170 : 100;
+      const basePts = isLightning ? 380 : isFast ? 255 : 155;
       const pts = basePts * mult;
       score += pts;
 

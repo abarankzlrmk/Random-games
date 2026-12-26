@@ -325,7 +325,7 @@ export function createRazorGapGame(
       hitStop.trigger(0.042);
       shake.trigger(9.5);
       const mult = getMultiplier(combo);
-      const pts = 150 * mult;
+      const pts = 105 * mult;
       score += pts;
       arcadeAudio.playCloseCall();
       arcadeAudio.playComboChime(combo, difficulty.tier);
@@ -340,7 +340,7 @@ export function createRazorGapGame(
       maxCombo = Math.max(maxCombo, combo);
       shake.trigger(5);
       const mult = getMultiplier(combo);
-      const pts = 120 * mult;
+      const pts = 80 * mult;
       score += pts;
       arcadeAudio.playComboChime(combo, difficulty.tier);
       particles.burst(g.x, cy, '#22d3ee', 18, 'spark', 240);
@@ -350,7 +350,7 @@ export function createRazorGapGame(
       combo += 1;
       maxCombo = Math.max(maxCombo, combo);
       const mult = getMultiplier(combo);
-      const pts = 75 * mult;
+      const pts = 50 * mult;
       score += pts;
       arcadeAudio.playComboChime(Math.max(1, combo - 1), difficulty.tier);
       particles.burst(g.x, cy, ACCENT, 12, 'spark', 180);

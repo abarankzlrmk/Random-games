@@ -18,7 +18,7 @@ import { AccountModal } from './components/AccountModal';
 import { GuestSignupNudge } from './components/GuestSignupNudge';
 import { useAuth } from './context/AuthContext';
 import { useLanguage } from './context/LanguageContext';
-import { Swords, X } from 'lucide-react';
+import { Swords, TrendingUp, X } from 'lucide-react';
 import {
   generateInviteRoomCode,
   sendDuelInvite,
@@ -67,7 +67,7 @@ function RouteLoadingFallback() {
 }
 
 export default function App() {
-  const { user, username, openAuthModal } = useAuth();
+  const { user, username, openAuthModal, rankUpNotice, dismissRankUpNotice } = useAuth();
   const { lang } = useLanguage();
   const [profile, setProfile] = useState<PlayerProfile>(() => getProfile());
   const [route, setRoute] = useState<AppRoute>(() => parseCurrentRoute());
@@ -390,6 +390,37 @@ export default function App() {
             onInviteFriend={(friendId) => void handleInviteFriend(friendId)}
           />
         </Suspense>
+      )}
+      {rankUpNotice && !incomingInvite && !afkNotice && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[89] w-[calc(100%-1.5rem)] max-w-md rounded-2xl border border-amber-400/60 bg-white/95 dark:bg-[#14161c]/95 backdrop-blur-md shadow-2xl px-4 py-3 flex items-center justify-between gap-3 animate-modal-in">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-300">
+              <TrendingUp className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-amber-700 dark:text-amber-300">
+                {lang === 'en' ? 'GLOBAL RANK UP!' : 'GENEL SIRALAMA YÜKSELDİ!'}
+              </div>
+              <div className="font-mono-num text-xs font-bold text-zinc-900 dark:text-zinc-50 truncate">
+                {rankUpNotice.fromRank ? `#${rankUpNotice.fromRank} → ` : ''}
+                <span className="text-emerald-600 dark:text-emerald-400">#{rankUpNotice.toRank}</span>
+                {rankUpNotice.gpDelta > 0 && (
+                  <span className="ml-1.5 text-[11px] text-amber-600 dark:text-amber-300">
+                    (+{rankUpNotice.gpDelta.toLocaleString(lang === 'en' ? 'en-US' : 'tr-TR')} GP)
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={dismissRankUpNotice}
+            aria-label={lang === 'en' ? 'Dismiss' : 'Kapat'}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       )}
       {afkNotice && !incomingInvite && (
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[88] w-[calc(100%-1.5rem)] max-w-md rounded-2xl border border-rose-500/45 bg-white/95 dark:bg-[#14161c]/95 backdrop-blur-md shadow-2xl px-4 py-3 flex items-center justify-between gap-3 animate-modal-in">

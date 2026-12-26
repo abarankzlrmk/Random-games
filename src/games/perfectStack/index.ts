@@ -245,7 +245,7 @@ export function createPerfectStackGame(
       stack.push(placed);
 
       const mult = getMultiplier(combo);
-      const pts = 100 * mult + (widened ? 50 : 0);
+      const pts = 135 * mult + (widened ? 80 : 0);
       score += pts;
 
       arcadeAudio.playWoodThud(combo, difficulty.tier);
@@ -300,7 +300,7 @@ export function createPerfectStackGame(
 
       combo = 0;
       perfectStreak = 0;
-      const pts = 50;
+      const pts = 85;
       score += pts;
       shake.trigger(2.5);
       arcadeAudio.playWoodThud(0, difficulty.tier);

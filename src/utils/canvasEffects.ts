@@ -51,7 +51,7 @@ export function setupHiDPICanvas(
 }
 
 export function getMultiplier(combo: number): number {
-  return Math.min(8, 1 + Math.floor(combo / 3));
+  return Math.min(6, 1 + Math.floor(combo / 4));
 }
 
 export class ParticleSystem {

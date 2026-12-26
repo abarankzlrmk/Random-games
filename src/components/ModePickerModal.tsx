@@ -174,7 +174,10 @@ export function ModePickerModal({
                           </span>
                         </div>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                          {t.games[rushSlot.game.id].title} · {lang === 'en' ? 'Hourly total' : 'Saatlik toplam'}
+                          {t.games[rushSlot.game.id].title} ·{' '}
+                          <span className="font-mono-num font-bold text-amber-700 dark:text-amber-300">
+                            #1 +110 GP
+                          </span>
                         </p>
                       </div>
                     </div>
@@ -211,7 +214,10 @@ export function ModePickerModal({
                           </span>
                         </div>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                          {t.games[kothSession.game.id].title} · {lang === 'en' ? 'Best run' : 'En iyi tur'}
+                          {t.games[kothSession.game.id].title} ·{' '}
+                          <span className="font-mono-num font-bold text-amber-700 dark:text-amber-300">
+                            #1 +120 GP
+                          </span>
                         </p>
                       </div>
                     </div>
@@ -252,8 +258,11 @@ export function ModePickerModal({
                         </span>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
                           {dailyGauntletRec && dailyGauntletRec.bestScore > 0
-                            ? `${lang === 'en' ? 'Best' : 'En iyi'}: ${formatNumber(dailyGauntletRec.bestScore, lang)}`
-                            : t.gauntletSub}
+                            ? `${lang === 'en' ? 'Best' : 'En iyi'}: ${formatNumber(dailyGauntletRec.bestScore, lang)} · `
+                            : ''}
+                          <span className="font-mono-num font-bold text-rose-600 dark:text-rose-300">
+                            #1 +400 GP
+                          </span>
                         </p>
                       </div>
                     </div>
@@ -290,7 +299,10 @@ export function ModePickerModal({
                           </span>
                         </div>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                          {lang === 'en' ? '5-game weekly tournament' : '5 oyunluk haftalık turnuva'}
+                          {lang === 'en' ? '5-game cup' : '5 oyunluk kupa'} ·{' '}
+                          <span className="font-mono-num font-bold text-amber-700 dark:text-amber-300">
+                            #1 +850 GP
+                          </span>
                         </p>
                       </div>
                     </div>

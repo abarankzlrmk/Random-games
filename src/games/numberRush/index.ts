@@ -151,7 +151,7 @@ export function createNumberRushGame(
       combo += 1;
       if (combo > maxCombo) maxCombo = combo;
       const mult = getMultiplier(combo);
-      const pts = 60 * mult;
+      const pts = 22 * mult;
       score += pts;
 
       arcadeAudio.playComboChime(combo, difficulty.tier);
@@ -160,7 +160,7 @@ export function createNumberRushGame(
       callbacks.onScoreChange(score, combo, mult);
 
       if (nextNum > 16) {
-        const bonus = Math.round(timer * 120) * mult;
+        const bonus = Math.round(timer * 32) + 180;
         score += bonus;
         arcadeAudio.playCritical();
         hitStop.trigger(0.032);

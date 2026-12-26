@@ -21,6 +21,8 @@ import {
   submitWeekendCupRun,
   type WeekendCupEntry,
 } from '../services/weekendCup';
+import { getCachedGlobalRank } from '../services/leaderboard';
+import { GlobalRankBadge } from './GlobalRankBadge';
 
 interface WeekendCupShellProps {
   muted: boolean;
@@ -240,6 +242,15 @@ export function WeekendCupShell({
                       ? 'Everyone plays the exact same 5-game gauntlet. Only 3 entries count!'
                       : 'Herkes aynı 5 oyunluk seride yarışır. En iyi denemen sıralamaya yazılır!'}
                   </p>
+                  <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/12 px-2.5 py-1 font-mono-num text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                    <span>🏆 #1 +850 GP</span>
+                    <span>·</span>
+                    <span>#2 +600 GP</span>
+                    <span>·</span>
+                    <span>#3 +420 GP</span>
+                    <span>·</span>
+                    <span>Top 10 +150 GP</span>
+                  </div>
                 </div>
                 <div className="rounded-xl border border-amber-500/35 bg-white/80 dark:bg-zinc-900 px-3 py-2 text-center shrink-0">
                   <div className="text-[10px] font-bold uppercase text-zinc-500">
@@ -309,10 +320,14 @@ export function WeekendCupShell({
                         : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="font-mono-num text-xs font-extrabold w-6">#{idx + 1}</span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono-num text-xs font-extrabold w-6 shrink-0">#{idx + 1}</span>
                       <span className="truncate text-sm font-semibold">{row.nickname}</span>
-                      <span className="rounded bg-zinc-200 dark:bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-zinc-500">
+                      <GlobalRankBadge
+                        rank={getCachedGlobalRank(row.userId, row.nickname)}
+                        size="xs"
+                      />
+                      <span className="rounded bg-zinc-200 dark:bg-zinc-800 px-1.5 py-0.5 font-mono-num text-[10px] text-zinc-500 shrink-0">
                         {row.attemptsUsed}/3
                       </span>
                     </div>

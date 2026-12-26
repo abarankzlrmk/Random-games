@@ -13,11 +13,16 @@ import { supabase } from '../lib/supabase';
 import { GAMES } from '../games/gamesRegistry';
 import type { GameId, RunTelemetry } from '../types/arcade';
 import {
+  fetchGlobalRankSnapshot,
   fetchUserBestScores,
+  invalidateGlobalRankCache,
   submitScoreOnline,
   syncGuestScoresToAccount,
+  type GlobalRankSnapshot,
   type SubmitScoreOnlineResult,
 } from '../services/leaderboard';
+import { computeTotalMasteryGp, type GlobalPointsBreakdown } from '../utils/scoringSystem';
+import { arcadeAudio } from '../utils/audio';
 import { saveProfile, getProfile } from '../utils/storage';
 
 export type AuthModalTab = 'login' | 'signup';
@@ -39,12 +44,34 @@ export interface AuthActionResult {
   errorMessage?: string;
 }
 
+export interface GlobalRivalTarget {
+  rank: number;
+  nickname: string;
+  points: number;
+  gap: number;
+}
+
+export interface RankUpNotice {
+  fromRank: number | null;
+  toRank: number;
+  gpDelta: number;
+}
+
 interface AuthContextValue {
   user: User | null;
   username: string | null;
   loading: boolean;
   needsUsername: boolean;
   userBestScores: Partial<Record<GameId, number>>;
+  globalRank: number | null;
+  globalPoints: number;
+  globalBreakdown: GlobalPointsBreakdown | null;
+  globalNextRival: GlobalRivalTarget | null;
+  globalLeadOverNext: GlobalRivalTarget | null;
+  globalRankSnapshot: GlobalRankSnapshot | null;
+  rankUpNotice: RankUpNotice | null;
+  dismissRankUpNotice: () => void;
+  refreshGlobalStanding: (force?: boolean) => Promise<void>;
   authModalOpen: boolean;
   authModalTab: AuthModalTab;
   accountModalOpen: boolean;
@@ -118,12 +145,134 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState<boolean>(Boolean(supabase));
   const [needsUsername, setNeedsUsername] = useState<boolean>(false);
   const [userBestScores, setUserBestScores] = useState<Partial<Record<GameId, number>>>({});
+  const [globalRank, setGlobalRank] = useState<number | null>(null);
+  const [globalPoints, setGlobalPoints] = useState<number>(0);
+  const [globalBreakdown, setGlobalBreakdown] = useState<GlobalPointsBreakdown | null>(null);
+  const [globalNextRival, setGlobalNextRival] = useState<GlobalRivalTarget | null>(null);
+  const [globalLeadOverNext, setGlobalLeadOverNext] = useState<GlobalRivalTarget | null>(null);
+  const [globalRankSnapshot, setGlobalRankSnapshot] = useState<GlobalRankSnapshot | null>(null);
+  const [rankUpNotice, setRankUpNotice] = useState<RankUpNotice | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [authModalTab, setAuthModalTab] = useState<AuthModalTab>('signup');
   const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
 
   const syncedUserRef = useRef<string | null>(null);
   const isSigningUpWithEmailRef = useRef<boolean>(false);
+  const prevRankRef = useRef<number | null>(null);
+  const prevPointsRef = useRef<number>(0);
+
+  const dismissRankUpNotice = useCallback(() => {
+    setRankUpNotice(null);
+  }, []);
+
+  const refreshGlobalStanding = useCallback(
+    async (force = false, explicitUserId?: string | null, explicitNick?: string | null) => {
+      const uid = explicitUserId !== undefined ? explicitUserId : user?.id ?? null;
+      const nick = explicitNick !== undefined ? explicitNick : username;
+      try {
+        if (force) invalidateGlobalRankCache();
+        const snap = await fetchGlobalRankSnapshot(ALL_GAME_IDS, uid, force);
+        setGlobalRankSnapshot(snap);
+
+        if (!uid) {
+          setGlobalRank(null);
+          setGlobalPoints(0);
+          setGlobalBreakdown(null);
+          setGlobalNextRival(null);
+          setGlobalLeadOverNext(null);
+          prevRankRef.current = null;
+          prevPointsRef.current = 0;
+          return;
+        }
+
+        const mine =
+          snap.byUserId.get(uid) ??
+          (nick ? snap.byNick.get(nick.trim().toLowerCase()) : undefined) ??
+          null;
+
+        if (!mine) {
+          setGlobalRank(null);
+          setGlobalBreakdown(null);
+          setGlobalNextRival(null);
+          setGlobalLeadOverNext(null);
+          return;
+        }
+
+        const nextRank = mine.rank ?? null;
+        const nextPts = mine.totalScore;
+
+        if (
+          force &&
+          nextRank !== null &&
+          prevRankRef.current !== null &&
+          nextRank < prevRankRef.current
+        ) {
+          const delta = Math.max(0, nextPts - prevPointsRef.current);
+          setRankUpNotice({
+            fromRank: prevRankRef.current,
+            toRank: nextRank,
+            gpDelta: delta,
+          });
+          arcadeAudio.playNewRecord();
+        }
+
+        prevRankRef.current = nextRank;
+        prevPointsRef.current = nextPts;
+        setGlobalRank(nextRank);
+        setGlobalPoints(nextPts);
+        setGlobalBreakdown(mine.breakdown ?? null);
+
+        // Find player directly ahead (#rank - 1) OR #2 if we are #1
+        const myIdx = snap.entries.findIndex(
+          (e) => (e.userId && e.userId === uid) || e.id === mine.id
+        );
+        if (myIdx > 0) {
+          const above = snap.entries[myIdx - 1];
+          setGlobalNextRival({
+            rank: above.rank ?? myIdx,
+            nickname: above.nickname,
+            points: above.totalScore,
+            gap: Math.max(1, above.totalScore - nextPts + 1),
+          });
+          setGlobalLeadOverNext(null);
+        } else if (myIdx === 0 && snap.entries.length > 1) {
+          const runnerUp = snap.entries[1];
+          setGlobalNextRival(null);
+          setGlobalLeadOverNext({
+            rank: runnerUp.rank ?? 2,
+            nickname: runnerUp.nickname,
+            points: runnerUp.totalScore,
+            gap: Math.max(0, nextPts - runnerUp.totalScore),
+          });
+        } else {
+          setGlobalNextRival(null);
+          setGlobalLeadOverNext(null);
+        }
+      } catch {
+        // non-fatal
+      }
+    },
+    [user?.id, username]
+  );
+
+  // Hydrate global standings on mount, auth changes, and whenever any mode submits a score
+  useEffect(() => {
+    void refreshGlobalStanding(false);
+    const onDirty = () => {
+      void refreshGlobalStanding(true);
+    };
+    window.addEventListener('reflexa-global-rank-dirty', onDirty);
+    return () => {
+      window.removeEventListener('reflexa-global-rank-dirty', onDirty);
+    };
+  }, [refreshGlobalStanding]);
+
+  // Auto-dismiss Rank-Up toast after 7s
+  useEffect(() => {
+    if (!rankUpNotice) return;
+    const tid = window.setTimeout(() => setRankUpNotice(null), 7000);
+    return () => window.clearTimeout(tid);
+  }, [rankUpNotice]);
 
   const hydrateUser = useCallback(async (nextUser: User | null) => {
     // Prevent onAuthStateChange from racing with an active Email signup flow
@@ -376,6 +525,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         syncedUserRef.current = newUser.id;
         const merged = await syncGuestScoresToAccount(newUser.id, clean, ALL_GAME_IDS);
         setUserBestScores(merged);
+        invalidateGlobalRankCache();
         setAuthModalOpen(false);
         return { ok: true };
       } catch (err) {
@@ -477,6 +627,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const merged = await syncGuestScoresToAccount(user.id, clean, ALL_GAME_IDS);
         setUserBestScores(merged);
         syncedUserRef.current = user.id;
+        invalidateGlobalRankCache();
+        void refreshGlobalStanding(true, user.id, clean);
         return { ok: true };
       } catch (err) {
         return {
@@ -497,6 +649,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUsername(null);
     setNeedsUsername(false);
     setUserBestScores({});
+    setGlobalRank(null);
+    setGlobalPoints(0);
+    setGlobalBreakdown(null);
+    setGlobalNextRival(null);
+    setGlobalLeadOverNext(null);
+    setRankUpNotice(null);
+    prevRankRef.current = null;
+    prevPointsRef.current = 0;
     syncedUserRef.current = null;
     setAccountModalOpen(false);
   }, []);
@@ -538,13 +698,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUserBestScores((prev) => {
           const prevBest = prev[gameId] ?? 0;
           if (cleanScore <= prevBest) return prev;
-          return { ...prev, [gameId]: cleanScore };
+          const updated = { ...prev, [gameId]: cleanScore };
+          const masteryEst = computeTotalMasteryGp(updated, ALL_GAME_IDS);
+          setGlobalPoints((cur) => Math.max(cur, masteryEst));
+          return updated;
         });
+        void refreshGlobalStanding(true);
       }
 
       return res;
     },
-    [user, username]
+    [refreshGlobalStanding, user, username]
   );
 
   const value = useMemo<AuthContextValue>(
@@ -554,6 +718,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       needsUsername,
       userBestScores,
+      globalRank,
+      globalPoints,
+      globalBreakdown,
+      globalNextRival,
+      globalLeadOverNext,
+      globalRankSnapshot,
+      rankUpNotice,
+      dismissRankUpNotice,
+      refreshGlobalStanding,
       authModalOpen,
       authModalTab,
       accountModalOpen,
@@ -578,6 +751,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       needsUsername,
       userBestScores,
+      globalRank,
+      globalPoints,
+      globalBreakdown,
+      globalNextRival,
+      globalLeadOverNext,
+      globalRankSnapshot,
+      rankUpNotice,
+      dismissRankUpNotice,
+      refreshGlobalStanding,
       authModalOpen,
       authModalTab,
       accountModalOpen,

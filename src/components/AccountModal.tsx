@@ -4,8 +4,9 @@ import { useAuth, type AuthErrorCode } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { GAMES } from '../games/gamesRegistry';
 import { getRatingFromScores } from '../utils/storage';
-import { getRankInfo } from '../utils/ranks';
 import { formatNumber } from '../utils/format';
+import { GlobalRankBadge } from './GlobalRankBadge';
+import { getGlobalRankStyle } from '../utils/scoringSystem';
 
 export function AccountModal() {
   const { t, lang } = useLanguage();
@@ -13,6 +14,10 @@ export function AccountModal() {
     user,
     username,
     userBestScores,
+    globalRank,
+    globalPoints,
+    globalNextRival,
+    globalLeadOverNext,
     accountModalOpen,
     closeAccountModal,
     claimOrRenameUsername,
@@ -38,7 +43,13 @@ export function AccountModal() {
     userBestScores,
     GAMES.map((g) => g.id)
   );
-  const rankInfo = getRankInfo(rating.total, lang);
+  const displayGp = Math.max(globalPoints, rating.total);
+  const rankStyle = getGlobalRankStyle(globalRank);
+  const chasePct = globalNextRival
+    ? Math.max(8, Math.min(99, Math.round((displayGp / Math.max(1, globalNextRival.points)) * 100)))
+    : globalRank === 1
+      ? 100
+      : 0;
 
   const getErrorText = (code?: AuthErrorCode, fallback?: string): string => {
     switch (code) {
@@ -95,46 +106,54 @@ export function AccountModal() {
           {user.email}
         </p>
 
-        {/* Total Points & 10-Tier Reflex Rank Summary */}
+        {/* Global Points & Live Global Rank Summary */}
         <div className="mt-4 rounded-xl border border-zinc-400/40 dark:border-zinc-800 bg-[#D5D9E0]/60 dark:bg-zinc-900/70 px-4 py-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <div className="text-[10px] font-medium uppercase tracking-wider text-[#52525B] dark:text-zinc-400">
-                {t.totalPoints}
+                {lang === 'en' ? 'Global Points (GP)' : 'Genel Puan (GP)'}
               </div>
               <div className="font-mono-num text-2xl font-bold text-[#18181B] dark:text-zinc-50">
-                {formatNumber(rating.total, lang)}
+                {formatNumber(displayGp, lang)}
               </div>
             </div>
             <div className="flex flex-col items-end gap-1">
               <Trophy className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-              <span
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${rankInfo.tier.pillClass}`}
-              >
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: rankInfo.tier.dotColor }}
-                />
-                {rankInfo.rankTitle}
-              </span>
+              <GlobalRankBadge rank={globalRank} size="md" showUnranked />
             </div>
           </div>
 
           <div className="mt-3">
             <div className="flex items-center justify-between text-[10px] font-medium text-[#52525B] dark:text-zinc-400 mb-1">
-              <span>Lv. {rankInfo.tier.level}/10</span>
-              <span className="font-mono-num">
-                {rankInfo.nextRankTitle && rankInfo.nextThreshold
-                  ? `${rankInfo.nextRankTitle} · ${formatNumber(rankInfo.nextThreshold, lang)}`
-                  : 'MAX'}
+              <span>
+                {globalRank
+                  ? lang === 'en'
+                    ? `Global #${globalRank}`
+                    : `Genel Sıra #${globalRank}`
+                  : lang === 'en'
+                    ? 'Unranked'
+                    : 'Sıralamasız'}
+              </span>
+              <span className="font-mono-num truncate max-w-[190px]">
+                {globalNextRival
+                  ? lang === 'en'
+                    ? `#${globalNextRival.rank} ${globalNextRival.nickname} · +${formatNumber(globalNextRival.gap, lang)} GP`
+                    : `#${globalNextRival.rank} ${globalNextRival.nickname} · +${formatNumber(globalNextRival.gap, lang)} GP`
+                  : globalRank === 1 && globalLeadOverNext
+                    ? lang === 'en'
+                      ? `Lead +${formatNumber(globalLeadOverNext.gap, lang)} GP`
+                      : `Fark +${formatNumber(globalLeadOverNext.gap, lang)} GP`
+                    : globalRank === 1
+                      ? '👑 #1'
+                      : '—'}
               </span>
             </div>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-400/35 dark:bg-zinc-800">
               <div
                 className="h-full rounded-full transition-all duration-300"
                 style={{
-                  width: `${rankInfo.progressPct}%`,
-                  backgroundColor: rankInfo.tier.barColor,
+                  width: `${chasePct}%`,
+                  backgroundColor: rankStyle.barColor,
                 }}
               />
             </div>

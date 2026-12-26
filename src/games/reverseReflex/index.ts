@@ -173,8 +173,8 @@ export function createReverseReflexGame(
       combo += 1;
       if (combo > maxCombo) maxCombo = combo;
       const mult = getMultiplier(combo);
-      const speedBonus = Math.round((timer / maxTimer) * 70);
-      const pts = (isReverse ? 120 : 90) * mult + speedBonus;
+      const speedBonus = Math.round((timer / maxTimer) * 35);
+      const pts = (isReverse ? 54 : 40) * mult + speedBonus;
       score += pts;
 
       arcadeAudio.playComboChime(combo, difficulty.tier);

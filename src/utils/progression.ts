@@ -68,8 +68,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'all_rounder_10',
     icon: '🌟',
-    tr: { title: '10/10 Usta', desc: 'Tüm 10 mini oyunda skor yap' },
-    en: { title: '10/10 Master', desc: 'Post a score in all 10 games' },
+    tr: { title: '10 Oyun Ustası', desc: '10 farklı mini oyunda skor yap' },
+    en: { title: '10-Game Master', desc: 'Post a score in 10 different games' },
   },
   {
     id: 'daily_player',

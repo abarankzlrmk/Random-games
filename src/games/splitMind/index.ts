@@ -209,7 +209,7 @@ export function createSplitMindGame(
         combo += 1;
         if (combo > maxCombo) maxCombo = combo;
         const mult = getMultiplier(combo);
-        const pts = 85 * mult;
+        const pts = 72 * mult;
         score += pts;
         arcadeAudio.playComboChime(combo, difficulty.tier);
         particles.burst(px, playerY, ob.side === 'left' ? '#38bdf8' : '#a855f7', 8, 'spark', 140);

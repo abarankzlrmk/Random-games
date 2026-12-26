@@ -12,16 +12,14 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { GAMES, getGameById } from '../games/gamesRegistry';
-import type { GameId, MiniGameInstance } from '../types/arcade';
+import { getGameById } from '../games/gamesRegistry';
+import type { MiniGameInstance } from '../types/arcade';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { arcadeAudio } from '../utils/audio';
 import { formatDurationMs, formatNumber } from '../utils/format';
 import { getProgression, recordSpecialMilestone } from '../utils/progression';
 import { ShareCardModal } from './ShareCardModal';
-import { getRankInfo } from '../utils/ranks';
-import { getGuestBestScores, getRatingFromScores } from '../utils/storage';
 import {
   formatCountdown,
   getDailyGauntletLocalRecord,
@@ -46,7 +44,7 @@ export function GauntletShell({
   onOpenDailyBoard,
 }: GauntletShellProps) {
   const { t, lang } = useLanguage();
-  const { user, username, userBestScores } = useAuth();
+  const { user, username, globalRank } = useAuth();
 
   // Deterministic Daily 4-Game Lineup (same 4 games for everyone today, rotates daily!)
   const dailyGauntlet = useMemo(() => getTodayDailyGauntlet(), []);
@@ -302,17 +300,7 @@ export function GauntletShell({
 
   const prog = getProgression();
   const todayLocal = getDailyGauntletLocalRecord(dailyGauntlet.dateKey);
-  const allIds = GAMES.map((g) => g.id);
-  const scoresByGame =
-    user && username
-      ? userBestScores
-      : (() => {
-          const g = getGuestBestScores(allIds);
-          const map: Partial<Record<GameId, number>> = {};
-          for (const id of allIds) map[id] = g[id]?.score ?? 0;
-          return map;
-        })();
-  const rankInfo = getRankInfo(getRatingFromScores(scoresByGame, allIds).total, lang);
+  const globalRankLabel = globalRank ? `#${globalRank}` : lang === 'en' ? 'Unranked' : 'Sırasız';
 
   return (
     <div className="flex h-[100dvh] w-full flex-col bg-[#F4F4F5] dark:bg-[#0D0F14] text-zinc-900 dark:text-zinc-50 overflow-hidden select-none">
@@ -418,6 +406,13 @@ export function GauntletShell({
                     ? '4 daily rotating games • Play each stage until you fail! Resets daily.'
                     : 'Her gün değişen 4 oyun • Her oyunda yanana kadar oyna! Sıralama her gün sıfırlanır.'}
                 </p>
+                <div className="mt-2 inline-flex flex-wrap items-center justify-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 font-mono-num text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                  <span>🏆 #1 +400 GP</span>
+                  <span>·</span>
+                  <span>#2 +270 GP</span>
+                  <span>·</span>
+                  <span>#3 +180 GP</span>
+                </div>
 
                 <div className="mt-4 space-y-1.5 text-left">
                   {stages.map((gid, i) => {
@@ -602,7 +597,7 @@ export function GauntletShell({
         accent="#f43f5e"
         score={accumulatedPrior}
         maxCombo={maxCombo}
-        rankTitle={rankInfo.rankTitle}
+        rankTitle={globalRankLabel}
         playerName={username || t.guestBadge}
         modeLabel={lang === 'en' ? `DAILY ${dailyGauntlet.dateKey}` : `GÜNLÜK ${dailyGauntlet.dateKey}`}
       />

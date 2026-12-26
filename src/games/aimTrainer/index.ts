@@ -222,9 +222,9 @@ export function createAimTrainerGame(
 
         const isCrit = dist <= t.r * 0.42;
         if (isCrit) crits += 1;
-        const speedBonus = Math.max(0, Math.round((t.life / t.maxLife) * 90));
+        const speedBonus = Math.max(0, Math.round((t.life / t.maxLife) * 28));
         const mult = getMultiplier(combo);
-        const pts = (isCrit ? 150 : 90) * mult + speedBonus;
+        const pts = (isCrit ? 38 : 24) * mult + speedBonus;
         score += pts;
 
         if (isCrit) {

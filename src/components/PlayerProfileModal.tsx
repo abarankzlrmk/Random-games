@@ -3,9 +3,11 @@ import { Award, Crown, Loader2, Swords, Trophy, X } from 'lucide-react';
 import { GAMES } from '../games/gamesRegistry';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
-import { getRankInfo } from '../utils/ranks';
 import { formatNumber } from '../utils/format';
 import { supabase } from '../lib/supabase';
+import { computeGameMasteryGp } from '../utils/scoringSystem';
+import { GlobalRankBadge } from './GlobalRankBadge';
+import { GpBreakdownCard } from './GpBreakdownCard';
 import {
   fetchPublicPlayerProfile,
   type PublicPlayerProfileData,
@@ -82,7 +84,8 @@ export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps)
 
   const displayName = data?.nickname || target.nickname;
   const totalRating = data?.totalRating ?? 0;
-  const rankInfo = getRankInfo(totalRating, lang);
+  const globalRank = data?.globalRank ?? null;
+  const breakdown = data?.breakdown ?? null;
   const metricsByGame = new Map((data?.games ?? []).map((g) => [g.gameId, g]));
   const isOtherUser = Boolean(user?.id && target.userId && target.userId !== user.id);
   const gameLeads = isOtherUser
@@ -121,20 +124,12 @@ export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps)
                 <h2 className="font-display text-base sm:text-lg font-bold truncate text-[#18181B] dark:text-zinc-50">
                   {displayName}
                 </h2>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${rankInfo.tier.pillClass}`}
-                >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: rankInfo.tier.dotColor }}
-                  />
-                  {rankInfo.rankTitle}
-                </span>
+                <GlobalRankBadge rank={globalRank} size="sm" showUnranked />
               </div>
               <div className="mt-0.5 font-mono-num text-xs text-[#52525B] dark:text-zinc-400">
-                {t.totalPoints}:{' '}
+                {lang === 'en' ? 'Global Points' : 'Genel Puan'}:{' '}
                 <strong className="text-[#18181B] dark:text-zinc-100">
-                  {formatNumber(totalRating, lang)}
+                  {formatNumber(totalRating, lang)} GP
                 </strong>
               </div>
             </div>
@@ -159,29 +154,23 @@ export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps)
             </div>
           ) : (
             <>
-              {/* Rank progress card */}
-              <div className="rounded-xl border border-zinc-400/40 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/50 p-3.5">
-                <div className="flex items-center justify-between text-[11px] font-medium text-[#52525B] dark:text-zinc-400 mb-1.5">
-                  <span className="inline-flex items-center gap-1.5">
+              {/* Global Points Source Breakdown */}
+              {breakdown ? (
+                <GpBreakdownCard breakdown={breakdown} lang={lang} />
+              ) : (
+                <div className="rounded-xl border border-zinc-400/40 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/50 p-3.5 flex items-center justify-between text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-600 dark:text-zinc-300">
                     <Trophy className="h-3.5 w-3.5 text-amber-500" />
-                    <span>Lv. {rankInfo.tier.level}/10 · {rankInfo.rankTitle}</span>
+                    <span>{lang === 'en' ? 'Global Standing' : 'Genel Sıralama'}</span>
                   </span>
-                  <span className="font-mono-num">
-                    {rankInfo.nextRankTitle && rankInfo.nextThreshold
-                      ? `${rankInfo.nextRankTitle} · ${formatNumber(rankInfo.nextThreshold, lang)}`
-                      : 'MAX'}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <GlobalRankBadge rank={globalRank} size="sm" showUnranked />
+                    <span className="font-mono-num font-bold text-zinc-900 dark:text-zinc-50">
+                      {formatNumber(totalRating, lang)} GP
+                    </span>
+                  </div>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{
-                      width: `${rankInfo.progressPct}%`,
-                      backgroundColor: rankInfo.tier.barColor,
-                    }}
-                  />
-                </div>
-              </div>
+              )}
 
               {/* Head-to-Head Comparison (when inspecting another player) */}
               {isOtherUser && gameLeads && (gameLeads.me > 0 || gameLeads.them > 0 || (h2h && h2h.wins + h2h.losses + h2h.draws > 0)) && (
@@ -277,8 +266,9 @@ export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps)
                 <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-500 px-2 pb-1.5 gap-2">
                   <span>{lang === 'en' ? 'Game' : 'Oyun'}</span>
                   <div className="flex items-center gap-3 shrink-0 whitespace-nowrap">
-                    <span className="w-[76px] text-right">
-                      {lang === 'en' ? 'AVG 10' : 'Son 10 Ort.'}
+                    <span className="w-[54px] text-right">GP</span>
+                    <span className="w-[68px] text-right">
+                      {lang === 'en' ? 'AVG 10' : 'Son 10'}
                     </span>
                     <span className="w-16 text-right">{lang === 'en' ? 'PB' : 'Rekor'}</span>
                   </div>
@@ -286,6 +276,7 @@ export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps)
                 <div className="space-y-1.5">
                   {GAMES.map((g) => {
                     const m = metricsByGame.get(g.id);
+                    const mgp = m && m.bestScore > 0 ? computeGameMasteryGp(g.id, m.bestScore) : 0;
                     return (
                       <div
                         key={g.id}
@@ -308,7 +299,10 @@ export function PlayerProfileModal({ target, onClose }: PlayerProfileModalProps)
                           </div>
                         </div>
                         <div className="flex items-center gap-3 shrink-0 font-mono-num text-xs">
-                          <span className="w-[76px] text-right text-[#52525B] dark:text-zinc-400">
+                          <span className="w-[54px] text-right font-semibold text-emerald-700 dark:text-emerald-400">
+                            {mgp > 0 ? `${mgp}` : '—'}
+                          </span>
+                          <span className="w-[68px] text-right text-[#52525B] dark:text-zinc-400">
                             {m && m.avg10 > 0 ? formatNumber(m.avg10, lang) : '—'}
                           </span>
                           <span className="w-16 text-right font-bold text-[#18181B] dark:text-zinc-50">

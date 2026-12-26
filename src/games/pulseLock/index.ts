@@ -173,12 +173,12 @@ export function createPulseLockGame(
     locksCleared += 1;
 
     if (diff <= coreHitHalf) {
-      combo += 2;
+      combo += 1;
       maxCombo = Math.max(maxCombo, combo);
       hitStop.trigger(0.045);
       shake.trigger(8.5);
       const mult = getMultiplier(combo);
-      const basePts = difficulty.tier >= 3 ? 200 : 180;
+      const basePts = difficulty.tier >= 3 ? 120 : 105;
       const pts = basePts * mult;
       score += pts;
       arcadeAudio.playCritical();
@@ -192,7 +192,7 @@ export function createPulseLockGame(
       hitStop.trigger(0.025);
       shake.trigger(5);
       const mult = getMultiplier(combo);
-      const pts = 100 * mult;
+      const pts = 70 * mult;
       score += pts;
       arcadeAudio.playComboChime(combo, difficulty.tier);
       particles.burst(hitX, hitY, getEscalatedAccent(ACCENT, difficulty.tier, combo), 18, 'shard', 240);
@@ -202,7 +202,7 @@ export function createPulseLockGame(
       combo += 1;
       maxCombo = Math.max(maxCombo, combo);
       const mult = getMultiplier(combo);
-      const pts = 60 * mult;
+      const pts = 45 * mult;
       score += pts;
       arcadeAudio.playTick();
       arcadeAudio.playComboChime(Math.max(1, combo - 1), difficulty.tier);

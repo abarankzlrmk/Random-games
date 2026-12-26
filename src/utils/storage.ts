@@ -131,6 +131,7 @@ export function getTopScore(gameId: GameId): ScoreEntry | null {
 
 import { getCurrentLang, type Lang, type RankKey } from '../i18n/translations';
 import { getRankInfo } from './ranks';
+import { computeTotalMasteryGp } from './scoringSystem';
 
 export function formatRelativeTime(timestamp: number, lang: Lang = getCurrentLang()): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
@@ -256,7 +257,7 @@ export function getRatingFromScores(
   scoresByGame: Partial<Record<GameId, number>>,
   gameIds: GameId[]
 ): { total: number; rankKey: RankKey; rankTitle: string; nextThreshold: number | null } {
-  const total = gameIds.reduce((sum, id) => sum + Math.max(0, Math.floor(scoresByGame[id] ?? 0)), 0);
+  const total = computeTotalMasteryGp(scoresByGame, gameIds);
   const info = getRankInfo(total, getCurrentLang());
   return {
     total,

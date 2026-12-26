@@ -179,6 +179,9 @@ export async function submitDailyGauntletRun(
       });
       if (!error && Array.isArray(data) && data.length > 0) {
         const row = data[0] as { accepted: boolean; online_rank: number | null };
+        if (row.accepted && typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('reflexa-global-rank-dirty'));
+        }
         return { synced: Boolean(row.accepted), rank: row.online_rank ?? null };
       }
       if (isMissingError(error)) {

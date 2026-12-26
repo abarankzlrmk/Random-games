@@ -173,7 +173,7 @@ export function createEchoGridGame(
       combo += 1;
       if (combo > maxCombo) maxCombo = combo;
       const mult = getMultiplier(combo);
-      const pts = (target.isGold ? 220 : 120) * mult;
+      const pts = (target.isGold ? 210 : 120) * mult;
       score += pts;
 
       if (target.isGold) {

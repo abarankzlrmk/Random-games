@@ -236,7 +236,7 @@ export function createBottleStreakGame(
       shake.trigger(6.5);
       laserColor = isGold ? '#facc15' : '#34d399';
       const mult = getMultiplier(combo);
-      const pts = (isGold ? 180 : 100) * mult;
+      const pts = (isGold ? 125 : 72) * mult;
       score += pts;
       arcadeAudio.playGlassShatter(combo, difficulty.tier);
       arcadeAudio.playComboChime(combo, difficulty.tier);
@@ -256,7 +256,7 @@ export function createBottleStreakGame(
       combo = 0;
       shake.trigger(3);
       laserColor = '#38bdf8';
-      const pts = isGold ? 90 : 50;
+      const pts = isGold ? 85 : 50;
       score += pts;
       arcadeAudio.playGlassShatter(1, difficulty.tier);
       particles.burst(best.x, ry - 32, best.hue, 12, 'shard', 210);

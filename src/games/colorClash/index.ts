@@ -149,8 +149,8 @@ export function createColorClashGame(
       if (combo > maxCombo) maxCombo = combo;
       const mult = getMultiplier(combo);
       const speedRatio = cardTimer / cardDuration;
-      const fastBonus = speedRatio > 0.55 ? 60 : 0;
-      const pts = (120 + fastBonus) * mult;
+      const fastBonus = speedRatio > 0.55 ? 70 : 0;
+      const pts = (150 + fastBonus) * mult;
       score += pts;
 
       if (fastBonus > 0) {
@@ -225,7 +225,7 @@ export function createColorClashGame(
         combo += 1;
         if (combo > maxCombo) maxCombo = combo;
         const mult = getMultiplier(combo);
-        const pts = 45 * mult;
+        const pts = 70 * mult;
         score += pts;
         arcadeAudio.playTick();
         particles.burst(width / 2, height * 0.48, '#10b981', 1, 'ring', 110);

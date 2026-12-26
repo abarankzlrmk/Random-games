@@ -18,6 +18,8 @@ import { formatDurationMs, formatNumber } from '../utils/format';
 import { formatRelativeTime } from '../utils/storage';
 import { getGameById } from '../games/gamesRegistry';
 import { PlayerProfileModal, type PlayerProfileTarget } from './PlayerProfileModal';
+import { GlobalRankBadge } from './GlobalRankBadge';
+import { getCachedGlobalRank } from '../services/leaderboard';
 
 export type DailyBoardTab = 'challenge' | 'gauntlet';
 
@@ -182,10 +184,8 @@ export function DailyBoardModal({
                 <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: daily.game.accent }} />
                 <span>{t.games[daily.game.id].title}</span>
               </span>
-              <span className="text-[11px] text-zinc-500">
-                {lang === 'en'
-                  ? 'Isolated from All-Time PB board'
-                  : 'Ana tüm zamanlar tablosundan bağımsızdır'}
+              <span className="font-mono-num text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                🏆 #1 +300 · #2 +200 · #3 +130 GP
               </span>
             </div>
           ) : (
@@ -256,6 +256,10 @@ export function DailyBoardModal({
                         >
                           {entry.nickname}
                         </button>
+                        <GlobalRankBadge
+                          rank={getCachedGlobalRank(entry.userId, entry.nickname)}
+                          size="xs"
+                        />
                         {mine && (
                           <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                             {t.youBadge}
@@ -325,6 +329,10 @@ export function DailyBoardModal({
                             >
                               {entry.nickname}
                             </button>
+                            <GlobalRankBadge
+                              rank={getCachedGlobalRank(entry.userId, entry.nickname)}
+                              size="xs"
+                            />
                             {mine && (
                               <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
                                 {t.youBadge}

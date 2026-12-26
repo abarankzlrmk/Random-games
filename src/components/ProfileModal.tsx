@@ -51,7 +51,13 @@ import type { GameId, SkillCategory } from '../types/arcade';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { getGuestBestScores, getRatingFromScores } from '../utils/storage';
-import { getRankInfo } from '../utils/ranks';
+import { getCachedGlobalEntry, getCachedGlobalRank } from '../services/leaderboard';
+import {
+  computeGameMasteryGp,
+  getGlobalRankStyle,
+} from '../utils/scoringSystem';
+import { GlobalRankBadge } from './GlobalRankBadge';
+import { GpBreakdownCard } from './GpBreakdownCard';
 import {
   ACHIEVEMENTS,
   getAchievementText,
@@ -154,7 +160,18 @@ export function ProfileModal({
   onInviteFriend,
 }: ProfileModalProps) {
   const { t, lang } = useLanguage();
-  const { user, username, userBestScores, openAuthModal, openAccountModal } = useAuth();
+  const {
+    user,
+    username,
+    userBestScores,
+    globalRank,
+    globalPoints,
+    globalBreakdown,
+    globalNextRival,
+    globalLeadOverNext,
+    openAuthModal,
+    openAccountModal,
+  } = useAuth();
   const isSignedIn = Boolean(user && username);
 
   const [tab, setTab] = useState<ProfileTab>(initialTab);
@@ -252,11 +269,17 @@ export function ProfileModal({
   }
 
   const rating = getRatingFromScores(scoresByGame, gameIds);
-  const rankInfo = getRankInfo(rating.total, lang);
+  const displayGp = isSignedIn ? Math.max(globalPoints, rating.total) : rating.total;
+  const rankStyle = getGlobalRankStyle(globalRank);
+  const chasePct = globalNextRival
+    ? Math.max(10, Math.min(99, Math.round((displayGp / Math.max(1, globalNextRival.points)) * 100)))
+    : globalRank === 1
+      ? 100
+      : 0;
   const prog = getProgression();
   const quests = getDailyQuests(prog);
 
-  // Compute 4-axis skill radar normalized to 5000 pts avg per category
+  // Compute 4-axis skill radar normalized using calibrated Mastery GP (0..800 GP avg per category)
   const radarScores: Record<SkillCategory, number> = {
     speed: 0,
     precision: 0,
@@ -265,9 +288,12 @@ export function ProfileModal({
   };
   (['speed', 'precision', 'rhythm', 'composure'] as SkillCategory[]).forEach((cat) => {
     const catGames = GAMES.filter((g) => g.category === cat);
-    const sum = catGames.reduce((acc, g) => acc + (scoresByGame[g.id] ?? 0), 0);
+    const sum = catGames.reduce(
+      (acc, g) => acc + computeGameMasteryGp(g.id, scoresByGame[g.id] ?? 0),
+      0
+    );
     const avg = catGames.length > 0 ? sum / catGames.length : 0;
-    radarScores[cat] = Math.min(1, avg / 4500);
+    radarScores[cat] = Math.min(1, avg / 750);
   });
 
   const updatePref = (patch: Partial<typeof prefs>) => {
@@ -448,11 +474,7 @@ export function ProfileModal({
                 <h2 className="font-display text-base sm:text-lg font-bold truncate text-[#18181B] dark:text-zinc-50">
                   {isSignedIn ? username : t.guestBadge}
                 </h2>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${rankInfo.tier.pillClass}`}
-                >
-                  {rankInfo.rankTitle}
-                </span>
+                <GlobalRankBadge rank={globalRank} size="sm" showUnranked={isSignedIn} />
                 <span className="rounded-md bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
                   {lang === 'en' ? activeTitle.en : activeTitle.tr}
                 </span>
@@ -570,28 +592,41 @@ export function ProfileModal({
                 <ReflexRadarSvg scores={radarScores} labels={t.categoryLabels} />
                 <div className="space-y-3">
                   <div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-                      {t.totalPoints}
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                      <span>{lang === 'en' ? 'Global Points (GP)' : 'Genel Puan (GP)'}</span>
+                      <GlobalRankBadge rank={globalRank} size="xs" showUnranked={isSignedIn} />
                     </div>
                     <div className="font-mono-num text-3xl font-bold text-[#18181B] dark:text-zinc-50">
-                      {formatNumber(rating.total, lang)}
+                      {formatNumber(displayGp, lang)}
                     </div>
                   </div>
                   <div>
-                    <div className="flex justify-between text-[11px] text-zinc-500 mb-1">
-                      <span>Lv. {rankInfo.tier.level}/10</span>
-                      <span className="font-mono-num">
-                        {rankInfo.nextRankTitle && rankInfo.nextThreshold
-                          ? `${rankInfo.nextRankTitle} · ${formatNumber(rankInfo.nextThreshold, lang)}`
-                          : 'MAX'}
+                    <div className="flex justify-between gap-2 text-[11px] text-zinc-500 mb-1">
+                      <span>
+                        {globalRank
+                          ? lang === 'en'
+                            ? `Global #${globalRank}`
+                            : `Genel #${globalRank}`
+                          : lang === 'en'
+                            ? 'Unranked'
+                            : 'Sıralamasız'}
+                      </span>
+                      <span className="font-mono-num truncate">
+                        {globalNextRival
+                          ? `#${globalNextRival.rank} ${globalNextRival.nickname} · +${formatNumber(globalNextRival.gap, lang)} GP`
+                          : globalRank === 1 && globalLeadOverNext
+                            ? `👑 +${formatNumber(globalLeadOverNext.gap, lang)} GP`
+                            : globalRank === 1
+                              ? '👑 #1'
+                              : '—'}
                       </span>
                     </div>
                     <div className="h-2 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all"
                         style={{
-                          width: `${rankInfo.progressPct}%`,
-                          backgroundColor: rankInfo.tier.barColor,
+                          width: `${chasePct}%`,
+                          backgroundColor: rankStyle.barColor,
                         }}
                       />
                     </div>
@@ -616,6 +651,10 @@ export function ProfileModal({
                   </div>
                 </div>
               </div>
+
+              {globalBreakdown && (
+                <GpBreakdownCard breakdown={globalBreakdown} lang={lang} />
+              )}
 
               {(weeklyBadges.length > 0 || hourlyCrowns.rushCrowns > 0 || hourlyCrowns.kothCrowns > 0) && (
                 <div className="flex flex-wrap gap-1.5">
@@ -1146,12 +1185,19 @@ export function ProfileModal({
                                     <Pin className="h-3 w-3 text-amber-500 shrink-0 fill-amber-500/30" />
                                   )}
                                   <span className="truncate text-xs font-bold">{f.username}</span>
+                                  <GlobalRankBadge
+                                    rank={getCachedGlobalRank(f.friendId, f.username)}
+                                    size="xs"
+                                  />
                                 </div>
                                 <div className="mt-0.5 flex flex-wrap gap-2 font-mono-num text-[10px] text-zinc-500">
                                   <span>
-                                    {lang === 'en' ? 'Rating' : 'Puan'}:{' '}
+                                    GP:{' '}
                                     <strong className="text-zinc-800 dark:text-zinc-200">
-                                      {formatNumber(f.totalRating, lang)}
+                                      {formatNumber(
+                                        getCachedGlobalEntry(f.friendId, f.username)?.totalScore ?? f.totalRating,
+                                        lang
+                                      )}
                                     </strong>
                                   </span>
                                   <span>·</span>

@@ -158,8 +158,8 @@ export function createQuickSplitGame(
       combo += 1;
       if (combo > maxCombo) maxCombo = combo;
       const mult = getMultiplier(combo);
-      const speedBonus = Math.round((timer / maxTimer) * 70);
-      const pts = (110 + speedBonus) * mult;
+      const speedBonus = Math.round((timer / maxTimer) * 25);
+      const pts = (45 + speedBonus) * mult;
       score += pts;
       flashSide = side;
       flashAlpha = 0.7;
