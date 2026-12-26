@@ -157,12 +157,16 @@ export function RankedArenaShell({
   const spectateStreamIdRef = useRef<string | null>(null);
   const spectateEventsByTickRef = useRef<Map<number, ReplayInputEvent[]>>(new Map());
   const spectateTargetTickRef = useRef<number>(0);
+  const spectateLocalDeadTickRef = useRef<number | null>(null);
   const lastResyncReqAtRef = useRef<number>(0);
+  const [spectateResyncNonce, setSpectateResyncNonce] = useState(0);
   const spectatorActiveUntilRef = useRef<number>(0);
   const replayBroadcastRef = useRef<{
     streamId: string;
     gameId: GameId;
     seed: string;
+    simW: number;
+    simH: number;
     roundIndex: number;
     totalRounds: number;
     baseScore: number;
@@ -800,6 +804,8 @@ export function RankedArenaShell({
             streamId: `${match.id}-s${stageIdx}`,
             gameId: currentGameId,
             seed: stageSeed,
+            simW: initW,
+            simH: initH,
             roundIndex: stageIdx,
             totalRounds: gamesList.length,
             baseScore: match.mode === 'marathon' ? accumulatedRef.current : 0,
@@ -928,14 +934,25 @@ export function RankedArenaShell({
             inst.triggerAction();
           }
 
-          stopBroadcastLoop = clock.startBroadcastLoop();
+          stopBroadcastLoop = clock.startBroadcastLoop(() => {
+            if (session.lastSentIndex < session.events.length) {
+              flushDeltaRef.current();
+            }
+          });
           sendFullSyncRef.current();
 
+          let lastW = initW;
+          let lastH = initH;
           ro = new ResizeObserver(() => {
             if (cancelled) return;
             const r = container.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0) {
-              inst.resize(r.width, r.height);
+            const nw = Math.max(240, Math.round(r.width));
+            const nh = Math.max(240, Math.round(r.height));
+            if (r.width > 0 && r.height > 0 && (Math.abs(nw - lastW) > 1 || Math.abs(nh - lastH) > 1)) {
+              lastW = nw;
+              lastH = nh;
+              inst.resize(nw, nh);
+              session.events.push({ t: clock.getTick(), k: 'rs', w: nw, h: nh });
             }
           });
           ro.observe(container);
@@ -1012,9 +1029,18 @@ export function RankedArenaShell({
       if (Date.now() >= spectatorActiveUntilRef.current) return;
       const s = replayBroadcastRef.current;
       if (!s) return;
-      const tick = s.getTick();
-      s.lastSentIndex = s.events.length;
-      s.lastSentTick = tick;
+      // Seal tick-1 so no future input can ever be stamped <= upToTick (zero dropped inputs!)
+      const sealedTick = Math.max(0, s.getTick() - 1);
+      const sealedEvents: ReplayInputEvent[] = [];
+      let nextIdx = 0;
+      for (let i = 0; i < s.events.length; i++) {
+        if (s.events[i].t <= sealedTick) {
+          sealedEvents.push(s.events[i]);
+          nextIdx = i + 1;
+        }
+      }
+      s.lastSentIndex = nextIdx;
+      s.lastSentTick = sealedTick;
       const syncPkt: SpectateSyncPayload = {
         kind: 'sync',
         playerId: userId,
@@ -1022,13 +1048,15 @@ export function RankedArenaShell({
         streamId: s.streamId,
         gameId: s.gameId,
         seed: s.seed,
+        simW: s.simW,
+        simH: s.simH,
         roundIndex: s.roundIndex,
         totalRounds: s.totalRounds,
         baseScore: s.baseScore,
         score: getCurTotal(),
         combo: stageComboRef.current,
-        upToTick: tick,
-        events: [...s.events],
+        upToTick: sealedTick,
+        events: sealedEvents,
       };
       lastDeltaFlushAtRef.current = performance.now();
       duelSubRef.current?.sendSpectatePacket(syncPkt);
@@ -1043,11 +1071,17 @@ export function RankedArenaShell({
       }
       const s = replayBroadcastRef.current;
       if (!s) return;
-      const tick = s.getTick();
-      const unsent = s.events.slice(s.lastSentIndex);
-      if (!opts?.force && unsent.length === 0 && tick === s.lastSentTick) return;
-      s.lastSentIndex = s.events.length;
-      s.lastSentTick = tick;
+      const isFinal = opts?.alive === false;
+      const sealedTick = isFinal ? s.getTick() : Math.max(0, s.getTick() - 1);
+      const unsent: ReplayInputEvent[] = [];
+      let nextIdx = s.lastSentIndex;
+      while (nextIdx < s.events.length && s.events[nextIdx].t <= sealedTick) {
+        unsent.push(s.events[nextIdx]);
+        nextIdx += 1;
+      }
+      if (!opts?.force && unsent.length === 0 && sealedTick <= s.lastSentTick) return;
+      s.lastSentIndex = nextIdx;
+      s.lastSentTick = Math.max(s.lastSentTick, sealedTick);
       lastDeltaFlushAtRef.current = perfNow;
       duelSubRef.current?.sendSpectatePacket({
         kind: 'delta',
@@ -1056,7 +1090,7 @@ export function RankedArenaShell({
         score: getCurTotal(),
         combo: stageComboRef.current,
         alive: opts?.alive ?? true,
-        upToTick: tick,
+        upToTick: sealedTick,
         events: unsent,
       });
     };
@@ -1114,6 +1148,7 @@ export function RankedArenaShell({
     spectateStreamIdRef.current = null;
     spectateEventsByTickRef.current.clear();
     spectateTargetTickRef.current = 0;
+    spectateLocalDeadTickRef.current = null;
     setSpectateStreamMeta(null);
     setSpectateLiveCombo(0);
     setSpectateFrozen(false);
@@ -1128,14 +1163,18 @@ export function RankedArenaShell({
       spectateEventsByTickRef.current = map;
       spectateTargetTickRef.current = Math.max(0, pkt.upToTick);
       spectateStreamIdRef.current = pkt.streamId;
+      spectateLocalDeadTickRef.current = null;
       setSpectateFrozen(false);
       if (pkt.score > 0) setRivalLiveScore((prev) => Math.max(prev, pkt.score));
       setSpectateLiveCombo(pkt.combo);
+      setSpectateResyncNonce((n) => n + 1);
       setSpectateStreamMeta({
         streamId: pkt.streamId,
         playerName: pkt.playerName,
         gameId: pkt.gameId,
         seed: pkt.seed,
+        simW: Math.max(240, Math.round(pkt.simW || 800)),
+        simH: Math.max(240, Math.round(pkt.simH || 520)),
         roundIndex: pkt.roundIndex,
         totalRounds: pkt.totalRounds,
         baseScore: pkt.baseScore,
@@ -1172,7 +1211,21 @@ export function RankedArenaShell({
         setRivalLiveScore((prev) => (pkt.score > prev ? pkt.score : prev));
       }
       setSpectateLiveCombo((prev) => (prev === pkt.combo ? prev : pkt.combo));
-      if (pkt.alive === false) setSpectateFrozen(true);
+      if (pkt.alive === false) {
+        setSpectateFrozen(true);
+      } else if (
+        spectateLocalDeadTickRef.current !== null &&
+        pkt.upToTick > spectateLocalDeadTickRef.current + 18
+      ) {
+        const now = Date.now();
+        if (now - lastResyncReqAtRef.current > 2400) {
+          lastResyncReqAtRef.current = now;
+          spectateLocalDeadTickRef.current = null;
+          spectateStreamIdRef.current = null;
+          setSpectateFrozen(false);
+          duelSubRef.current?.sendSpectateRequest();
+        }
+      }
     };
 
     const cached = feed.getLastSync(oppIdForSpectate);
@@ -1198,9 +1251,11 @@ export function RankedArenaShell({
         setRivalLiveScore((prev) => (total > prev ? total : prev));
         setSpectateLiveCombo((prev) => (prev === combo ? prev : combo));
       },
-      onGameOver: () => setSpectateFrozen(true),
+      onGameOver: (atTick) => {
+        spectateLocalDeadTickRef.current = atTick;
+      },
     });
-  }, [spectateStreamMeta, view]);
+  }, [spectateStreamMeta, spectateResyncNonce, view]);
 
   // Leave active match cleanly (submits current score so match doesn't become a zombie)
   const handleSafeBack = useCallback(() => {
@@ -2326,7 +2381,7 @@ export function RankedArenaShell({
               <canvas
                 key={
                   isSpectating
-                    ? `ranked-spec-${spectateStreamMeta?.streamId ?? 'wait'}`
+                    ? `ranked-spec-${spectateStreamMeta?.streamId ?? 'wait'}-${spectateResyncNonce}`
                     : `ranked-${match.id}-${stageIdx}-${currentGameId}`
                 }
                 ref={canvasRef}

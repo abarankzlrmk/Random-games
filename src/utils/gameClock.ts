@@ -20,6 +20,21 @@ interface ClockSession {
 
 let activeSession: ClockSession | null = null;
 
+export interface SpectateViewport {
+  containerW: number;
+  containerH: number;
+}
+
+let activeSpectateViewport: SpectateViewport | null = null;
+
+export function setSpectateViewport(vp: SpectateViewport | null): void {
+  activeSpectateViewport = vp;
+}
+
+export function getSpectateViewport(): SpectateViewport | null {
+  return activeSpectateViewport;
+}
+
 const syntheticEvents = new WeakSet<Event>();
 const syntheticPointerCoords = new WeakMap<Event, { x: number; y: number }>();
 
@@ -289,6 +304,7 @@ export function installDeterministicClock(
       if (activeSession === session) {
         activeSession = null;
       }
+      activeSpectateViewport = null;
       arcadeAudio.setSuppressed(false);
     },
   };

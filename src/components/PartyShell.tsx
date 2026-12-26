@@ -170,7 +170,9 @@ export function PartyShell({
   const spectateStreamIdRef = useRef<string | null>(null);
   const spectateEventsByTickRef = useRef<Map<number, ReplayInputEvent[]>>(new Map());
   const spectateTargetTickRef = useRef<number>(0);
+  const spectateLocalDeadTickRef = useRef<number | null>(null);
   const lastResyncReqAtRef = useRef<number>(0);
+  const [spectateResyncNonce, setSpectateResyncNonce] = useState(0);
   const spectatorsRef = useRef<Map<string, number>>(new Map());
   const spectateTargetRef = useRef<string | null>(null);
   spectateTargetRef.current = spectateTargetId;
@@ -178,6 +180,8 @@ export function PartyShell({
     streamId: string;
     gameId: GameId;
     seed: string;
+    simW: number;
+    simH: number;
     roundIndex: number;
     totalRounds: number;
     baseScore: number;
@@ -529,9 +533,18 @@ export function PartyShell({
     const buildSync = (): SpectateSyncPayload | null => {
       const s = replayBroadcastRef.current;
       if (!s) return null;
-      const tick = s.getTick();
-      s.lastSentIndex = s.events.length;
-      s.lastSentTick = tick;
+      // Seal tick-1 so no future input can ever be stamped <= upToTick (zero dropped inputs!)
+      const sealedTick = Math.max(0, s.getTick() - 1);
+      const sealedEvents: ReplayInputEvent[] = [];
+      let nextIdx = 0;
+      for (let i = 0; i < s.events.length; i++) {
+        if (s.events[i].t <= sealedTick) {
+          sealedEvents.push(s.events[i]);
+          nextIdx = i + 1;
+        }
+      }
+      s.lastSentIndex = nextIdx;
+      s.lastSentTick = sealedTick;
       return {
         kind: 'sync',
         playerId: selfId,
@@ -539,13 +552,15 @@ export function PartyShell({
         streamId: s.streamId,
         gameId: s.gameId,
         seed: s.seed,
+        simW: s.simW,
+        simH: s.simH,
         roundIndex: s.roundIndex,
         totalRounds: s.totalRounds,
         baseScore: s.baseScore,
         score: myTotalRef.current + myRoundScoreRef.current,
         combo: myRoundComboRef.current,
-        upToTick: tick,
-        events: [...s.events],
+        upToTick: sealedTick,
+        events: sealedEvents,
         chaos: s.chaos,
       };
     };
@@ -576,11 +591,17 @@ export function PartyShell({
       }
       const s = replayBroadcastRef.current;
       if (!s) return;
-      const tick = s.getTick();
-      const unsent = s.events.slice(s.lastSentIndex);
-      if (!opts?.force && unsent.length === 0 && tick === s.lastSentTick) return;
-      s.lastSentIndex = s.events.length;
-      s.lastSentTick = tick;
+      const isFinal = opts?.alive === false;
+      const sealedTick = isFinal ? s.getTick() : Math.max(0, s.getTick() - 1);
+      const unsent: ReplayInputEvent[] = [];
+      let nextIdx = s.lastSentIndex;
+      while (nextIdx < s.events.length && s.events[nextIdx].t <= sealedTick) {
+        unsent.push(s.events[nextIdx]);
+        nextIdx += 1;
+      }
+      if (!opts?.force && unsent.length === 0 && sealedTick <= s.lastSentTick) return;
+      s.lastSentIndex = nextIdx;
+      s.lastSentTick = Math.max(s.lastSentTick, sealedTick);
       lastDeltaFlushAtRef.current = perfNow;
       clientRef.current?.sendSpectatePacket({
         kind: 'delta',
@@ -589,7 +610,7 @@ export function PartyShell({
         score: myTotalRef.current + myRoundScoreRef.current,
         combo: myRoundComboRef.current,
         alive: opts?.alive ?? true,
-        upToTick: tick,
+        upToTick: sealedTick,
         events: unsent,
       });
     };
@@ -656,6 +677,7 @@ export function PartyShell({
     spectateStreamIdRef.current = null;
     spectateEventsByTickRef.current.clear();
     spectateTargetTickRef.current = 0;
+    spectateLocalDeadTickRef.current = null;
     setSpectateStreamMeta(null);
     setSpectateLiveScore(0);
     setSpectateLiveCombo(0);
@@ -671,14 +693,18 @@ export function PartyShell({
       spectateEventsByTickRef.current = map;
       spectateTargetTickRef.current = Math.max(0, pkt.upToTick);
       spectateStreamIdRef.current = pkt.streamId;
+      spectateLocalDeadTickRef.current = null;
       setSpectateFrozen(false);
       setSpectateLiveScore((prev) => Math.max(prev, pkt.score));
       setSpectateLiveCombo(pkt.combo);
+      setSpectateResyncNonce((n) => n + 1);
       setSpectateStreamMeta({
         streamId: pkt.streamId,
         playerName: pkt.playerName,
         gameId: pkt.gameId,
         seed: pkt.seed,
+        simW: Math.max(240, Math.round(pkt.simW || 800)),
+        simH: Math.max(240, Math.round(pkt.simH || 520)),
         roundIndex: pkt.roundIndex,
         totalRounds: pkt.totalRounds,
         baseScore: pkt.baseScore,
@@ -715,7 +741,22 @@ export function PartyShell({
         setSpectateLiveScore((prev) => (pkt.score > prev ? pkt.score : prev));
       }
       setSpectateLiveCombo((prev) => (prev === pkt.combo ? prev : pkt.combo));
-      if (pkt.alive === false) setSpectateFrozen(true);
+      if (pkt.alive === false) {
+        setSpectateFrozen(true);
+      } else if (
+        spectateLocalDeadTickRef.current !== null &&
+        pkt.upToTick > spectateLocalDeadTickRef.current + 18
+      ) {
+        // Broadcaster is provably still alive after a rare packet-drop false death -> auto-resync!
+        const now = Date.now();
+        if (now - lastResyncReqAtRef.current > 2400) {
+          lastResyncReqAtRef.current = now;
+          spectateLocalDeadTickRef.current = null;
+          spectateStreamIdRef.current = null;
+          setSpectateFrozen(false);
+          clientRef.current?.sendSpectateRequest(spectateTargetId);
+        }
+      }
     };
 
     const cached = feed.getLastSync(spectateTargetId);
@@ -741,9 +782,11 @@ export function PartyShell({
         setSpectateLiveScore((prev) => (total > prev ? total : prev));
         setSpectateLiveCombo((prev) => (prev === combo ? prev : combo));
       },
-      onGameOver: () => setSpectateFrozen(true),
+      onGameOver: (atTick) => {
+        spectateLocalDeadTickRef.current = atTick;
+      },
     });
-  }, [screen, spectateStreamMeta]);
+  }, [screen, spectateStreamMeta, spectateResyncNonce]);
 
   // Live podium score reconciliation: request peer re-broadcast + poll authoritative DB merge
   // so both players always see the exact same final scores & winner even if a WebSocket packet dropped!
@@ -1141,6 +1184,8 @@ export function PartyShell({
             streamId,
             gameId: gid,
             seed: roundSeed,
+            simW: initW,
+            simH: initH,
             roundIndex: roundIdx,
             totalRounds: matchConfig.games.length,
             baseScore: myTotalRef.current,
@@ -1255,15 +1300,26 @@ export function PartyShell({
             inst.triggerAction();
           }
 
-          stopBroadcastLoop = clock.startBroadcastLoop();
+          stopBroadcastLoop = clock.startBroadcastLoop(() => {
+            if (session.lastSentIndex < session.events.length) {
+              flushDeltaRef.current();
+            }
+          });
           // Immediately push full sync if any spectator is already watching from previous round
           sendFullSyncRef.current();
 
+          let lastW = initW;
+          let lastH = initH;
           ro = new ResizeObserver(() => {
             if (cancelled) return;
             const r = container.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0) {
-              inst.resize(r.width, r.height);
+            const nw = Math.max(240, Math.round(r.width));
+            const nh = Math.max(240, Math.round(r.height));
+            if (r.width > 0 && r.height > 0 && (Math.abs(nw - lastW) > 1 || Math.abs(nh - lastH) > 1)) {
+              lastW = nw;
+              lastH = nh;
+              inst.resize(nw, nh);
+              session.events.push({ t: clock.getTick(), k: 'rs', w: nw, h: nh });
             }
           });
           ro.observe(container);
@@ -2759,7 +2815,7 @@ export function PartyShell({
               <canvas
                 key={
                   isSpectating
-                    ? `party-spec-${spectateStreamMeta?.streamId ?? 'wait'}`
+                    ? `party-spec-${spectateStreamMeta?.streamId ?? 'wait'}-${spectateResyncNonce}`
                     : `party-${roundIdx}-${currentRoundGame?.id ?? 'game'}`
                 }
                 ref={canvasRef}
