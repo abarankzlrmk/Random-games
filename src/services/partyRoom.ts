@@ -295,6 +295,7 @@ export type PartyEvent =
   | { type: 'settings'; settings: PartyRoomSettings }
   | { type: 'host'; isHost: boolean }
   | { type: 'start'; config: PartyMatchConfig }
+  | { type: 'rematch_lobby'; fromId: string }
   | { type: 'spectate_request'; spectatorId: string; targetId: string }
   | { type: 'spectate_stop'; spectatorId: string; targetId: string }
   | { type: 'spectate_packet'; packet: SpectatePacket }
@@ -435,8 +436,15 @@ export class PartyRoomClient {
           if (this.matchActive && this.currentMatchId === cfg.matchId) {
             return;
           }
+          this.departedIds.clear();
           this.beginMatchState(cfg);
           this.onEvent({ type: 'start', config: cfg });
+        }
+      })
+      .on('broadcast', { event: 'party_rematch_lobby' }, ({ payload }) => {
+        const fromId = typeof payload?.fromId === 'string' ? payload.fromId : '';
+        if (fromId && fromId !== this.selfId) {
+          this.onEvent({ type: 'rematch_lobby', fromId });
         }
       })
       .on('broadcast', { event: 'spectate_request' }, ({ payload }) => {
@@ -544,6 +552,7 @@ export class PartyRoomClient {
         if (incoming.playerName) {
           p.name = incoming.playerName.slice(0, 14);
         }
+        p.disconnected = false;
         p.roundScore = roundScore;
         p.roundIndex = roundIndex;
         p.totalScore = finishedMatch ? totalScore : Math.max(p.totalScore, totalScore);
@@ -744,11 +753,14 @@ export class PartyRoomClient {
     const originalHostIds = new Set<string>();
 
     for (const [key, metas] of Object.entries(state)) {
-      const meta = metas[0];
+      if (!metas || metas.length === 0) continue;
+      // Always read the LATEST presence meta (not metas[0], which can be stale during track updates)
+      const meta = metas[metas.length - 1];
       if (!meta) continue;
       if (this.departedIds.has(key) && key !== this.selfId) continue;
       presentIds.add(key);
-      if (meta.originalHost) originalHostIds.add(key);
+      const isOrigHost = metas.some((m) => Boolean(m?.originalHost));
+      if (isOrigHost) originalHostIds.add(key);
 
       // Cancel any pending disconnect timer if player reconnected
       const pendingTimer = this.disconnectTimers.get(key);
@@ -764,7 +776,7 @@ export class PartyRoomClient {
       nextMap.set(key, {
         id: key,
         name: meta.name || 'Player',
-        isHost: Boolean(meta.isHost),
+        isHost: Boolean(meta.isHost || isOrigHost),
         inLobby: meta.inLobby ?? true,
         roomState: meta.roomState ?? (meta.inLobby === false ? 'playing' : 'lobby'),
         disconnected: false,
@@ -823,14 +835,28 @@ export class PartyRoomClient {
       presentIds.add(this.selfId);
     }
 
-    // Deterministic Host Migration + Dual-Host Tiebreaker:
-    // 1) If >1 host exists (e.g. guest connected slightly before original host), keep originalHost or lowest-ID.
-    // 2) If 0 hosts exist after 2.5s grace window, promote lowest-ID present human so room never softlocks!
+    // Deterministic Host Ownership + Original-Host Reclamation + Migration:
+    // 1) If an originalHost is present, they ALWAYS hold host (even if an invited guest connected first and auto-promoted).
+    // 2) If >1 host exists, keep originalHost or lowest-ID.
+    // 3) If 0 hosts exist after an 8s grace window (giving duel inviter plenty of time to connect), promote lowest-ID.
     if (!this.matchActive) {
       const presentHumans = Array.from(nextMap.values()).filter(
         (p) => !p.isBot && presentIds.has(p.id)
       );
-      const hosts = presentHumans.filter((p) => p.isHost);
+      if (this.originalHost && !this.isHost) {
+        this.isHost = true;
+        this.onEvent({ type: 'host', isHost: true });
+        void channel.track({
+          id: this.selfId,
+          name: this.selfName,
+          isHost: true,
+          originalHost: true,
+          inLobby: this.inLobby,
+          roomState: this.roomState,
+          settings: this.settings,
+        });
+      }
+      const hosts = presentHumans.filter((p) => p.isHost || originalHostIds.has(p.id));
 
       if (hosts.length > 1) {
         hosts.sort((a, b) => {
@@ -857,14 +883,14 @@ export class PartyRoomClient {
         winnerHost.isHost = true;
       } else if (hosts.length === 0 && presentHumans.length > 0) {
         const elapsedSinceConnect = Date.now() - this.connectedAt;
-        if (!this.originalHost && elapsedSinceConnect < 2500) {
+        if (!this.originalHost && elapsedSinceConnect < 8000) {
           if (this.hostGraceTimer === null) {
             this.hostGraceTimer = window.setTimeout(() => {
               this.hostGraceTimer = null;
               if (this.channel && !this.matchActive) {
                 this.syncFromPresence(this.channel);
               }
-            }, 2600 - elapsedSinceConnect);
+            }, 8100 - elapsedSinceConnect);
           }
         } else {
           presentHumans.sort((a, b) => a.id.localeCompare(b.id));
@@ -954,9 +980,10 @@ export class PartyRoomClient {
     }
   }
 
-  public returnToLobby(): void {
+  public returnToLobby(broadcastToPodium = false): void {
     this.clearFinishRetryTimers();
     this.clearDisconnectTimers();
+    this.departedIds.clear();
     if (this.startRetryTimer !== null) {
       window.clearTimeout(this.startRetryTimer);
       this.startRetryTimer = null;
@@ -978,11 +1005,28 @@ export class PartyRoomClient {
         roomState: 'lobby',
         ...(this.isHost ? { settings: this.settings } : {}),
       });
+      if (broadcastToPodium && this.isHost) {
+        void this.channel.send({
+          type: 'broadcast',
+          event: 'party_rematch_lobby',
+          payload: { fromId: this.selfId },
+        });
+      }
     }
     for (const p of this.playersMap.values()) {
       p.disconnected = false;
     }
     this.resetPlayersForMatch();
+  }
+
+  public rebroadcastLastScore(): void {
+    if (this.channel && this.lastSelfScorePayload) {
+      void this.channel.send({
+        type: 'broadcast',
+        event: 'party_score',
+        payload: this.lastSelfScorePayload,
+      });
+    }
   }
 
   public abandonMatch(args: {
@@ -1145,6 +1189,7 @@ export class PartyRoomClient {
   }
 
   public broadcastStart(config: PartyMatchConfig): void {
+    this.departedIds.clear();
     // Re-sync against live Presence before starting so departed players never enter the new match
     if (this.channel) {
       this.matchActive = false;

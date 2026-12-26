@@ -102,7 +102,7 @@ const SPRINT_DURATIONS: PartySprintDuration[] = [15, 30, 45, 60];
 const ROUND_QUICK_CHIPS = [1, 3, 5, 10] as const;
 const SERIES_OPTIONS: PartySeriesMode[] = [1, 3, 5];
 const NEXT_GAME_MICRO_PAUSE_MS = 500;
-const PARTY_AFK_START_LIMIT_SEC = 15;
+const PARTY_AFK_START_LIMIT_SEC = 30;
 
 export function PartyShell({
   initialRoomCode,
@@ -112,7 +112,6 @@ export function PartyShell({
   muted,
   onToggleMute,
   onBackToHub,
-  onAfkKick,
 }: PartyShellProps) {
   const { t, lang } = useLanguage();
   const { user, username, loading: authLoading } = useAuth();
@@ -127,7 +126,7 @@ export function PartyShell({
   }, [username, lang]);
   const [roomCode, setRoomCode] = useState(initialRoomCode ?? '');
   const [joinInput, setJoinInput] = useState(initialRoomCode ?? '');
-  const [isHost, setIsHost] = useState(false);
+  const [isHost, setIsHost] = useState(Boolean(initialIsHost));
   const [entryTab, setEntryTab] = useState<'play' | 'history'>(initialTab);
   const [screen, setScreen] = useState<
     'entry' | 'lobby' | 'playing' | 'spectating' | 'podium' | 'history'
@@ -371,14 +370,30 @@ export function PartyShell({
             spectateFeedRef.current?.clear();
             setSpectateTargetId(null);
             setScreen('playing');
+          } else if (ev.type === 'rematch_lobby') {
+            // Host returned everyone from Podium to Lobby together — never interrupt a player still actively playing!
+            if (screenRef.current === 'podium') {
+              client.returnToLobby(false);
+              setScreen('lobby');
+            }
           } else if (ev.type === 'spectate_request') {
-            spectatorsRef.current.set(ev.spectatorId, Date.now() + SPECTATE_EXPIRY_MS);
-            sendFullSyncRef.current();
+            if (screenRef.current === 'playing') {
+              spectatorsRef.current.set(ev.spectatorId, Date.now() + SPECTATE_EXPIRY_MS);
+              sendFullSyncRef.current();
+            } else {
+              // We already finished/left playing (e.g. our final party_score packet dropped) -> rebroadcast final score so spectator never sees a black screen!
+              client.rebroadcastLastScore();
+            }
           } else if (ev.type === 'spectate_stop') {
             spectatorsRef.current.delete(ev.spectatorId);
           } else if (ev.type === 'spectate_packet') {
             spectateFeedRef.current?.push(ev.packet);
           } else if (ev.type === 'score' && ev.finishedMatch && ev.playerId !== selfId) {
+            if (screenRef.current === 'playing') {
+              // Rival just finished early and is about to spectate us -> proactively push full sync with 0ms wait!
+              spectatorsRef.current.set(ev.playerId, Date.now() + SPECTATE_EXPIRY_MS);
+              sendFullSyncRef.current();
+            }
             const cfg = lastMatchConfigRef.current;
             if (cfg && (!ev.matchId || ev.matchId === cfg.matchId)) {
               if (screenRef.current === 'podium' || screenRef.current === 'spectating') {
@@ -652,7 +667,7 @@ export function PartyShell({
     }
   }, [players, screen, selfId, spectateTargetId]);
 
-  // Spectator heartbeat & cleanup (isolated from `players` updates to avoid stop/request thrashing)
+  // Spectator heartbeat & cleanup (isolated from `spectateStreamMeta` so receiving sync never emits spectate_stop)
   useEffect(() => {
     if (screen !== 'spectating' || !spectateTargetId) return;
     clientRef.current?.sendSpectateRequest(spectateTargetId);
@@ -664,6 +679,32 @@ export function PartyShell({
       clientRef.current?.sendSpectateStop(spectateTargetId);
     };
   }, [screen, spectateTargetId]);
+
+  // Fast 450ms handshake retry ONLY until initial sync arrives (zero spectate_stop on cleanup)
+  useEffect(() => {
+    if (screen !== 'spectating' || !spectateTargetId || spectateStreamMeta) return;
+    const retry = window.setInterval(() => {
+      clientRef.current?.sendSpectateRequest(spectateTargetId);
+    }, 450);
+    return () => window.clearInterval(retry);
+  }, [screen, spectateStreamMeta, spectateTargetId]);
+
+  // Safety escape hatch: if target player is already in lobby/podium (e.g. dropped final score), sync immediately instead of black screen
+  useEffect(() => {
+    if (screen !== 'spectating' || !spectateTargetId || spectateStreamMeta) return;
+    const target = players.find((p) => p.id === spectateTargetId);
+    if (target && (target.roomState === 'lobby' || target.roomState === 'podium')) {
+      clientRef.current?.requestScoreSync();
+      const tid = window.setTimeout(() => {
+        if (screenRef.current === 'spectating') {
+          clientRef.current?.requestScoreSync();
+          setSpectateTargetId(null);
+          setScreen('podium');
+        }
+      }, 1400);
+      return () => window.clearTimeout(tid);
+    }
+  }, [players, screen, spectateStreamMeta, spectateTargetId]);
 
   // Subscribe to opponent's lightweight JSON input packets while spectating on the same full-screen canvas
   useEffect(() => {
@@ -1075,7 +1116,7 @@ export function PartyShell({
     return () => window.clearInterval(id);
   }, [screen, roundIdx, roundStarted, matchConfig]);
 
-  // Private Room AFK Start-Screen Guard (15s when playing with human rivals -> kick to menu & log AFK)
+  // Private Room AFK Start-Screen Guard (30s -> records 0 & moves to spectating/podium WITHOUT kicking friend out of room!)
   const hasHumanRivals = players.some((p) => p.id !== selfId && !p.isBot);
   useEffect(() => {
     if (screen !== 'playing' || !matchConfig || roundStarted || !hasHumanRivals || loadingEngine) {
@@ -1089,6 +1130,9 @@ export function PartyShell({
       if (left <= 0) {
         window.clearInterval(id);
         setAfkStartLeftSec(0);
+        flushDeltaRef.current({ force: true, alive: false, matchFinished: true });
+        instanceRef.current?.destroy();
+        instanceRef.current = null;
         const gid = matchConfig.games[roundIdx] ?? 'razor-gap';
         clientRef.current?.abandonMatch({
           roundIndex: roundIdx,
@@ -1101,22 +1145,25 @@ export function PartyShell({
         });
         if (clientRef.current) {
           persistMatchToHistory(matchConfig, clientRef.current.getPlayers());
-        }
-        const msg =
-          lang === 'en'
-            ? 'AFK timeout: returned to main menu because you did not start within 15s (score recorded as 0).'
-            : 'AFK zaman aşımı: 15sn içinde başlamadığın için ana menüye yönlendirildin (skor: 0).';
-        if (onAfkKick) {
-          onAfkKick(msg);
+          clientRef.current.setRoomState('podium');
+          const activeHumans = clientRef.current
+            .getPlayers()
+            .filter((p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected);
+          if (activeHumans.length > 0) {
+            setSpectateTargetId(activeHumans[0].id);
+            setScreen('spectating');
+          } else {
+            setScreen('podium');
+          }
         } else {
-          onBackToHub();
+          setScreen('podium');
         }
         return;
       }
       setAfkStartLeftSec(left);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [hasHumanRivals, lang, loadingEngine, matchConfig, onAfkKick, onBackToHub, persistMatchToHistory, roundIdx, roundStarted, screen]);
+  }, [hasHumanRivals, loadingEngine, matchConfig, persistMatchToHistory, roundIdx, roundStarted, screen, selfId]);
 
   // Realistic Bot simulation during active match
   useEffect(() => {
@@ -1187,6 +1234,8 @@ export function PartyShell({
     let activeInstance: MiniGameInstance | null = null;
     let retryTimer: number | null = null;
     let lastBroadcast = 0;
+    let lastSentEffective = -1;
+    let scoreTrailingTimer: number | null = null;
     let ro: ResizeObserver | null = null;
 
     const clearCtx = canvas.getContext('2d');
@@ -1242,20 +1291,38 @@ export function PartyShell({
                   ? sprintCumRef.current + sc
                   : Math.max(sprintBestRef.current, sc)
                 : sc;
-              const now = performance.now();
-              if (now - lastBroadcast > 450) {
-                lastBroadcast = now;
+              const pushLiveScore = (scoreVal: number, comboVal: number) => {
+                if (cancelled) return;
+                const ts = performance.now();
+                lastBroadcast = ts;
+                lastSentEffective = scoreVal;
                 clientRef.current?.updatePlayerProgress({
                   playerId: selfId,
                   roundIndex: roundIdx,
                   gameId: gid,
-                  roundScore: effectiveScore,
-                  maxCombo: Math.max(myRoundComboRef.current, c),
-                  durationMs: Math.max(250, Math.round(now - (roundStartRef.current || now))),
-                  totalScore: myTotalRef.current + effectiveScore,
+                  roundScore: scoreVal,
+                  maxCombo: Math.max(myRoundComboRef.current, comboVal),
+                  durationMs: Math.max(250, Math.round(ts - (roundStartRef.current || ts))),
+                  totalScore: myTotalRef.current + scoreVal,
                   finishedRound: false,
                   finishedMatch: false,
                 });
+              };
+              const now = performance.now();
+              if (effectiveScore > 0 && (lastSentEffective <= 0 || now - lastBroadcast >= 180)) {
+                if (scoreTrailingTimer !== null) {
+                  window.clearTimeout(scoreTrailingTimer);
+                  scoreTrailingTimer = null;
+                }
+                pushLiveScore(effectiveScore, c);
+              } else if (effectiveScore !== lastSentEffective) {
+                if (scoreTrailingTimer !== null) {
+                  window.clearTimeout(scoreTrailingTimer);
+                }
+                scoreTrailingTimer = window.setTimeout(() => {
+                  scoreTrailingTimer = null;
+                  pushLiveScore(effectiveScore, c);
+                }, 180);
               }
             },
             onGameOver: (summary) => {
@@ -1276,6 +1343,19 @@ export function PartyShell({
                 if (summary.maxCombo > myRoundComboRef.current) {
                   setMyRoundCombo(summary.maxCombo);
                 }
+                const sprintTotalNow =
+                  matchConfig.settings.sprintScoring === 'cumulative' ? nextCum : nextBest;
+                clientRef.current?.updatePlayerProgress({
+                  playerId: selfId,
+                  roundIndex: roundIdx,
+                  gameId: gid,
+                  roundScore: sprintTotalNow,
+                  maxCombo: Math.max(myRoundComboRef.current, summary.maxCombo),
+                  durationMs: Math.max(250, Math.round(performance.now() - (roundStartRef.current || performance.now()))),
+                  totalScore: myTotalRef.current + sprintTotalNow,
+                  finishedRound: false,
+                  finishedMatch: false,
+                });
                 swallowUntilRef.current = performance.now() + 160;
                 setSprintResetFlash(true);
                 triggerRoundFlash(
@@ -1325,7 +1405,13 @@ export function PartyShell({
             inst.triggerAction();
           }
 
-          stopBroadcastLoop = clock.startBroadcastLoop(() => {
+          let sentMountSync = false;
+          stopBroadcastLoop = clock.startBroadcastLoop((tickNow) => {
+            if (!sentMountSync && tickNow >= 1 && spectatorsRef.current.size > 0) {
+              sentMountSync = true;
+              sendFullSyncRef.current();
+              return;
+            }
             if (session.lastSentIndex < session.events.length) {
               flushDeltaRef.current();
             }
@@ -1357,6 +1443,7 @@ export function PartyShell({
       cancelled = true;
       setLoadingEngine(false);
       if (retryTimer) window.clearTimeout(retryTimer);
+      if (scoreTrailingTimer !== null) window.clearTimeout(scoreTrailingTimer);
       detachRecorder?.();
       stopBroadcastLoop?.();
       ro?.disconnect();
@@ -1518,6 +1605,15 @@ export function PartyShell({
     }
   };
 
+  const isActiveSprint = matchConfig?.settings.format === 'sprint';
+  const isActiveEndlessSprint =
+    isActiveSprint && matchConfig?.settings.lifeRule === 'endless-retry';
+  const liveMyRoundScore = isActiveEndlessSprint
+    ? matchConfig?.settings.sprintScoring === 'cumulative'
+      ? sprintCumScore + myRoundScore
+      : Math.max(sprintBestScore, myRoundScore)
+    : myRoundScore;
+
   const sortedPlayers = [...players].sort((a, b) => {
     if (matchConfig?.settings.eliminationMode) {
       const aElim = Boolean(a.eliminated);
@@ -1528,20 +1624,20 @@ export function PartyShell({
         if (roundDiff !== 0) return roundDiff;
       }
     }
-    const scoreA = a.id === selfId ? Math.max(myTotal, a.totalScore) : a.totalScore;
-    const scoreB = b.id === selfId ? Math.max(myTotal, b.totalScore) : b.totalScore;
-    return scoreB - scoreA || a.name.localeCompare(b.name);
+    const getLiveScore = (p: PartyPlayer) => {
+      if (p.id === selfId) {
+        return screen === 'playing'
+          ? Math.max(myTotal + liveMyRoundScore, p.totalScore)
+          : Math.max(myTotal, p.totalScore);
+      }
+      if (screen === 'spectating' && p.id === spectateTargetId) {
+        return Math.max(p.totalScore, spectateLiveScore);
+      }
+      return p.totalScore;
+    };
+    return getLiveScore(b) - getLiveScore(a) || a.name.localeCompare(b.name);
   });
   const currentRoundGame = matchConfig ? getGameById(matchConfig.games[roundIdx] ?? 'razor-gap') : null;
-
-  const isActiveSprint = matchConfig?.settings.format === 'sprint';
-  const isActiveEndlessSprint =
-    isActiveSprint && matchConfig?.settings.lifeRule === 'endless-retry';
-  const liveMyRoundScore = isActiveEndlessSprint
-    ? matchConfig?.settings.sprintScoring === 'cumulative'
-      ? sprintCumScore + myRoundScore
-      : Math.max(sprintBestScore, myRoundScore)
-    : myRoundScore;
 
   const ruleSummaryText = formatRoomRuleSummary(settings, lang);
 
@@ -2003,7 +2099,7 @@ export function PartyShell({
 
       {/* Body */}
       <div
-        className={`relative flex-1 w-full ${
+        className={`relative flex-1 min-h-0 w-full ${
           screen === 'playing' || screen === 'spectating'
             ? 'overflow-hidden'
             : 'overflow-y-auto overflow-x-hidden'
@@ -2250,16 +2346,30 @@ export function PartyShell({
                 </div>
 
                 {/* Start CTA (Host) or Live Waiting Banner (Guest) */}
-                {isHost ? (
-                  <button
-                    type="button"
-                    onClick={handleStartMatch}
-                    className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold shadow-sm transition-colors"
-                  >
-                    <Play className="h-4 w-4 fill-current shrink-0" />
-                    <span>{getStartButtonLabel()}</span>
-                  </button>
-                ) : (
+                {isHost ? (() => {
+                  const busyHumans = players.filter(
+                    (p) => p.id !== selfId && !p.isBot && p.roomState === 'playing'
+                  );
+                  return (
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        disabled={busyHumans.length > 0}
+                        onClick={handleStartMatch}
+                        className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-500/40 disabled:cursor-not-allowed text-white text-sm font-bold shadow-sm transition-colors"
+                      >
+                        <Play className="h-4 w-4 fill-current shrink-0" />
+                        <span>
+                          {busyHumans.length > 0
+                            ? lang === 'en'
+                              ? `Waiting for ${busyHumans[0].name} to finish…`
+                              : `${busyHumans[0].name} maçı bitiriyor…`
+                            : getStartButtonLabel()}
+                        </span>
+                      </button>
+                    </div>
+                  );
+                })() : (
                   <div className="rounded-xl border border-zinc-300/80 dark:border-zinc-800 bg-white/70 dark:bg-zinc-900/70 p-3.5 text-center text-xs text-zinc-600 dark:text-zinc-400 flex items-center justify-center gap-2">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-500 shrink-0" />
                     <span>
@@ -2915,8 +3025,13 @@ export function PartyShell({
               />
 
               {((!isSpectating && loadingEngine) || (isSpectating && !spectateStreamMeta)) && (
-                <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/10">
-                  <Loader2 className="h-6 w-6 animate-spin text-zinc-500 dark:text-zinc-300" />
+                <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-black/20">
+                  <Loader2 className="h-6 w-6 animate-spin text-indigo-400" />
+                  {isSpectating && (
+                    <span className="rounded-full bg-zinc-950/80 border border-white/10 px-3 py-1 text-xs font-semibold text-zinc-200 backdrop-blur-sm">
+                      {lang === 'en' ? 'Connecting live view…' : 'Canlı görüntüye bağlanıyor…'}
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -3155,7 +3270,11 @@ export function PartyShell({
                   type="button"
                   disabled={resultLocked}
                   onClick={() => {
-                    clientRef.current?.returnToLobby();
+                    if (screenRef.current !== 'podium') return;
+                    const anyStillPlaying = sortedPlayers.some(
+                      (p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected
+                    );
+                    clientRef.current?.returnToLobby(isHost && !anyStillPlaying);
                     setScreen('lobby');
                   }}
                   className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold disabled:opacity-60 transition-colors"

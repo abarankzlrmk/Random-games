@@ -938,7 +938,13 @@ export function RankedArenaShell({
             inst.triggerAction();
           }
 
-          stopBroadcastLoop = clock.startBroadcastLoop(() => {
+          let sentMountSync = false;
+          stopBroadcastLoop = clock.startBroadcastLoop((tickNow) => {
+            if (!sentMountSync && tickNow >= 1 && Date.now() < spectatorActiveUntilRef.current) {
+              sentMountSync = true;
+              sendFullSyncRef.current();
+              return;
+            }
             if (session.lastSentIndex < session.events.length) {
               flushDeltaRef.current();
             }
@@ -1114,7 +1120,7 @@ export function RankedArenaShell({
     }
   }, [matchIdForSpectate, rivalFinishedForSpectate, spectateMatchDone, view]);
 
-  // Spectator heartbeat & cleanup while watching opponent finish (stable across match row updates)
+  // Spectator heartbeat & cleanup (isolated from `spectateStreamMeta` so receiving sync never emits spectate_stop)
   useEffect(() => {
     if (view !== 'spectating' || !matchIdForSpectate || rivalFinishedForSpectate) {
       return;
@@ -1128,6 +1134,17 @@ export function RankedArenaShell({
       duelSubRef.current?.sendSpectateStop();
     };
   }, [matchIdForSpectate, rivalFinishedForSpectate, view]);
+
+  // Fast 450ms handshake retry ONLY until initial sync arrives (zero spectate_stop on cleanup)
+  useEffect(() => {
+    if (view !== 'spectating' || !matchIdForSpectate || rivalFinishedForSpectate || spectateStreamMeta) {
+      return;
+    }
+    const retry = window.setInterval(() => {
+      duelSubRef.current?.sendSpectateRequest();
+    }, 450);
+    return () => window.clearInterval(retry);
+  }, [matchIdForSpectate, rivalFinishedForSpectate, spectateStreamMeta, view]);
 
   // Subscribe to opponent's lightweight JSON input packets while spectating on the same full-screen canvas
   const oppIdForSpectate = match && user ? (match.player1_id === user.id ? match.player2_id : match.player1_id) : null;
@@ -1561,7 +1578,7 @@ export function RankedArenaShell({
 
       {/* Main Content */}
       <div
-        className={`relative flex-1 w-full ${
+        className={`relative flex-1 min-h-0 w-full ${
           view === 'playing' || view === 'spectating' ? 'overflow-hidden' : 'overflow-y-auto'
         }`}
       >
@@ -2475,8 +2492,13 @@ export function RankedArenaShell({
               />
 
               {((!isSpectating && loadingEngine) || (isSpectating && !spectateStreamMeta)) && (
-                <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/10">
-                  <Loader2 className="h-6 w-6 animate-spin text-zinc-500 dark:text-zinc-300" />
+                <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-black/20">
+                  <Loader2 className="h-6 w-6 animate-spin text-indigo-400" />
+                  {isSpectating && (
+                    <span className="rounded-full bg-zinc-950/80 border border-white/10 px-3 py-1 text-xs font-semibold text-zinc-200 backdrop-blur-sm">
+                      {lang === 'en' ? 'Connecting live view…' : 'Canlı görüntüye bağlanıyor…'}
+                    </span>
+                  )}
                 </div>
               )}
             </div>

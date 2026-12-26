@@ -643,19 +643,23 @@ export default function App() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 const inv = incomingInvite;
                 setIncomingInvite(null);
                 setProfileModalOpen(false);
                 if (user?.id && username && inv.fromUserId) {
-                  void sendDuelInviteResponse({
-                    targetUserId: inv.fromUserId,
-                    inviteId: inv.id,
-                    fromUserId: user.id,
-                    fromName: username,
-                    roomCode: inv.roomCode,
-                    accepted: true,
-                  });
+                  // Wait briefly for the accept response to deliver so the inviter enters the room as Host right away
+                  await Promise.race([
+                    sendDuelInviteResponse({
+                      targetUserId: inv.fromUserId,
+                      inviteId: inv.id,
+                      fromUserId: user.id,
+                      fromName: username,
+                      roomCode: inv.roomCode,
+                      accepted: true,
+                    }),
+                    new Promise((r) => window.setTimeout(r, 350)),
+                  ]);
                 }
                 setPartyInitialIsHost(false);
                 setPartyInitialTab('play');
