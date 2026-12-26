@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { GAMES, getGameById } from './games/gamesRegistry';
 import type { GameId, GameMode, PlayerProfile } from './types/arcade';
 import {
@@ -21,8 +21,12 @@ import { useLanguage } from './context/LanguageContext';
 import { Swords, TrendingUp, X } from 'lucide-react';
 import {
   generateInviteRoomCode,
+  isUserOnline,
   sendDuelInvite,
+  sendDuelInviteCancel,
+  sendDuelInviteResponse,
   subscribeToDuelInvites,
+  subscribeToOnlineUsers,
   type DuelInvitePayload,
 } from './services/invites';
 import { fetchFriendRequests } from './services/friends';
@@ -81,6 +85,20 @@ export default function App() {
   const [partyInitialIsHost, setPartyInitialIsHost] = useState(false);
   const [pendingFriendRequests, setPendingFriendRequests] = useState(0);
   const [incomingInvite, setIncomingInvite] = useState<DuelInvitePayload | null>(null);
+  const [outgoingInvite, setOutgoingInvite] = useState<{
+    id: string;
+    targetUserId: string;
+    targetName: string;
+    roomCode: string;
+  } | null>(null);
+  const [inviteNotice, setInviteNotice] = useState<{
+    text: string;
+    tone: 'amber' | 'rose' | 'emerald';
+  } | null>(null);
+  const outgoingInviteRef = useRef(outgoingInvite);
+  outgoingInviteRef.current = outgoingInvite;
+  const langRef = useRef(lang);
+  langRef.current = lang;
   const [afkNotice, setAfkNotice] = useState<string | null>(null);
   const [showNudge, setShowNudge] = useState(false);
   const [nudgeDismissed, setNudgeDismissed] = useState(false);
@@ -129,6 +147,7 @@ export default function App() {
   useEffect(() => {
     if (!user?.id) {
       setIncomingInvite(null);
+      setOutgoingInvite(null);
       setPendingFriendRequests(0);
       return;
     }
@@ -142,13 +161,87 @@ export default function App() {
       () => {
         void refreshPendingFriends();
         window.dispatchEvent(new Event('reflexa-friends-updated'));
+      },
+      {
+        username,
+        onInviteResponse: (res) => {
+          const cur = outgoingInviteRef.current;
+          if (!cur || cur.id !== res.inviteId) return;
+          setOutgoingInvite(null);
+          if (res.accepted) {
+            setProfileModalOpen(false);
+            setPartyInitialTab('play');
+            setPartyInitialPreset(undefined);
+            setPartyInitialIsHost(true);
+            goTo({ view: 'party', roomCode: cur.roomCode });
+          } else {
+            setInviteNotice({
+              tone: 'rose',
+              text:
+                langRef.current === 'en'
+                  ? `${res.fromName} declined your duel invite.`
+                  : `${res.fromName} düello davetini reddetti.`,
+            });
+          }
+        },
+        onInviteCancel: (inviteId) => {
+          setIncomingInvite((cur) => (cur?.id === inviteId ? null : cur));
+        },
       }
     );
     return () => {
       window.clearInterval(pollId);
       unsub();
     };
-  }, [refreshPendingFriends, user?.id]);
+  }, [goTo, refreshPendingFriends, user?.id, username]);
+
+  // Cancel outgoing invite if the target goes offline
+  useEffect(() => {
+    if (!outgoingInvite) return;
+    return subscribeToOnlineUsers((ids, synced) => {
+      if (synced && !ids.has(outgoingInvite.targetUserId)) {
+        setInviteNotice({
+          tone: 'amber',
+          text:
+            lang === 'en'
+              ? `${outgoingInvite.targetName} went offline.`
+              : `${outgoingInvite.targetName} çevrimdışı oldu.`,
+        });
+        setOutgoingInvite(null);
+      }
+    });
+  }, [lang, outgoingInvite]);
+
+  // Auto-dismiss invite notices after 4.5s
+  useEffect(() => {
+    if (!inviteNotice) return;
+    const tid = window.setTimeout(() => setInviteNotice(null), 4500);
+    return () => window.clearTimeout(tid);
+  }, [inviteNotice]);
+
+  // Auto-expire outgoing duel invite after 30s
+  useEffect(() => {
+    if (!outgoingInvite) return;
+    const targetName = outgoingInvite.targetName;
+    const targetUserId = outgoingInvite.targetUserId;
+    const inviteId = outgoingInvite.id;
+    const tid = window.setTimeout(() => {
+      const cur = outgoingInviteRef.current;
+      if (!cur || cur.id !== inviteId) return;
+      if (user?.id) {
+        void sendDuelInviteCancel({ targetUserId, inviteId, fromUserId: user.id });
+      }
+      setOutgoingInvite(null);
+      setInviteNotice({
+        tone: 'amber',
+        text:
+          langRef.current === 'en'
+            ? `${targetName} did not respond to your duel invite.`
+            : `${targetName} düello davetine yanıt vermedi.`,
+      });
+    }, 30_000);
+    return () => window.clearTimeout(tid);
+  }, [outgoingInvite, user?.id]);
 
   // Auto-dismiss AFK notice banner after 9s
   useEffect(() => {
@@ -176,22 +269,46 @@ export default function App() {
   }, [incomingInvite]);
 
   const handleInviteFriend = useCallback(
-    async (friendId: string) => {
+    async (friendId: string, friendName: string) => {
       if (!user?.id || !username) return;
+      if (!isUserOnline(friendId)) {
+        setInviteNotice({
+          tone: 'amber',
+          text:
+            lang === 'en'
+              ? `${friendName} is offline — duel invite cannot be sent.`
+              : `${friendName} şu an çevrimdışı — düello daveti gönderilemedi.`,
+        });
+        return;
+      }
       const roomCode = generateInviteRoomCode();
-      void sendDuelInvite({
+      const inviteId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setOutgoingInvite({
+        id: inviteId,
+        targetUserId: friendId,
+        targetName: friendName,
+        roomCode,
+      });
+      setProfileModalOpen(false);
+      const sent = await sendDuelInvite({
+        inviteId,
         targetUserId: friendId,
         fromUserId: user.id,
         fromName: username,
         roomCode,
       });
-      setProfileModalOpen(false);
-      setPartyInitialTab('play');
-      setPartyInitialPreset(undefined);
-      setPartyInitialIsHost(true);
-      goTo({ view: 'party', roomCode });
+      if (!sent) {
+        setOutgoingInvite((cur) => (cur?.id === inviteId ? null : cur));
+        setInviteNotice({
+          tone: 'rose',
+          text:
+            lang === 'en'
+              ? 'Could not deliver duel invite.'
+              : 'Düello daveti iletilemedi.',
+        });
+      }
     },
-    [goTo, user?.id, username]
+    [lang, user?.id, username]
   );
 
   const handleToggleMute = () => {
@@ -387,7 +504,7 @@ export default function App() {
               void refreshPendingFriends();
             }}
             onPendingCountChange={setPendingFriendRequests}
-            onInviteFriend={(friendId) => void handleInviteFriend(friendId)}
+            onInviteFriend={(friendId, friendName) => void handleInviteFriend(friendId, friendName)}
           />
         </Suspense>
       )}
@@ -437,6 +554,75 @@ export default function App() {
           </button>
         </div>
       )}
+      {outgoingInvite && !incomingInvite && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[90] w-[calc(100%-1.5rem)] max-w-md rounded-2xl border border-indigo-500/45 bg-white/95 dark:bg-[#14161c]/95 backdrop-blur-md shadow-2xl px-4 py-3 flex items-center justify-between gap-3 animate-modal-in">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+              <Swords className="h-4 w-4 animate-pulse" />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-xs font-bold text-zinc-900 dark:text-zinc-50">
+                {lang === 'en'
+                  ? `Waiting for ${outgoingInvite.targetName}…`
+                  : `${outgoingInvite.targetName} yanıtı bekleniyor…`}
+              </div>
+              <div className="text-[10px] font-semibold text-zinc-500">
+                {lang === 'en'
+                  ? 'You will enter the room once accepted'
+                  : 'Kabul ettiğinde odaya otomatik gireceksiniz'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const cur = outgoingInvite;
+              setOutgoingInvite(null);
+              if (user?.id && cur) {
+                void sendDuelInviteCancel({
+                  targetUserId: cur.targetUserId,
+                  inviteId: cur.id,
+                  fromUserId: user.id,
+                });
+              }
+            }}
+            className="shrink-0 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 px-3 py-1.5 text-xs font-bold text-zinc-700 dark:text-zinc-200 transition-colors"
+          >
+            {lang === 'en' ? 'Cancel' : 'İptal'}
+          </button>
+        </div>
+      )}
+      {inviteNotice && !incomingInvite && !outgoingInvite && (
+        <div
+          className={`fixed top-3 left-1/2 -translate-x-1/2 z-[89] w-[calc(100%-1.5rem)] max-w-md rounded-2xl border bg-white/95 dark:bg-[#14161c]/95 backdrop-blur-md shadow-2xl px-4 py-3 flex items-center justify-between gap-3 animate-modal-in ${
+            inviteNotice.tone === 'rose'
+              ? 'border-rose-500/45'
+              : inviteNotice.tone === 'emerald'
+                ? 'border-emerald-500/45'
+                : 'border-amber-500/45'
+          }`}
+        >
+          <div
+            className={`text-xs font-semibold leading-snug ${
+              inviteNotice.tone === 'rose'
+                ? 'text-rose-700 dark:text-rose-300'
+                : inviteNotice.tone === 'emerald'
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : 'text-amber-800 dark:text-amber-300'
+            }`}
+          >
+            {inviteNotice.text}
+          </div>
+          <button
+            type="button"
+            onClick={() => setInviteNotice(null)}
+            aria-label={lang === 'en' ? 'Dismiss' : 'Kapat'}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {incomingInvite && (
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[90] w-[calc(100%-1.5rem)] max-w-md rounded-2xl border border-emerald-500/40 bg-white/95 dark:bg-[#14161c]/95 backdrop-blur-md shadow-2xl px-4 py-3 flex items-center justify-between gap-3 animate-modal-in">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -458,13 +644,23 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                const code = incomingInvite.roomCode;
+                const inv = incomingInvite;
                 setIncomingInvite(null);
                 setProfileModalOpen(false);
+                if (user?.id && username && inv.fromUserId) {
+                  void sendDuelInviteResponse({
+                    targetUserId: inv.fromUserId,
+                    inviteId: inv.id,
+                    fromUserId: user.id,
+                    fromName: username,
+                    roomCode: inv.roomCode,
+                    accepted: true,
+                  });
+                }
                 setPartyInitialIsHost(false);
                 setPartyInitialTab('play');
                 setPartyInitialPreset(undefined);
-                goTo({ view: 'party', roomCode: code });
+                goTo({ view: 'party', roomCode: inv.roomCode });
               }}
               className="rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 text-xs font-bold transition-colors"
             >
@@ -472,8 +668,21 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setIncomingInvite(null)}
-              aria-label={lang === 'en' ? 'Dismiss' : 'Reddet'}
+              onClick={() => {
+                const inv = incomingInvite;
+                setIncomingInvite(null);
+                if (user?.id && username && inv.fromUserId) {
+                  void sendDuelInviteResponse({
+                    targetUserId: inv.fromUserId,
+                    inviteId: inv.id,
+                    fromUserId: user.id,
+                    fromName: username,
+                    roomCode: inv.roomCode,
+                    accepted: false,
+                  });
+                }
+              }}
+              aria-label={lang === 'en' ? 'Decline' : 'Reddet'}
               className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-800"
             >
               <X className="h-4 w-4" />

@@ -70,11 +70,15 @@ export function createBottleStreakGame(
   const getAheadSpan = () => Math.max(200, width - getCrosshairX());
   const getRailY = () => (height < 420 ? height * 0.68 : height * 0.62);
   const getTargetScale = () => (width < 520 ? 1.08 : 1.15);
-  // Smooth time-normalized belt speed: 1.95s -> 1.05s (Tier 4) -> 0.72s (master overdrive)
-  const getTravelTimeSec = () => Math.max(0.72, 1.95 - diffFactor * 0.9 - overdrive * 0.33);
+  // Smooth endless belt speed: 1.95s -> 1.05s (Tier 4) -> 0.62s (asymptotic endless overdrive)
+  const getTravelTimeSec = () => {
+    const waveBoost = 1 - Math.exp(-bottlesBroken / 95);
+    return Math.max(0.62, 1.95 - diffFactor * 0.85 - overdrive * 0.28 - waveBoost * 0.2);
+  };
+  const getSpeedMultiplier = () => +(1.95 / getTravelTimeSec()).toFixed(1);
   const getSpawnIntervalSec = () => {
-    const minInt = Math.max(0.24, 0.54 - diffFactor * 0.22 - overdrive * 0.08);
-    const maxInt = Math.max(minInt + 0.11, 0.8 - diffFactor * 0.34 - overdrive * 0.12);
+    const minInt = Math.max(0.21, 0.54 - diffFactor * 0.22 - overdrive * 0.09);
+    const maxInt = Math.max(minInt + 0.1, 0.8 - diffFactor * 0.34 - overdrive * 0.13);
     return minInt + Math.random() * (maxInt - minInt);
   };
 
@@ -264,6 +268,13 @@ export function createBottleStreakGame(
     }
 
     callbacks.onScoreChange(score, combo, getMultiplier(combo));
+
+    // Endless milestone pulse every 10 bottles (wave speed-up feedback)
+    if (bottlesBroken > 0 && bottlesBroken % 10 === 0) {
+      arcadeAudio.playPhaseUp(Math.min(4, Math.floor(bottlesBroken / 20) + 1));
+      particles.burst(cx, ry - 32, '#facc15', 1, 'ring', 110);
+      texts.spawn(cx, ry - 128, `${bottlesBroken} · ${getSpeedMultiplier()}x`, '#facc15', 1.12);
+    }
   }
 
   function update(dt: number): void {
@@ -455,32 +466,35 @@ export function createBottleStreakGame(
     );
     ctx.translate(offset.x, offset.y);
 
-    // Progress header pill (X / 100 or Endless)
-    const isEndless = bottlesBroken >= 100;
-    const progressText = isEndless
-      ? getCanvasStrings().endlessMode(bottlesBroken)
-      : getCanvasStrings().bottlesProgress(bottlesBroken);
+    // Endless counter + live speed multiplier pill (bar cycles every 10-bottle wave)
+    const speedMult = getSpeedMultiplier();
+    const progressText = `${getCanvasStrings().bottlesProgress(bottlesBroken)}  •  ${speedMult.toFixed(1)}x`;
     ctx.save();
     const pillY = height < 420 ? 28 : 38;
-    const barW = Math.max(140, Math.min(240, width - 130));
+    const barW = Math.max(160, Math.min(250, width - 120));
     ctx.fillStyle = dark ? 'rgba(19, 22, 31, 0.88)' : 'rgba(255, 255, 255, 0.92)';
-    ctx.strokeStyle = dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(24, 24, 27, 0.14)';
+    ctx.strokeStyle =
+      turboTimer > 0
+        ? 'rgba(245, 158, 11, 0.55)'
+        : dark
+          ? 'rgba(255, 255, 255, 0.14)'
+          : 'rgba(24, 24, 27, 0.14)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.roundRect(cx - barW / 2, pillY - 12, barW, 24, 999);
     ctx.fill();
     ctx.stroke();
 
-    const pct = isEndless ? 1 : Math.min(1, bottlesBroken / 100);
-    ctx.fillStyle = isEndless ? '#eab308' : liveAccent;
+    const waveProgress = bottlesBroken === 0 ? 0 : ((bottlesBroken - 1) % 10 + 1) / 10;
+    ctx.fillStyle = turboTimer > 0 ? '#f59e0b' : liveAccent;
     ctx.beginPath();
-    ctx.roundRect(cx - barW / 2 + 2, pillY - 10, Math.max(0, (barW - 4) * pct), 20, 999);
+    ctx.roundRect(cx - barW / 2 + 2, pillY - 10, Math.max(0, (barW - 4) * waveProgress), 20, 999);
     ctx.fill();
 
     ctx.font = '700 11px "JetBrains Mono", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = pct > 0.55 ? '#0b0d12' : dark ? '#f8fafc' : '#18181b';
+    ctx.fillStyle = waveProgress > 0.55 ? '#0b0d12' : dark ? '#f8fafc' : '#18181b';
     ctx.fillText(progressText, cx, pillY + 0.5);
     ctx.restore();
 

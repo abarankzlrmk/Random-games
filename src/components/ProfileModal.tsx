@@ -31,7 +31,7 @@ import {
   type FriendRequestItem,
   type FriendSummary,
 } from '../services/friends';
-import { sendFriendRequestPing } from '../services/invites';
+import { sendFriendRequestPing, subscribeToOnlineUsers } from '../services/invites';
 import {
   COSMETIC_FRAMES,
   COSMETIC_TITLES,
@@ -186,6 +186,8 @@ export function ProfileModal({
   const [prefs, setPrefs] = useState(() => getUserPreferences());
   const [cosmetics, setCosmetics] = useState(() => getEquippedCosmetics());
   const [friends, setFriends] = useState<FriendSummary[]>([]);
+  const [onlineIds, setOnlineIds] = useState<Set<string>>(() => new Set());
+  const [presenceSynced, setPresenceSynced] = useState(false);
   const [pinnedFriendIds, setPinnedFriendIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem('reflexa_pinned_friends_v1');
@@ -251,8 +253,14 @@ export function ProfileModal({
       });
     };
     window.addEventListener('reflexa-friends-updated', onFriendsUpdated);
+    const unsubOnline = subscribeToOnlineUsers((ids, synced) => {
+      if (cancelled) return;
+      setOnlineIds(ids);
+      setPresenceSynced(synced);
+    });
     return () => {
       cancelled = true;
+      unsubOnline();
       window.removeEventListener('reflexa-friends-updated', onFriendsUpdated);
     };
   }, [open, isSignedIn, user, username, onPendingCountChange]);
@@ -447,6 +455,9 @@ export function ProfileModal({
     const aPin = pinnedFriendIds.includes(a.friendId) ? 1 : 0;
     const bPin = pinnedFriendIds.includes(b.friendId) ? 1 : 0;
     if (aPin !== bPin) return bPin - aPin;
+    const aOnline = onlineIds.has(a.friendId) ? 1 : 0;
+    const bOnline = onlineIds.has(b.friendId) ? 1 : 0;
+    if (aOnline !== bOnline) return bOnline - aOnline;
     return 0;
   });
 
@@ -1162,6 +1173,8 @@ export function ProfileModal({
                     <div className="space-y-2">
                       {sortedFriends.map((f, idx) => {
                         const isPinned = pinnedFriendIds.includes(f.friendId);
+                        const isOnline = onlineIds.has(f.friendId);
+                        const canDuel = presenceSynced && isOnline;
                         const menuOpenFor = openMenuFriendId === f.friendId;
                         const confirming = confirmRemoveId === f.friendId;
                         return (
@@ -1172,7 +1185,9 @@ export function ProfileModal({
                                 ? 'border-rose-500/45 bg-rose-500/6 dark:bg-rose-500/10'
                                 : isPinned
                                   ? 'border-amber-500/40 bg-amber-500/[0.04] dark:bg-amber-500/[0.06]'
-                                  : 'border-zinc-300/70 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/60'
+                                  : isOnline
+                                    ? 'border-emerald-500/35 bg-white/90 dark:bg-zinc-900/70'
+                                    : 'border-zinc-300/70 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/60'
                             } px-3.5 py-2.5`}
                           >
                             <div className="flex items-center justify-between gap-2">
@@ -1181,6 +1196,22 @@ export function ProfileModal({
                                   <span className="font-mono-num text-[11px] font-bold text-zinc-400">
                                     #{idx + 1}
                                   </span>
+                                  <span
+                                    className={`h-2 w-2 shrink-0 rounded-full ${
+                                      isOnline
+                                        ? 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.8)]'
+                                        : 'bg-zinc-400/70 dark:bg-zinc-600'
+                                    }`}
+                                    title={
+                                      isOnline
+                                        ? lang === 'en'
+                                          ? 'Online'
+                                          : 'Çevrimiçi'
+                                        : lang === 'en'
+                                          ? 'Offline'
+                                          : 'Çevrimdışı'
+                                    }
+                                  />
                                   {isPinned && (
                                     <Pin className="h-3 w-3 text-amber-500 shrink-0 fill-amber-500/30" />
                                   )}
@@ -1190,7 +1221,23 @@ export function ProfileModal({
                                     size="xs"
                                   />
                                 </div>
-                                <div className="mt-0.5 flex flex-wrap gap-2 font-mono-num text-[10px] text-zinc-500">
+                                <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono-num text-[10px] text-zinc-500">
+                                  <span
+                                    className={`font-sans font-semibold ${
+                                      isOnline
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : 'text-zinc-400 dark:text-zinc-500'
+                                    }`}
+                                  >
+                                    {isOnline
+                                      ? lang === 'en'
+                                        ? 'Online'
+                                        : 'Çevrimiçi'
+                                      : lang === 'en'
+                                        ? 'Offline'
+                                        : 'Çevrimdışı'}
+                                  </span>
+                                  <span>·</span>
                                   <span>
                                     GP:{' '}
                                     <strong className="text-zinc-800 dark:text-zinc-200">
@@ -1209,11 +1256,36 @@ export function ProfileModal({
                                   {onInviteFriend && (
                                     <button
                                       type="button"
-                                      onClick={() => onInviteFriend(f.friendId, f.username)}
-                                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-3 text-[11px] font-bold transition-colors"
+                                      disabled={!canDuel}
+                                      onClick={() => {
+                                        if (!canDuel) return;
+                                        onInviteFriend(f.friendId, f.username);
+                                      }}
+                                      title={
+                                        canDuel
+                                          ? lang === 'en'
+                                            ? 'Send duel invite'
+                                            : 'Düello daveti gönder'
+                                          : lang === 'en'
+                                            ? 'Player is currently offline'
+                                            : 'Oyuncu şu an çevrimdışı'
+                                      }
+                                      className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[11px] font-bold transition-colors ${
+                                        canDuel
+                                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                          : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 cursor-not-allowed'
+                                      }`}
                                     >
                                       <Swords className="h-3.5 w-3.5" />
-                                      <span>{lang === 'en' ? 'Duel' : 'Düello'}</span>
+                                      <span>
+                                        {canDuel
+                                          ? lang === 'en'
+                                            ? 'Duel'
+                                            : 'Düello'
+                                          : lang === 'en'
+                                            ? 'Offline'
+                                            : 'Çevrimdışı'}
+                                      </span>
                                     </button>
                                   )}
                                   <span className="h-5 w-px bg-zinc-300/80 dark:bg-zinc-700/80" />

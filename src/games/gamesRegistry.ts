@@ -22,13 +22,13 @@ export const GAMES: GameDefinition[] = [
   },
   {
     id: 'bottle-streak',
-    title: '100 Şişe',
+    title: 'Şişe Serisi',
     subtitle: 'Keskin Nişan Serisi',
-    tagline: 'Lazer hattındaki şişeleri parçala, sahte bombalara sakın dokunma.',
+    tagline: 'Giderek hızlanan lazer hattındaki şişeleri parçala, sahte bombalara sakın dokunma.',
     accent: '#10b981',
     accentSecondary: '#34d399',
     controlsHint: 'Tıkla / Space: Ateş Et',
-    badge: 'HEDEF 100',
+    badge: 'SONSUZ',
     category: 'precision',
     loadFactory: () => import('./bottleStreak').then((m) => m.createBottleStreakGame),
     seededScores: [
