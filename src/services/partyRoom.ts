@@ -2,6 +2,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import type { GameId } from '../types/arcade';
 import type { DuelPlayerGameStat } from '../utils/duelHistory';
+import type { SpectateFramePayload } from '../utils/spectatorStream';
 import { createSeededRng } from '../utils/prng';
 
 export type PartyFormat = 'single' | 'marathon' | 'sprint';
@@ -294,6 +295,9 @@ export type PartyEvent =
   | { type: 'settings'; settings: PartyRoomSettings }
   | { type: 'host'; isHost: boolean }
   | { type: 'start'; config: PartyMatchConfig }
+  | { type: 'spectate_request'; spectatorId: string; targetId: string }
+  | { type: 'spectate_stop'; spectatorId: string; targetId: string }
+  | { type: 'spectate_frame'; payload: SpectateFramePayload }
   | ({ type: 'score' } & PartyScorePayload);
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -424,6 +428,32 @@ export class PartyRoomClient {
           const cfg = payload.config as PartyMatchConfig;
           this.beginMatchState(cfg);
           this.onEvent({ type: 'start', config: cfg });
+        }
+      })
+      .on('broadcast', { event: 'spectate_request' }, ({ payload }) => {
+        if (payload?.spectatorId && payload?.targetId === this.selfId) {
+          this.onEvent({
+            type: 'spectate_request',
+            spectatorId: String(payload.spectatorId),
+            targetId: String(payload.targetId),
+          });
+        }
+      })
+      .on('broadcast', { event: 'spectate_stop' }, ({ payload }) => {
+        if (payload?.spectatorId && payload?.targetId === this.selfId) {
+          this.onEvent({
+            type: 'spectate_stop',
+            spectatorId: String(payload.spectatorId),
+            targetId: String(payload.targetId),
+          });
+        }
+      })
+      .on('broadcast', { event: 'spectate_frame' }, ({ payload }) => {
+        if (payload && payload.playerId && payload.frame && payload.playerId !== this.selfId) {
+          this.onEvent({
+            type: 'spectate_frame',
+            payload: payload as SpectateFramePayload,
+          });
         }
       })
       .on('broadcast', { event: 'party_sync_request' }, ({ payload }) => {
@@ -1094,6 +1124,33 @@ export class PartyRoomClient {
       });
     }
     this.onEvent({ type: 'start', config: fullConfig });
+  }
+
+  public sendSpectateRequest(targetId: string): void {
+    if (!this.channel || !targetId) return;
+    void this.channel.send({
+      type: 'broadcast',
+      event: 'spectate_request',
+      payload: { spectatorId: this.selfId, targetId },
+    });
+  }
+
+  public sendSpectateStop(targetId: string): void {
+    if (!this.channel || !targetId) return;
+    void this.channel.send({
+      type: 'broadcast',
+      event: 'spectate_stop',
+      payload: { spectatorId: this.selfId, targetId },
+    });
+  }
+
+  public sendSpectateFrame(payload: SpectateFramePayload): void {
+    if (!this.channel) return;
+    void this.channel.send({
+      type: 'broadcast',
+      event: 'spectate_frame',
+      payload,
+    });
   }
 
   public getIsHost(): boolean {

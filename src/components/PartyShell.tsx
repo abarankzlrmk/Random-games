@@ -8,6 +8,7 @@ import {
   Clock,
   Copy,
   Crown,
+  Eye,
   Flame,
   History,
   ListOrdered,
@@ -55,6 +56,14 @@ import { buildPartyShareUrl } from '../utils/router';
 import { arcadeAudio } from '../utils/audio';
 import { formatDurationMs, formatNumber } from '../utils/format';
 import { getOrCreateGuestDisplayName, getOrCreateGuestSessionId } from '../utils/storage';
+import {
+  captureCanvasSnapshot,
+  SPECTATE_EXPIRY_MS,
+  SPECTATE_FRAME_INTERVAL_MS,
+  SPECTATE_HEARTBEAT_MS,
+  type SpectateFramePayload,
+} from '../utils/spectatorStream';
+import { SpectatorView } from './SpectatorView';
 import { recordSpecialMilestone } from '../utils/progression';
 import {
   fetchDuelHistory,
@@ -134,6 +143,12 @@ export function PartyShell({
   const [expandedMatchId, setExpandedMatchId] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [resultLocked, setResultLocked] = useState(false);
+  // Live Spectator state (demand-driven canvas streaming)
+  const [spectateTargetId, setSpectateTargetId] = useState<string | null>(null);
+  const [spectateFrame, setSpectateFrame] = useState<SpectateFramePayload | null>(null);
+  const spectatorsRef = useRef<Map<string, number>>(new Map());
+  const spectateTargetRef = useRef<string | null>(null);
+  spectateTargetRef.current = spectateTargetId;
 
   // Timed Sprint state
   const [sprintTimeLeft, setSprintTimeLeft] = useState(30);
@@ -276,7 +291,17 @@ export function PartyShell({
             myPerRoundRef.current = {};
             matchSavedRef.current = false;
             botTargetsRef.current.clear();
+            setSpectateTargetId(null);
+            setSpectateFrame(null);
             setScreen('playing');
+          } else if (ev.type === 'spectate_request') {
+            spectatorsRef.current.set(ev.spectatorId, Date.now() + SPECTATE_EXPIRY_MS);
+          } else if (ev.type === 'spectate_stop') {
+            spectatorsRef.current.delete(ev.spectatorId);
+          } else if (ev.type === 'spectate_frame') {
+            if (spectateTargetRef.current === ev.payload.playerId) {
+              setSpectateFrame(ev.payload);
+            }
           }
         },
         hostFlag ? settingsRef.current : undefined
@@ -387,6 +412,64 @@ export function PartyShell({
     }, 350);
     return () => window.clearTimeout(tId);
   }, [screen, matchConfig, players, persistMatchToHistory]);
+
+  // Broadcast lightweight canvas frames ONLY while playing AND at least one spectator is watching
+  useEffect(() => {
+    if (screen !== 'playing' || !matchConfig) return;
+    const gameId = matchConfig.games[roundIdx] ?? matchConfig.games[0];
+    if (!gameId) return;
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      for (const [sid, exp] of spectatorsRef.current.entries()) {
+        if (exp <= now) spectatorsRef.current.delete(sid);
+      }
+      if (spectatorsRef.current.size === 0) return;
+      const frame = captureCanvasSnapshot(canvasRef.current);
+      if (!frame) return;
+      clientRef.current?.sendSpectateFrame({
+        playerId: selfId,
+        playerName: playerName.trim() || getOrCreateGuestDisplayName('racer', lang),
+        gameId,
+        score: myTotalRef.current + myRoundScoreRef.current,
+        combo: myRoundComboRef.current,
+        roundIndex: roundIdx,
+        totalRounds: matchConfig.games.length,
+        frame,
+        ts: now,
+      });
+    }, SPECTATE_FRAME_INTERVAL_MS);
+    return () => window.clearInterval(id);
+  }, [lang, matchConfig, playerName, roundIdx, screen, selfId]);
+
+  // Stop spectating automatically when leaving podium or when target finishes/disconnects
+  useEffect(() => {
+    if (!spectateTargetId) return;
+    if (screen !== 'podium') {
+      setSpectateTargetId(null);
+      setSpectateFrame(null);
+      return;
+    }
+    const targetStillActive = players.some(
+      (p) => p.id === spectateTargetId && !p.isBot && !p.finishedMatch && !p.disconnected
+    );
+    if (!targetStillActive) {
+      setSpectateTargetId(null);
+      setSpectateFrame(null);
+    }
+  }, [players, screen, spectateTargetId]);
+
+  // Spectator heartbeat & cleanup (isolated from `players` updates to avoid stop/request thrashing)
+  useEffect(() => {
+    if (screen !== 'podium' || !spectateTargetId) return;
+    clientRef.current?.sendSpectateRequest(spectateTargetId);
+    const hb = window.setInterval(() => {
+      clientRef.current?.sendSpectateRequest(spectateTargetId);
+    }, SPECTATE_HEARTBEAT_MS);
+    return () => {
+      window.clearInterval(hb);
+      clientRef.current?.sendSpectateStop(spectateTargetId);
+    };
+  }, [screen, spectateTargetId]);
 
   // Live podium score reconciliation: request peer re-broadcast + poll authoritative DB merge
   // so both players always see the exact same final scores & winner even if a WebSocket packet dropped!
@@ -2332,16 +2415,65 @@ export function PartyShell({
                 </div>
               )}
 
-              {sortedPlayers.some((p) => p.id !== selfId && !p.isBot && !p.finishedMatch) && (
-                <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/10 px-3 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  <span>
-                    {lang === 'en'
-                      ? 'Rival still playing — you can leave, final scores sync automatically!'
-                      : 'Rakip hâlâ oynuyor — çıksan da bitirdiğinde geçmişe işlenir!'}
-                  </span>
-                </div>
-              )}
+              {(() => {
+                const activeRivals = sortedPlayers.filter(
+                  (p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected
+                );
+                if (activeRivals.length === 0) return null;
+                const activeTarget = activeRivals.find((p) => p.id === spectateTargetId) ?? null;
+                return (
+                  <div className="mt-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/40 bg-sky-500/10 px-3 py-1 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        <span>
+                          {lang === 'en'
+                            ? 'Rival still playing — final scores sync automatically!'
+                            : 'Rakip hâlâ oynuyor — bitirdiğinde skor otomatik işlenir!'}
+                        </span>
+                      </div>
+                      {!activeTarget && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSpectateFrame(null);
+                            setSpectateTargetId(activeRivals[0].id);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-1 text-[11px] font-bold shadow-sm transition-colors"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          <span>{lang === 'en' ? 'Watch Live' : 'Canlı İzle'}</span>
+                        </button>
+                      )}
+                    </div>
+                    {activeTarget && (
+                      <SpectatorView
+                        targetName={activeTarget.name}
+                        targetScore={activeTarget.totalScore}
+                        frame={
+                          spectateFrame && spectateFrame.playerId === activeTarget.id
+                            ? spectateFrame
+                            : null
+                        }
+                        targets={activeRivals.map((r) => ({
+                          id: r.id,
+                          name: r.name,
+                          score: r.totalScore,
+                        }))}
+                        selectedTargetId={activeTarget.id}
+                        onSelectTarget={(nextId) => {
+                          setSpectateFrame(null);
+                          setSpectateTargetId(nextId);
+                        }}
+                        onClose={() => {
+                          setSpectateTargetId(null);
+                          setSpectateFrame(null);
+                        }}
+                      />
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="mt-4 space-y-2 text-left">
                 {sortedPlayers.map((p, idx) => (
@@ -2373,8 +2505,27 @@ export function PartyShell({
                           </span>
                         )}
                       </span>
-                      <span className="font-mono-num text-base font-bold">
-                        {formatNumber(p.id === selfId ? myTotal : p.totalScore, lang)}
+                      <span className="flex items-center gap-2 shrink-0">
+                        {p.id !== selfId &&
+                          !p.isBot &&
+                          !p.finishedMatch &&
+                          !p.disconnected &&
+                          spectateTargetId !== p.id && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSpectateFrame(null);
+                                setSpectateTargetId(p.id);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md border border-indigo-500/40 bg-indigo-500/15 hover:bg-indigo-500/25 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 transition-colors"
+                            >
+                              <Eye className="h-3 w-3" />
+                              <span>{lang === 'en' ? 'Watch' : 'İzle'}</span>
+                            </button>
+                          )}
+                        <span className="font-mono-num text-base font-bold">
+                          {formatNumber(p.id === selfId ? myTotal : p.totalScore, lang)}
+                        </span>
                       </span>
                     </div>
                     {matchConfig && (

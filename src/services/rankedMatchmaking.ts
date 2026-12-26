@@ -1,6 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import type { GameId } from '../types/arcade';
+import type { SpectateFramePayload } from '../utils/spectatorStream';
 
 export type RankedMode = 'marathon' | 'single' | 'sprint';
 
@@ -370,10 +371,25 @@ export function subscribeToDuelMatch(
   callbacks: {
     onRowUpdate: (row: DuelMatchRow) => void;
     onLiveRivalScore: (score: number) => void;
+    onSpectateRequest?: (spectatorId: string) => void;
+    onSpectateStop?: (spectatorId: string) => void;
+    onSpectateFrame?: (payload: SpectateFramePayload) => void;
   }
-): { sendLiveScore: (score: number) => void; unsubscribe: () => void } {
+): {
+  sendLiveScore: (score: number) => void;
+  sendSpectateRequest: () => void;
+  sendSpectateStop: () => void;
+  sendSpectateFrame: (payload: SpectateFramePayload) => void;
+  unsubscribe: () => void;
+} {
   if (!supabase) {
-    return { sendLiveScore: () => {}, unsubscribe: () => {} };
+    return {
+      sendLiveScore: () => {},
+      sendSpectateRequest: () => {},
+      sendSpectateStop: () => {},
+      sendSpectateFrame: () => {},
+      unsubscribe: () => {},
+    };
   }
   const ch: RealtimeChannel = supabase
     .channel(`ranked-duel-${matchId}`, {
@@ -398,6 +414,21 @@ export function subscribeToDuelMatch(
         callbacks.onLiveRivalScore(Number(payload.score) || 0);
       }
     })
+    .on('broadcast', { event: 'spectate_request' }, ({ payload }) => {
+      if (payload?.spectatorId && payload.spectatorId !== selfId) {
+        callbacks.onSpectateRequest?.(String(payload.spectatorId));
+      }
+    })
+    .on('broadcast', { event: 'spectate_stop' }, ({ payload }) => {
+      if (payload?.spectatorId && payload.spectatorId !== selfId) {
+        callbacks.onSpectateStop?.(String(payload.spectatorId));
+      }
+    })
+    .on('broadcast', { event: 'spectate_frame' }, ({ payload }) => {
+      if (payload && payload.playerId && payload.frame && payload.playerId !== selfId) {
+        callbacks.onSpectateFrame?.(payload as SpectateFramePayload);
+      }
+    })
     .subscribe();
 
   return {
@@ -406,6 +437,27 @@ export function subscribeToDuelMatch(
         type: 'broadcast',
         event: 'live_score',
         payload: { userId: selfId, score: Math.max(0, Math.floor(score)) },
+      });
+    },
+    sendSpectateRequest: () => {
+      void ch.send({
+        type: 'broadcast',
+        event: 'spectate_request',
+        payload: { spectatorId: selfId },
+      });
+    },
+    sendSpectateStop: () => {
+      void ch.send({
+        type: 'broadcast',
+        event: 'spectate_stop',
+        payload: { spectatorId: selfId },
+      });
+    },
+    sendSpectateFrame: (payload: SpectateFramePayload) => {
+      void ch.send({
+        type: 'broadcast',
+        event: 'spectate_frame',
+        payload,
       });
     },
     unsubscribe: () => {

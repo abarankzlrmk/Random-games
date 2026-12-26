@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Eye,
   Flame,
   History,
   Loader2,
@@ -31,6 +32,14 @@ import { formatNumber } from '../utils/format';
 import { formatRelativeTime } from '../utils/storage';
 import { getEloTier } from '../utils/eloTiers';
 import { installScopedSeed } from '../utils/prng';
+import {
+  captureCanvasSnapshot,
+  SPECTATE_EXPIRY_MS,
+  SPECTATE_FRAME_INTERVAL_MS,
+  SPECTATE_HEARTBEAT_MS,
+  type SpectateFramePayload,
+} from '../utils/spectatorStream';
+import { SpectatorView } from './SpectatorView';
 import {
   claimDuelForfeit,
   fetchDuelMatch,
@@ -124,6 +133,10 @@ export function RankedArenaShell({
   const [stageStarted, setStageStarted] = useState(false);
   const [afkStartLeftSec, setAfkStartLeftSec] = useState(AFK_START_LIMIT_SEC);
   const [afkTimedOut, setAfkTimedOut] = useState(false);
+  // Live Spectator state (demand-driven canvas streaming)
+  const [spectatingRival, setSpectatingRival] = useState(false);
+  const [spectateFrame, setSpectateFrame] = useState<SpectateFramePayload | null>(null);
+  const spectatorActiveUntilRef = useRef<number>(0);
 
   const oppLastSeenMsRef = useRef<number>(Date.now());
   const finishedAtMsRef = useRef<number>(0);
@@ -135,9 +148,13 @@ export function RankedArenaShell({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const instanceRef = useRef<MiniGameInstance | null>(null);
   const restoreSeedRef = useRef<(() => void) | null>(null);
-  const duelSubRef = useRef<{ sendLiveScore: (sc: number) => void; unsubscribe: () => void } | null>(
-    null
-  );
+  const duelSubRef = useRef<{
+    sendLiveScore: (sc: number) => void;
+    sendSpectateRequest: () => void;
+    sendSpectateStop: () => void;
+    sendSpectateFrame: (payload: SpectateFramePayload) => void;
+    unsubscribe: () => void;
+  } | null>(null);
   const queueUnsubRef = useRef<(() => void) | null>(null);
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -319,6 +336,16 @@ export function RankedArenaShell({
           oppLastSeenMsRef.current = Date.now();
           setRivalLiveScore(sc);
         },
+        onSpectateRequest: () => {
+          spectatorActiveUntilRef.current = Date.now() + SPECTATE_EXPIRY_MS;
+        },
+        onSpectateStop: () => {
+          spectatorActiveUntilRef.current = 0;
+        },
+        onSpectateFrame: (payload) => {
+          oppLastSeenMsRef.current = Date.now();
+          setSpectateFrame(payload);
+        },
       });
 
       oppLastSeenMsRef.current = Date.now();
@@ -341,6 +368,9 @@ export function RankedArenaShell({
       setSprintStarted(false);
       setRivalLiveScore(0);
       setStageStats([]);
+      setSpectatingRival(false);
+      setSpectateFrame(null);
+      spectatorActiveUntilRef.current = 0;
       playMatchFound();
       setView('playing');
     },
@@ -810,6 +840,74 @@ export function RankedArenaShell({
       restoreSeedRef.current = null;
     };
   }, [currentGame, currentGameId, gamesList.length, match?.id, match?.mode, match?.seed, stageIdx, view]);
+
+  // Demand-driven lightweight canvas broadcast while playing AND opponent is spectating
+  const matchIdForSpectate = match?.id ?? null;
+  const matchModeForSpectate = match?.mode ?? null;
+  const rivalFinishedForSpectate = Boolean(
+    match &&
+      user &&
+      (match.status === 'completed' ||
+        (match.player1_id === user.id ? match.player2_finished : match.player1_finished))
+  );
+
+  useEffect(() => {
+    if (view !== 'playing' || !matchIdForSpectate || !matchModeForSpectate || !user?.id) return;
+    const mSnap = matchRef.current;
+    if (!mSnap) return;
+    const gId = (mSnap.games_json[stageIdx] ?? mSnap.games_json[0]) as GameId | undefined;
+    if (!gId) return;
+    const totalRounds = Array.isArray(mSnap.games_json) ? mSnap.games_json.length : 1;
+    const pName = mSnap.player1_id === user.id ? mSnap.player1_name : mSnap.player2_name;
+    const userId = user.id;
+    const id = window.setInterval(() => {
+      if (Date.now() >= spectatorActiveUntilRef.current) return;
+      const frame = captureCanvasSnapshot(canvasRef.current);
+      if (!frame) return;
+      const curTotal =
+        matchModeForSpectate === 'marathon'
+          ? accumulatedRef.current + stageScoreRef.current
+          : matchModeForSpectate === 'sprint'
+            ? Math.max(sprintBestRef.current, stageScoreRef.current)
+            : stageScoreRef.current;
+      duelSubRef.current?.sendSpectateFrame({
+        playerId: userId,
+        playerName: pName,
+        gameId: gId,
+        score: curTotal,
+        combo: 0,
+        roundIndex: stageIdx,
+        totalRounds,
+        frame,
+        ts: Date.now(),
+      });
+    }, SPECTATE_FRAME_INTERVAL_MS);
+    return () => window.clearInterval(id);
+  }, [matchIdForSpectate, matchModeForSpectate, stageIdx, user?.id, view]);
+
+  // Stop spectating automatically when leaving result screen or when rival finishes
+  useEffect(() => {
+    if (!spectatingRival) return;
+    if (view !== 'result' || !matchIdForSpectate || rivalFinishedForSpectate) {
+      setSpectatingRival(false);
+      setSpectateFrame(null);
+    }
+  }, [matchIdForSpectate, rivalFinishedForSpectate, spectatingRival, view]);
+
+  // Spectator heartbeat & cleanup while watching opponent finish (stable across match row updates)
+  useEffect(() => {
+    if (view !== 'result' || !spectatingRival || !matchIdForSpectate || rivalFinishedForSpectate) {
+      return;
+    }
+    duelSubRef.current?.sendSpectateRequest();
+    const hb = window.setInterval(() => {
+      duelSubRef.current?.sendSpectateRequest();
+    }, SPECTATE_HEARTBEAT_MS);
+    return () => {
+      window.clearInterval(hb);
+      duelSubRef.current?.sendSpectateStop();
+    };
+  }, [matchIdForSpectate, rivalFinishedForSpectate, spectatingRival, view]);
 
   // Leave active match cleanly (submits current score so match doesn't become a zombie)
   const handleSafeBack = useCallback(() => {
@@ -1990,6 +2088,32 @@ export function RankedArenaShell({
                         ? 'You can leave now — this match stays as "In Progress" in Match History and updates your ELO once your opponent finishes.'
                         : 'Şimdi çıksan da maç geçmişinde "Devam Ediyor" olarak görünür; rakip bitirdiğinde ELO otomatik işlenir.'}
                     </div>
+                  {!oppFinished && oppSilentSec < 10 && !spectatingRival && (
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSpectateFrame(null);
+                          setSpectatingRival(true);
+                        }}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 text-xs font-bold shadow-sm transition-colors"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>{lang === 'en' ? 'Watch Opponent Live' : 'Rakibi Canlı İzle'}</span>
+                      </button>
+                    </div>
+                  )}
+                  {!oppFinished && spectatingRival && (
+                    <SpectatorView
+                      targetName={oppName}
+                      targetScore={rivalLiveScore}
+                      frame={spectateFrame}
+                      onClose={() => {
+                        setSpectatingRival(false);
+                        setSpectateFrame(null);
+                      }}
+                    />
+                  )}
                   {(oppSilentSec >= FORFEIT_DISCONNECT_SEC ||
                     matchAgeSec >= (match.mode === 'sprint' ? FORFEIT_SPRINT_CAP_SEC : FORFEIT_LONG_CAP_SEC)) && (
                     <div>
