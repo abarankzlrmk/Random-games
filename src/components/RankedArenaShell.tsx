@@ -388,7 +388,7 @@ export function RankedArenaShell({
           oppLastSeenMsRef.current = Date.now();
           spectateFeedRef.current?.push(packet);
           if (packet.score > 0) {
-            setRivalLiveScore((prev) => Math.max(prev, packet.score));
+            setRivalLiveScore((prev) => (packet.score > prev ? packet.score : prev));
           }
         },
       });
@@ -899,6 +899,7 @@ export function RankedArenaShell({
               if (stageIdx + 1 >= gamesList.length) {
                 void finishMatchRef.current(nextAcc, { stages: nextStats });
               } else {
+                flushDeltaRef.current({ force: true, alive: false });
                 arcadeAudio.playStageClear();
                 setStageIdx((i) => i + 1);
                 setView('intermission');
@@ -1167,8 +1168,10 @@ export function RankedArenaShell({
         else map.set(ev.t, [ev]);
       }
       spectateTargetTickRef.current = Math.max(spectateTargetTickRef.current, pkt.upToTick);
-      if (pkt.score > 0) setRivalLiveScore((prev) => Math.max(prev, pkt.score));
-      setSpectateLiveCombo(pkt.combo);
+      if (pkt.score > 0) {
+        setRivalLiveScore((prev) => (pkt.score > prev ? pkt.score : prev));
+      }
+      setSpectateLiveCombo((prev) => (prev === pkt.combo ? prev : pkt.combo));
       if (pkt.alive === false) setSpectateFrozen(true);
     };
 
@@ -1192,8 +1195,8 @@ export function RankedArenaShell({
       eventsByTickRef: spectateEventsByTickRef,
       targetTickRef: spectateTargetTickRef,
       onLiveScore: (total, combo) => {
-        setRivalLiveScore((prev) => Math.max(prev, total));
-        setSpectateLiveCombo(combo);
+        setRivalLiveScore((prev) => (total > prev ? total : prev));
+        setSpectateLiveCombo((prev) => (prev === combo ? prev : combo));
       },
       onGameOver: () => setSpectateFrozen(true),
     });

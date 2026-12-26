@@ -187,6 +187,7 @@ export function installDeterministicClock(
       let rafId = 0;
       let lastReal = performance.now();
       let accumulator = 0;
+      const VSYNC_SNAP_EPS = 1.6;
 
       const frame = (realNow: number) => {
         if (stopped || activeSession !== session) return;
@@ -194,12 +195,16 @@ export function installDeterministicClock(
         lastReal = realNow;
         accumulator += realDt;
 
-        let steps = 0;
-        while (accumulator >= FIXED_STEP_MS && steps < 4) {
-          accumulator -= FIXED_STEP_MS;
-          stepOnce(false);
+        // Vsync-friendly 60Hz snap prevents 0-step / 2-step micro-judder on 60Hz displays
+        let stepsToRun = 0;
+        while (accumulator >= FIXED_STEP_MS - VSYNC_SNAP_EPS && stepsToRun < 4) {
+          accumulator = Math.max(0, accumulator - FIXED_STEP_MS);
+          stepsToRun += 1;
+        }
+        for (let i = 0; i < stepsToRun; i++) {
+          const isLast = i === stepsToRun - 1;
+          stepOnce(!isLast);
           onAfterTick?.(session.tick);
-          steps += 1;
         }
         rafId = window.requestAnimationFrame(frame);
       };
@@ -215,6 +220,8 @@ export function installDeterministicClock(
       let rafId = 0;
       let lastReal = performance.now();
       let accumulator = 0;
+      const VSYNC_SNAP_EPS = 1.6;
+      const TARGET_BUFFER_TICKS = 5; // ~83ms smooth jitter cushion absorbs WebSocket variance
 
       const frame = (realNow: number) => {
         if (stopped || activeSession !== session) return;
@@ -223,9 +230,10 @@ export function installDeterministicClock(
         const target = getTargetTick();
         const behind = target - session.tick;
 
-        if (behind > 45) {
-          // Silent high-speed catch-up (e.g. joining mid-match)
-          const catchUpCount = Math.min(behind, 450);
+        if (behind > 42) {
+          // Silent high-speed catch-up (joining mid-match), landing with a smooth buffer cushion
+          const desiredEnd = Math.max(session.tick + 1, target - TARGET_BUFFER_TICKS);
+          const catchUpCount = Math.min(desiredEnd - session.tick, 450);
           arcadeAudio.setSuppressed(true);
           try {
             for (let i = 0; i < catchUpCount; i++) {
@@ -239,21 +247,31 @@ export function installDeterministicClock(
           accumulator = 0;
           onAfterRenderTick?.(session.tick);
         } else if (behind > 0) {
-          accumulator += realDt;
-          // Gently trim drift if >10 ticks behind (~166ms), otherwise exact 60Hz pace
-          const maxSteps = behind > 10 ? 2 : 1;
-          let steps = 0;
-          while (accumulator >= FIXED_STEP_MS && session.tick < target && steps < maxSteps) {
-            accumulator -= FIXED_STEP_MS;
-            stepOnce(false);
-            applyEventsAtTick(session.tick);
-            steps += 1;
+          // Adaptive micro-pacing: slight speed-up if buffer grows (>12), gentle slow-down if buffer thins (<=1)
+          const paceMultiplier = behind >= 14 ? 1.18 : behind <= 1 ? 0.9 : 1.0;
+          accumulator += realDt * paceMultiplier;
+
+          let stepsToRun = 0;
+          const maxSteps = behind >= 16 ? 2 : 1;
+          while (
+            accumulator >= FIXED_STEP_MS - VSYNC_SNAP_EPS &&
+            session.tick + stepsToRun < target &&
+            stepsToRun < maxSteps
+          ) {
+            accumulator = Math.max(0, accumulator - FIXED_STEP_MS);
+            stepsToRun += 1;
           }
-          if (steps > 0) {
+
+          for (let i = 0; i < stepsToRun; i++) {
+            const isLast = i === stepsToRun - 1;
+            stepOnce(!isLast);
+            applyEventsAtTick(session.tick);
+          }
+          if (stepsToRun > 0) {
             onAfterRenderTick?.(session.tick);
           }
         } else {
-          accumulator = Math.min(accumulator, FIXED_STEP_MS);
+          accumulator = Math.min(accumulator, FIXED_STEP_MS * 0.5);
         }
 
         rafId = window.requestAnimationFrame(frame);

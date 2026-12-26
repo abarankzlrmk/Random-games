@@ -81,8 +81,8 @@ export function createSpectateFeed(): SpectateFeed {
   };
 }
 
-export const SPECTATE_INPUT_THROTTLE_MS = 25; // Immediate ~25ms-throttled push on live inputs/actions
-export const SPECTATE_DELTA_INTERVAL_MS = 75; // Lightweight (~100B) tick-advance heartbeat when idle
+export const SPECTATE_INPUT_THROTTLE_MS = 22; // Immediate ~22ms-throttled push on live inputs/actions
+export const SPECTATE_DELTA_INTERVAL_MS = 50; // Lightweight (~80B) tick-advance heartbeat for silky 60fps pacing
 export const SPECTATE_HEARTBEAT_MS = 2600;
 export const SPECTATE_EXPIRY_MS = 6500;
 export const SPECTATE_FINISH_FREEZE_MS = 750; // Smooth final-frame freeze before opening Result/Podium modal

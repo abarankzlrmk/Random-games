@@ -80,6 +80,7 @@ import { recordSpecialMilestone } from '../utils/progression';
 import {
   fetchDuelHistory,
   fetchPartyMatchState,
+  patchDuelMatchPlayerFinish,
   saveDuelMatch,
   type DuelMatchRecord,
   type DuelPlayerGameStat,
@@ -239,6 +240,13 @@ export function PartyShell({
   const myPerGameRef = useRef<Partial<Record<GameId, DuelPlayerGameStat>>>({});
   const myPerRoundRef = useRef<Record<number, DuelPlayerGameStat>>({});
   const matchSavedRef = useRef(false);
+  const lastMatchConfigRef = useRef<PartyMatchConfig | null>(null);
+  const persistMatchRef = useRef<(config: PartyMatchConfig, finalPlayers: PartyPlayer[]) => void>(
+    () => {}
+  );
+  const loadHistoryRef = useRef<() => Promise<void>>(async () => {});
+  const userIdRef = useRef<string | null>(user?.id ?? null);
+  userIdRef.current = user?.id ?? null;
   const finishRoundRef = useRef<(earned: number, reportedMaxCombo: number) => void>(() => {});
   const botTargetsRef = useRef<Map<string, number>>(new Map());
   const lockTimerRef = useRef<number | null>(null);
@@ -267,10 +275,22 @@ export function PartyShell({
     setDuelHistory(items);
     setHistoryLoading(false);
   }, [user?.id]);
+  loadHistoryRef.current = loadHistory;
 
   useEffect(() => {
     void loadHistory();
   }, [loadHistory]);
+
+  // Auto-refresh Private Room history every 5s while viewing History if any recent match is still in progress
+  const hasActiveHistoryDuel = duelHistory.some((m) => m.isComplete === false);
+  useEffect(() => {
+    const viewingHistory = screen === 'history' || (screen === 'entry' && entryTab === 'history');
+    if (!viewingHistory || !hasActiveHistoryDuel) return;
+    const id = window.setInterval(() => {
+      void fetchDuelHistory(user?.id ?? null).then((items) => setDuelHistory(items));
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [entryTab, hasActiveHistoryDuel, screen, user?.id]);
 
   const updateRoomSettings = useCallback(
     (updater: (prev: PartyRoomSettings) => PartyRoomSettings) => {
@@ -307,6 +327,7 @@ export function PartyShell({
             setIsHost(ev.isHost);
           } else if (ev.type === 'start') {
             const cfg = ev.config;
+            lastMatchConfigRef.current = cfg;
             setMatchConfig(cfg);
             setSettings(cfg.settings);
             setRoundIdx(0);
@@ -350,6 +371,29 @@ export function PartyShell({
             spectatorsRef.current.delete(ev.spectatorId);
           } else if (ev.type === 'spectate_packet') {
             spectateFeedRef.current?.push(ev.packet);
+          } else if (ev.type === 'score' && ev.finishedMatch && ev.playerId !== selfId) {
+            const cfg = lastMatchConfigRef.current;
+            if (cfg && (!ev.matchId || ev.matchId === cfg.matchId)) {
+              if (screenRef.current === 'podium' || screenRef.current === 'spectating') {
+                persistMatchRef.current(cfg, client.getPlayers());
+              } else {
+                // Rival finished after we already clicked Rematch Lobby or History -> patch saved record immediately!
+                void patchDuelMatchPlayerFinish(
+                  cfg.matchId,
+                  {
+                    id: ev.playerId,
+                    name: ev.playerName || 'Player',
+                    totalScore: ev.totalScore,
+                    finishedMatch: true,
+                    afk: ev.afk,
+                    perGame: ev.perGame,
+                  },
+                  userIdRef.current
+                ).then((updated) => {
+                  if (updated) void loadHistoryRef.current();
+                });
+              }
+            }
           }
         },
         hostFlag ? settingsRef.current : undefined
@@ -417,7 +461,10 @@ export function PartyShell({
         isSelf: p.id === selfId,
         totalScore: p.id === selfId ? myTotalRef.current : p.totalScore,
         rank: idx + 1,
-        finishedMatch: p.id === selfId || Boolean(p.isBot) ? true : Boolean(p.finishedMatch),
+        finishedMatch:
+          p.id === selfId || Boolean(p.isBot)
+            ? true
+            : Boolean(p.finishedMatch || p.disconnected || p.afk),
         afk: Boolean(p.afk),
         disconnected: Boolean(p.disconnected),
         perGame: p.id === selfId ? { ...myPerGameRef.current } : { ...p.perGame },
@@ -427,7 +474,7 @@ export function PartyShell({
         p.rank = idx + 1;
       });
 
-      const isComplete = mapped.every((p) => p.isBot || p.finishedMatch);
+      const isComplete = mapped.every((p) => p.isBot || p.finishedMatch || p.disconnected || p.afk);
       const selfRec = mapped.find((p) => p.isSelf);
       const topScore = mapped[0]?.totalScore ?? 0;
       const selfScore = selfRec?.totalScore ?? myTotalRef.current;
@@ -461,6 +508,7 @@ export function PartyShell({
     },
     [loadHistory, selfId, user?.id]
   );
+  persistMatchRef.current = persistMatchToHistory;
 
   // Auto-update saved duel record while spectating or on podium if rival finishes later
   useEffect(() => {
@@ -663,8 +711,10 @@ export function PartyShell({
         else map.set(ev.t, [ev]);
       }
       spectateTargetTickRef.current = Math.max(spectateTargetTickRef.current, pkt.upToTick);
-      if (pkt.score > 0) setSpectateLiveScore((prev) => Math.max(prev, pkt.score));
-      setSpectateLiveCombo(pkt.combo);
+      if (pkt.score > 0) {
+        setSpectateLiveScore((prev) => (pkt.score > prev ? pkt.score : prev));
+      }
+      setSpectateLiveCombo((prev) => (prev === pkt.combo ? prev : pkt.combo));
       if (pkt.alive === false) setSpectateFrozen(true);
     };
 
@@ -688,8 +738,8 @@ export function PartyShell({
       eventsByTickRef: spectateEventsByTickRef,
       targetTickRef: spectateTargetTickRef,
       onLiveScore: (total, combo) => {
-        setSpectateLiveScore((prev) => Math.max(prev, total));
-        setSpectateLiveCombo(combo);
+        setSpectateLiveScore((prev) => (total > prev ? total : prev));
+        setSpectateLiveCombo((prev) => (prev === combo ? prev : combo));
       },
       onGameOver: () => setSpectateFrozen(true),
     });

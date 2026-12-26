@@ -481,9 +481,6 @@ export class PartyRoomClient {
       .on('broadcast', { event: 'party_score' }, ({ payload }) => {
         if (!payload || !payload.playerId) return;
         const incoming = payload as PartyScorePayload;
-        if (incoming.matchId && this.currentMatchId && incoming.matchId !== this.currentMatchId) {
-          return;
-        }
         const gameId = incoming.gameId as GameId;
         const roundScore = Number(incoming.roundScore) || 0;
         const maxCombo = Number(incoming.maxCombo) || 0;
@@ -492,6 +489,29 @@ export class PartyRoomClient {
         const roundIndex = Number(incoming.roundIndex) || 0;
         const finishedRound = Boolean(incoming.finishedRound);
         const finishedMatch = Boolean(incoming.finishedMatch);
+
+        // If we already returned to lobby (currentMatchId === null) and a rival just finished the
+        // previous match, still notify PartyShell so saved Duel History updates immediately!
+        if (!this.currentMatchId && incoming.matchId) {
+          if (finishedMatch) {
+            this.onEvent({
+              type: 'score',
+              ...incoming,
+              roundIndex,
+              gameId,
+              roundScore,
+              maxCombo,
+              durationMs,
+              totalScore,
+              finishedRound,
+              finishedMatch,
+            });
+          }
+          return;
+        }
+        if (incoming.matchId && this.currentMatchId && incoming.matchId !== this.currentMatchId) {
+          return;
+        }
 
         let p = this.playersMap.get(incoming.playerId);
         if (!p) {
