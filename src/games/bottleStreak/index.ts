@@ -90,8 +90,8 @@ export function createBottleStreakGame(
   };
 
   function pushNextTarget(fromX: number): void {
-    // Spawn gaps normalized to time intervals so Mobile & PC show ~3 upcoming bottles with identical rhythm
-    const gap = Math.max(76 * getTargetScale(), scrollSpeed * getSpawnIntervalSec());
+    // Purely span-proportional spacing so Mobile & PC share bit-identical bottle arrival ticks
+    const gap = Math.max(getAheadSpan() * 0.17, scrollSpeed * getSpawnIntervalSec());
     const x = fromX + gap;
 
     const prevWasBomb = targets.length > 0 && targets[targets.length - 1].kind === 'bomb';
@@ -201,9 +201,10 @@ export function createBottleStreakGame(
       }
     }
 
-    // Proportional hitboxes matching rendered bottle/bomb scale on both Mobile & PC
+    // Time-consistent hitboxes across Mobile & PC (never narrower on wide monitors)
     const tScale = getTargetScale();
-    if (!replaySafe && best && best.kind === 'bomb' && bestDist <= Math.round(22 * tScale)) {
+    const bombRadius = Math.max(Math.round(20 * tScale), Math.round(scrollSpeed * 0.075));
+    if (!replaySafe && best && best.kind === 'bomb' && bestDist <= bombRadius) {
       failKind = 'bomb';
       laserColor = '#ef4444';
       best.destroyed = true;
@@ -218,10 +219,10 @@ export function createBottleStreakGame(
       return;
     }
 
-    // Bottle hitbox matches visual scaled bottle + reticle/laser
+    // Bottle hitbox scales cleanly with belt speed so timing window is identical on Mobile & PC
     const isBottle = best && best.kind !== 'bomb';
-    const hitRadius = Math.round(26 * tScale);
-    const perfectRadius = Math.round(13 * tScale);
+    const hitRadius = Math.max(Math.round(26 * tScale), Math.round(scrollSpeed * 0.095));
+    const perfectRadius = Math.max(Math.round(13 * tScale), Math.round(scrollSpeed * 0.048));
     const effectiveHitRadius = replaySafe ? hitRadius * 4.2 : hitRadius;
 
     if (!isBottle || !best || bestDist > effectiveHitRadius) {
@@ -330,8 +331,8 @@ export function createBottleStreakGame(
     scrollSpeed += (targetSpeed - scrollSpeed) * Math.min(1, dt * 4.5);
 
     const cx = getCrosshairX();
-    // Immediate miss cutoff right after scaled bottle clears the reticle edge
-    const missCutoff = cx - Math.round(40 * getTargetScale());
+    // Time-consistent miss cutoff across Mobile & PC
+    const missCutoff = cx - Math.max(Math.round(40 * getTargetScale()), Math.round(scrollSpeed * 0.145));
 
     for (const t of targets) {
       t.x -= scrollSpeed * dt;
@@ -351,9 +352,10 @@ export function createBottleStreakGame(
       }
     }
 
-    // Maintain buffer of targets
+    // Maintain span-normalized buffer of targets so PRNG advances on identical ticks across devices
     spawnCursor -= scrollSpeed * dt;
-    while (spawnCursor < width + 240) {
+    const spawnHorizon = getCrosshairX() + getAheadSpan() * 1.45;
+    while (spawnCursor < spawnHorizon) {
       pushNextTarget(spawnCursor);
     }
 
@@ -558,7 +560,7 @@ export function createBottleStreakGame(
     ctx.restore();
 
     // Missed cutoff zone aligned exactly to missCutoff
-    const cutX = Math.max(0, cx - Math.round(40 * getTargetScale()));
+    const cutX = Math.max(0, cx - Math.max(Math.round(40 * getTargetScale()), Math.round(scrollSpeed * 0.145)));
     ctx.save();
     const cutGrad = ctx.createLinearGradient(0, 0, cutX, 0);
     cutGrad.addColorStop(0, 'rgba(244, 63, 94, 0.2)');
@@ -567,8 +569,8 @@ export function createBottleStreakGame(
     ctx.fillRect(0, ry - 90, cutX, 90);
     ctx.restore();
 
-    // Sweet-spot crosshair zone (matches scaled hitRadius)
-    const hitR = Math.round(26 * getTargetScale());
+    // Sweet-spot crosshair zone (matches time-consistent hitRadius)
+    const hitR = Math.max(Math.round(26 * getTargetScale()), Math.round(scrollSpeed * 0.095));
     const glowGrad = ctx.createLinearGradient(cx - hitR, 0, cx + hitR, 0);
     glowGrad.addColorStop(0, 'rgba(16, 185, 129, 0)');
     glowGrad.addColorStop(0.5, hexToRgba(laserColor, 0.18 + laserFlash * 0.35));
@@ -663,11 +665,18 @@ export function createBottleStreakGame(
     },
     resize(w: number, h: number) {
       const oldCx = getCrosshairX();
+      const oldSpan = getAheadSpan();
       width = w;
       height = h;
-      const dx = getCrosshairX() - oldCx;
-      for (const t of targets) t.x += dx;
-      spawnCursor += dx;
+      const newCx = getCrosshairX();
+      const newSpan = getAheadSpan();
+      const spanRatio = oldSpan > 0 ? newSpan / oldSpan : 1;
+      baseSpeed *= spanRatio;
+      scrollSpeed *= spanRatio;
+      for (const t of targets) {
+        t.x = newCx + (t.x - oldCx) * spanRatio;
+      }
+      spawnCursor = newCx + (spawnCursor - oldCx) * spanRatio;
       ctx = setupHiDPICanvas(canvas, width, height).ctx;
     },
     destroy() {

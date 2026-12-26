@@ -114,8 +114,8 @@ export function createBladeOrbitGame(
     return Math.max(preferred, cy + r + getBladeTipLen() + Math.round(24 * s));
   };
   const FLIGHT_DURATION_SEC = 0.14; // Identical knife travel time in seconds on Mobile & PC
-  // Exact radial clearance derived from scaled guard width and disc radius so visuals never overlap safely
-  const getMinBladeAngle = () => Math.max(0.24, (18 * getBladeScale()) / getDiscRadius());
+  // Constant angular blade clearance so stage layout & collisions match bit-for-bit across all screen sizes
+  const getMinBladeAngle = () => 0.24;
 
   function setupStage(stageNum: number): void {
     stage = stageNum;

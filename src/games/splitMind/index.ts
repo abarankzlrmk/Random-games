@@ -176,7 +176,8 @@ export function createSplitMindGame(
     if (spawnTimer <= 0) {
       const side: 'left' | 'right' = Math.random() < 0.5 ? 'left' : 'right';
       const lane: 0 | 1 = Math.random() < 0.5 ? 0 : 1;
-      obstacles.push({ side, lane, y: -24, passed: false });
+      const spawnY = -height * 0.04;
+      obstacles.push({ side, lane, y: spawnY, passed: false });
 
       // Staggered dual-side spawns start gently after 18 dodges so both hands stay engaged without unfair walls
       const dualChance =
@@ -184,14 +185,20 @@ export function createSplitMindGame(
       if (Math.random() < dualChance) {
         const otherSide: 'left' | 'right' = side === 'left' ? 'right' : 'left';
         const otherLane: 0 | 1 = Math.random() < 0.5 ? 0 : 1;
-        obstacles.push({ side: otherSide, lane: otherLane, y: -24 - (56 + Math.random() * 18), passed: false });
+        obstacles.push({
+          side: otherSide,
+          lane: otherLane,
+          y: spawnY - height * (0.095 + Math.random() * 0.03),
+          passed: false,
+        });
       }
 
       spawnTimer = Math.max(0.34, 1.04 - diffFactor * 0.46 - overdrive * 0.22);
     }
 
     const playerY = height * 0.78;
-    const hitRadius = 22;
+    const hitRadius = height * 0.036;
+    const laneHitX = Math.min(54, (width / 2) * 0.24) * 0.52;
 
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const ob = obstacles[i];
@@ -199,7 +206,7 @@ export function createSplitMindGame(
       const ox = getLaneX(ob.side, ob.lane);
       const px = ob.side === 'left' ? leftX : rightX;
 
-      if (Math.abs(ob.y - playerY) < hitRadius && Math.abs(ox - px) < 24 && !isReplayProtected()) {
+      if (Math.abs(ob.y - playerY) < hitRadius && Math.abs(ox - px) < laneHitX && !isReplayProtected()) {
         particles.burst(px, playerY, '#f43f5e', 24, 'spark', 260);
         endGame(
           ob.side === 'left'
@@ -339,8 +346,11 @@ export function createSplitMindGame(
       reset();
     },
     resize: (w, h) => {
+      const oldH = height;
       width = Math.max(200, w);
       height = Math.max(200, h);
+      const hRatio = oldH > 0 ? height / oldH : 1;
+      for (const ob of obstacles) ob.y *= hRatio;
       ctx = setupHiDPICanvas(canvas, width, height).ctx;
       leftX = getLaneX('left', leftLane);
       rightX = getLaneX('right', rightLane);

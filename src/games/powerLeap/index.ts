@@ -74,19 +74,23 @@ export function createPowerLeapGame(
 
   const isEn = () => getCurrentLang() === 'en';
   const getGroundY = () => height * 0.68;
+  // Uniform world scale so jump arcs, platform widths, and landing ratios match bit-for-bit across Mobile & PC
+  const getWorldScale = () => Math.min(1.32, Math.max(0.72, (width - 56) / 360));
+  const getOriginX = () => Math.max(28, (width - 360 * getWorldScale()) * 0.5);
 
   function spawnNextPlatform(): void {
-    // Platform narrows smoothly over 30+ leaps down to a fair, high-skill 36px floor
-    const baseW = Math.max(36, 88 - leaps * 1.65 - overdrive * 10);
-    const maxSpan = Math.min(width - 140, 320);
-    const minGap = 58;
-    const maxGap = Math.max(minGap + 50, maxSpan - baseW);
+    const s = getWorldScale();
+    const curX = getOriginX();
+    // Platform narrows smoothly over 30+ leaps down to a fair, high-skill 36*s floor
+    const baseW = Math.max(36, 88 - leaps * 1.65 - overdrive * 10) * s;
+    const maxSpan = 280 * s;
+    const minGap = 52 * s;
+    const maxGap = Math.max(minGap + 48 * s, maxSpan - baseW);
     const gap = minGap + Math.random() * (maxGap - minGap);
-    const curX = Math.max(44, width * 0.16);
     curPlat = {
       x: curX,
       baseX: curX,
-      w: Math.max(48, curPlat.w),
+      w: Math.max(48 * s, curPlat.w),
       moveAmp: 0,
       moveSpeed: 0,
       movePhase: 0,
@@ -95,9 +99,10 @@ export function createPowerLeapGame(
     // Gently moving platforms begin from leap 10 onward
     const canMove = leaps >= 10 && Math.random() < Math.min(0.65, 0.25 + (leaps - 10) * 0.03);
     const rawNextX = curPlat.x + curPlat.w + gap;
-    const maxLeftRoom = Math.max(0, gap - 38);
-    const maxRightRoom = Math.max(0, width - 24 - (rawNextX + baseW));
-    const moveAmp = canMove ? Math.min(26, maxLeftRoom, maxRightRoom, 12 + (leaps - 10) * 0.7) : 0;
+    const maxLeftRoom = Math.max(0, gap - 36 * s);
+    const moveAmp = canMove
+      ? Math.min(24 * s, maxLeftRoom, (12 + (leaps - 10) * 0.7) * s)
+      : 0;
     const moveSpeed = canMove ? Math.min(2.4, 1.1 + (leaps - 10) * 0.055 + overdrive * 0.45) : 0;
 
     nextPlat = {
@@ -122,8 +127,9 @@ export function createPowerLeapGame(
     diffFactor = 0;
     overdrive = 0;
     restartedAt = gameNow();
-    const curX = Math.max(44, width * 0.16);
-    curPlat = { x: curX, baseX: curX, w: 92, moveAmp: 0, moveSpeed: 0, movePhase: 0 };
+    const s = getWorldScale();
+    const curX = getOriginX();
+    curPlat = { x: curX, baseX: curX, w: 92 * s, moveAmp: 0, moveSpeed: 0, movePhase: 0 };
     spawnNextPlatform();
     particles.clear();
     texts.clear();
@@ -164,8 +170,8 @@ export function createPowerLeapGame(
 
   function releaseCharge(): void {
     if (paused || phase !== 'charging') return;
-    const maxReach = Math.min(width - 90, 360);
-    const dist = 40 + charge * maxReach;
+    const s = getWorldScale();
+    const dist = (38 + charge * 320) * s;
     jumpStartX = playerX;
     jumpTargetX = playerX + dist;
     jumpProgress = 0;
@@ -241,8 +247,9 @@ export function createPowerLeapGame(
       playerY = getGroundY() - 14 - Math.sin(t * Math.PI) * arcHeight;
 
       if (jumpProgress >= 1) {
+        const tol = 6 * getWorldScale();
         let landed =
-          playerX >= nextPlat.x - 6 && playerX <= nextPlat.x + nextPlat.w + 6;
+          playerX >= nextPlat.x - tol && playerX <= nextPlat.x + nextPlat.w + tol;
         if (!landed && isReplayProtected()) {
           playerX = Math.max(nextPlat.x + 8, Math.min(nextPlat.x + nextPlat.w - 8, playerX));
           landed = true;
@@ -250,7 +257,7 @@ export function createPowerLeapGame(
         if (landed) {
           leaps += 1;
           const center = nextPlat.x + nextPlat.w / 2;
-          const isBullseye = Math.abs(playerX - center) <= Math.max(10, nextPlat.w * 0.18);
+          const isBullseye = Math.abs(playerX - center) <= Math.max(10 * getWorldScale(), nextPlat.w * 0.18);
           combo += 1;
           if (combo > maxCombo) maxCombo = combo;
           const mult = getMultiplier(combo);
@@ -404,8 +411,24 @@ export function createPowerLeapGame(
       reset();
     },
     resize: (w, h) => {
+      const oldOrigin = getOriginX();
+      const oldScale = getWorldScale();
       width = Math.max(200, w);
       height = Math.max(200, h);
+      const newOrigin = getOriginX();
+      const newScale = getWorldScale();
+      const ratio = oldScale > 0 ? newScale / oldScale : 1;
+      const remapX = (x: number) => newOrigin + (x - oldOrigin) * ratio;
+      curPlat.x = remapX(curPlat.x);
+      curPlat.baseX = remapX(curPlat.baseX);
+      curPlat.w *= ratio;
+      nextPlat.x = remapX(nextPlat.x);
+      nextPlat.baseX = remapX(nextPlat.baseX);
+      nextPlat.w *= ratio;
+      nextPlat.moveAmp *= ratio;
+      playerX = remapX(playerX);
+      jumpStartX = remapX(jumpStartX);
+      jumpTargetX = remapX(jumpTargetX);
       ctx = setupHiDPICanvas(canvas, width, height).ctx;
       playerY = getGroundY() - 14;
     },

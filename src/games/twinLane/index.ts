@@ -75,7 +75,7 @@ export function createTwinLaneGame(
     const lw = getLaneWidth();
     return width / 2 + (ln - 0.5) * lw;
   };
-  const getPlayerY = () => Math.min(height - 92, height * 0.76);
+  const getPlayerY = () => height * 0.76;
   const getScrollSpeed = () => height * (0.56 + diffFactor * 0.64 + overdrive * 0.32);
 
   function spawnNext(): void {
@@ -84,10 +84,11 @@ export function createTwinLaneGame(
       Math.random() < flipChance ? (lastBarrierLane === 0 ? 1 : 0) : lastBarrierLane;
     lastBarrierLane = targetLane;
 
+    const spawnY = -height * 0.06;
     obstacles.push({
       id: nextId++,
       lane: targetLane,
-      y: -36,
+      y: spawnY,
       kind: 'barrier',
       passed: false,
     });
@@ -97,7 +98,7 @@ export function createTwinLaneGame(
       obstacles.push({
         id: nextId++,
         lane: targetLane === 0 ? 1 : 0,
-        y: -36,
+        y: spawnY,
         kind: 'orb',
         passed: false,
       });
@@ -194,7 +195,7 @@ export function createTwinLaneGame(
     }
 
     const speed = getScrollSpeed();
-    const hitYRange = 22;
+    const hitYRange = height * 0.036;
 
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const ob = obstacles[i];
@@ -392,8 +393,11 @@ export function createTwinLaneGame(
       lastTime = gameNow();
     },
     resize(w: number, h: number) {
+      const oldH = height;
       width = w;
       height = h;
+      const hRatio = oldH > 0 ? height / oldH : 1;
+      for (const ob of obstacles) ob.y *= hRatio;
       ctx = setupHiDPICanvas(canvas, w, h).ctx;
     },
     destroy() {

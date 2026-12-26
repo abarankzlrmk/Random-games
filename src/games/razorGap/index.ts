@@ -83,13 +83,22 @@ export function createRazorGapGame(
   const getOrbVisualRadius = () => (width < 520 ? 11 : 13);
   const getOrbHitRadius = () => (width < 520 ? 8.5 : 10); // Proportionally forgiving hitbox
   const getBaseGateSpacing = () => {
-    // Logical average spacing (~3 upcoming gates ahead on BOTH Mobile 360x640 and PC 1280x800)
-    const span = getAheadSpan();
-    return Math.max(88, span * (0.315 - diffFactor * 0.055));
+    // Purely span-proportional spacing (~3 upcoming gates ahead) so Mobile & PC share bit-identical gate arrival ticks
+    return getAheadSpan() * (0.315 - diffFactor * 0.055);
   };
-  const getMinReachableSpacing = () =>
-    Math.max(getGateWidth() * 2.7, getOrbVisualRadius() * 4.4, getAheadSpan() * 0.195);
+  const getMinReachableSpacing = () => getAheadSpan() * 0.195;
   const getGateIntervalSec = () => Math.max(0.45, 1.05 - diffFactor * 0.45 - overdrive * 0.15);
+
+  // Isolated visual-only PRNG for decorative background speed lines so they NEVER disturb the shared gameplay seed
+  let visSeed = 0x51f15e5d;
+  const visRandom = (): number => {
+    let x = visSeed | 0;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    visSeed = x;
+    return (x >>> 0) / 4294967296;
+  };
 
   function pickSpeedKind(): GateSpeedKind {
     const r = Math.random();
@@ -158,10 +167,10 @@ export function createRazorGapGame(
 
   function initSpeedLines(): void {
     speedLines = Array.from({ length: 22 }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      len: 30 + Math.random() * 68,
-      speed: 360 + Math.random() * 480,
+      x: visRandom() * width,
+      y: visRandom() * height,
+      len: 30 + visRandom() * 68,
+      speed: 360 + visRandom() * 480,
     }));
   }
 
@@ -192,10 +201,10 @@ export function createRazorGapGame(
     const baseJawSpeed = 2.4 + diffFactor * 2.45 + overdrive * 1.05;
     const speedMult = speedKind === 'slow' ? 0.64 : speedKind === 'fast' ? 1.38 : 1.0;
 
-    // Readable vertical drift starts mid-game and stays fair on fast gates
+    // Readable vertical drift starts mid-game and stays strictly proportional to hitD across all screens
     const oscAmp =
       !isPairMember && difficulty.tier >= 1
-        ? Math.min(speedKind === 'fast' ? 14 : 21, (maxGap - hitD * 1.75) * 0.36)
+        ? Math.min(hitD * (speedKind === 'fast' ? 0.72 : 1.05), (maxGap - hitD * 1.75) * 0.36)
         : 0;
 
     return {
@@ -203,7 +212,7 @@ export function createRazorGapGame(
       phase: phaseVal,
       speed: baseJawSpeed * speedMult + (Math.random() - 0.5) * 0.18,
       speedKind,
-      gapMin: 6,
+      gapMin: hitD * 0.32,
       gapMax: maxGap,
       offsetAmp: Math.max(0, oscAmp),
       offsetSpeed: (1.85 + diffFactor * 1.2) * (speedKind === 'slow' ? 0.78 : 1.0),
@@ -216,7 +225,7 @@ export function createRazorGapGame(
     const baseSpacing = getBaseGateSpacing();
     const minSafe = getMinReachableSpacing();
     const firstSpacing = pickVariableSpacing(baseSpacing);
-    const firstX = Math.max(width + 44, lastX + firstSpacing);
+    const firstX = Math.max(getOrbX() + getAheadSpan() * 1.08, lastX + firstSpacing);
 
     // Mid/high score: tight two-gate rhythm clusters (including fast -> slow bait pairs!)
     const clusterChance =
@@ -314,7 +323,7 @@ export function createRazorGapGame(
     const minClearance = Math.min(topClearance, botClearance);
 
     const orbHitR = getOrbHitRadius();
-    const hitR = dashTimer > 0 ? orbHitR - 1 : orbHitR;
+    const hitR = dashTimer > 0 ? orbHitR * 0.9 : orbHitR;
 
     if (minClearance < hitR && !isReplayProtected()) {
       texts.spawn(g.x, cy - 64, getCanvasStrings().crushed, '#ef4444', 1.3);
@@ -323,8 +332,8 @@ export function createRazorGapGame(
     }
 
     gatesCleared += 1;
-    const isCloseCall = minClearance <= hitR + 10;
-    const isCenterPeak = gap >= g.gapMax * 0.88 && Math.abs(offsetY) < 10;
+    const isCloseCall = minClearance <= hitR * 2.0;
+    const isCenterPeak = gap >= g.gapMax * 0.88 && Math.abs(offsetY) < hitR;
 
     if (isCloseCall) {
       combo += 1;
@@ -386,8 +395,8 @@ export function createRazorGapGame(
     for (const l of speedLines) {
       l.x -= l.speed * lineFactor * dt;
       if (l.x + l.len < 0) {
-        l.x = width + Math.random() * 80;
-        l.y = Math.random() * height;
+        l.x = width + visRandom() * 80;
+        l.y = visRandom() * height;
       }
     }
 
@@ -408,7 +417,7 @@ export function createRazorGapGame(
     scrollSpeed += (targetScroll - scrollSpeed) * Math.min(1, dt * 5.2);
     const effectiveSpeed = dashTimer > 0 ? scrollSpeed * 3.1 : scrollSpeed;
 
-    orbX = getOrbX() + (dashTimer > 0 ? Math.min(18, width * 0.03) : 0);
+    orbX = getOrbX() + (dashTimer > 0 ? getAheadSpan() * 0.024 : 0);
     orbTrail.push({
       x: orbX,
       y: getCenterY(),
@@ -431,9 +440,11 @@ export function createRazorGapGame(
       }
     }
 
-    gates = gates.filter((g) => g.x > -100);
+    const despawnX = getOrbX() - getAheadSpan() * 0.36;
+    gates = gates.filter((g) => g.x > despawnX);
     while (gates.length < 4) {
-      const lastX = gates.length > 0 ? gates[gates.length - 1].x : width * 0.7;
+      const lastX =
+        gates.length > 0 ? gates[gates.length - 1].x : getOrbX() + getAheadSpan() * 0.65;
       spawnNextGates(lastX);
     }
   }
@@ -654,13 +665,27 @@ export function createRazorGapGame(
       lastTime = gameNow();
     },
     resize(w: number, h: number) {
-      const oldOrbX = orbX;
+      const oldBaseOrbX = getOrbX();
+      const oldSpan = getAheadSpan();
+      const oldHitD = getOrbHitRadius() * 2;
       width = w;
       height = h;
-      orbX = getOrbX();
-      const dx = orbX - oldOrbX;
-      for (const g of gates) g.x += dx;
-      for (const tr of orbTrail) tr.x += dx;
+      const newBaseOrbX = getOrbX();
+      const newSpan = getAheadSpan();
+      const newHitD = getOrbHitRadius() * 2;
+      const spanRatio = oldSpan > 0 ? newSpan / oldSpan : 1;
+      const hitRatio = oldHitD > 0 ? newHitD / oldHitD : 1;
+      orbX = newBaseOrbX + (dashTimer > 0 ? newSpan * 0.024 : 0);
+      scrollSpeed *= spanRatio;
+      for (const g of gates) {
+        g.x = newBaseOrbX + (g.x - oldBaseOrbX) * spanRatio;
+        g.gapMin *= hitRatio;
+        g.gapMax *= hitRatio;
+        g.offsetAmp *= hitRatio;
+      }
+      for (const tr of orbTrail) {
+        tr.x = newBaseOrbX + (tr.x - oldBaseOrbX) * spanRatio;
+      }
       ctx = setupHiDPICanvas(canvas, width, height).ctx;
     },
     destroy() {

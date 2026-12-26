@@ -113,9 +113,8 @@ export function createPerfectStackGame(
   }
 
   function getMaxOffset(topWidth: number): number {
-    // Always keep sliding block fully visible even on 360px portrait phones
-    const edgeLimit = Math.max(44, width / 2 - topWidth / 2 - 12);
-    return Math.min(edgeLimit, topWidth * 0.85 + 70);
+    // Strictly proportional to baseWidth so Mobile & PC sweep amplitude ratios are bit-identical
+    return Math.min(baseWidth * 0.86, topWidth * 0.72 + baseWidth * 0.34);
   }
 
   function spawnMovingBlock(): void {
@@ -138,7 +137,7 @@ export function createPerfectStackGame(
   }
 
   function reset(): void {
-    baseWidth = Math.min(220, Math.max(150, width * 0.38));
+    baseWidth = Math.min(220, Math.max(132, width * 0.36));
     phase = 'ready';
     score = 0;
     combo = 0;
@@ -229,10 +228,7 @@ export function createPerfectStackGame(
 
     levels += 1;
 
-    const perfectTolerance = Math.max(
-      4.5,
-      Math.round(baseWidth * (0.036 - diffFactor * 0.006 - overdrive * 0.002))
-    );
+    const perfectTolerance = baseWidth * (0.036 - diffFactor * 0.006 - overdrive * 0.002);
     if (absDiff <= perfectTolerance) {
       // Exact alignment!
       combo += 1;
@@ -245,7 +241,7 @@ export function createPerfectStackGame(
       let newWidth = top.width;
       let widened = false;
       if (perfectStreak >= 3 && newWidth < baseWidth) {
-        newWidth = Math.min(baseWidth, newWidth + 16);
+        newWidth = Math.min(baseWidth, newWidth + baseWidth * 0.08);
         widened = true;
       }
 
@@ -382,11 +378,11 @@ export function createPerfectStackGame(
       let dynamicMult = 1;
       if (isRhythmLayer && phase === 'playing') {
         // Gentle sweep contrast that remains trackable at high speed
-        const distNorm = Math.min(1, Math.abs(active.x - top.x) / Math.max(80, maxOffset));
+        const distNorm = Math.min(1, Math.abs(active.x - top.x) / Math.max(baseWidth * 0.4, maxOffset));
         dynamicMult = 0.8 + distNorm * (0.64 + diffFactor * 0.22);
       }
 
-      const sweepDistance = Math.max(88, maxOffset * 2);
+      const sweepDistance = Math.max(baseWidth * 0.44, maxOffset * 2);
       const speed = sweepDistance * activeSweepsPerSec * dynamicMult;
       active.x += activeDir * speed * dt;
       if (active.x > width / 2 + maxOffset) {
@@ -578,18 +574,29 @@ export function createPerfectStackGame(
       lastTime = gameNow();
     },
     resize(w: number, h: number) {
-      const dx = (w - width) / 2;
+      const oldCenter = width / 2;
+      const oldBase = baseWidth;
       width = w;
       height = h;
+      const newCenter = width / 2;
+      baseWidth = Math.min(220, Math.max(132, width * 0.36));
+      const ratio = oldBase > 0 ? baseWidth / oldBase : 1;
       ctx = setupHiDPICanvas(canvas, width, height).ctx;
-      for (const b of stack) b.x += dx;
-      for (const f of falling) f.x += dx;
+      for (const b of stack) {
+        b.x = newCenter + (b.x - oldCenter) * ratio;
+        b.width *= ratio;
+      }
+      for (const f of falling) {
+        f.x = newCenter + (f.x - oldCenter) * ratio;
+        f.width *= ratio;
+      }
       if (active) {
-        active.x += dx;
+        active.x = newCenter + (active.x - oldCenter) * ratio;
+        active.width *= ratio;
         const top = stack[stack.length - 1];
         if (top) {
           const bound = getMaxOffset(top.width);
-          active.x = Math.max(width / 2 - bound, Math.min(width / 2 + bound, active.x));
+          active.x = Math.max(newCenter - bound, Math.min(newCenter + bound, active.x));
         }
       }
     },
