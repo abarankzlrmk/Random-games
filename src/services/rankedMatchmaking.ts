@@ -1,7 +1,7 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import type { GameId } from '../types/arcade';
-import type { SpectateFramePayload } from '../utils/spectatorStream';
+import type { SpectatePacket } from '../utils/spectatorStream';
 
 export type RankedMode = 'marathon' | 'single' | 'sprint';
 
@@ -373,13 +373,13 @@ export function subscribeToDuelMatch(
     onLiveRivalScore: (score: number) => void;
     onSpectateRequest?: (spectatorId: string) => void;
     onSpectateStop?: (spectatorId: string) => void;
-    onSpectateFrame?: (payload: SpectateFramePayload) => void;
+    onSpectatePacket?: (packet: SpectatePacket) => void;
   }
 ): {
   sendLiveScore: (score: number) => void;
   sendSpectateRequest: () => void;
   sendSpectateStop: () => void;
-  sendSpectateFrame: (payload: SpectateFramePayload) => void;
+  sendSpectatePacket: (packet: SpectatePacket) => void;
   unsubscribe: () => void;
 } {
   if (!supabase) {
@@ -387,7 +387,7 @@ export function subscribeToDuelMatch(
       sendLiveScore: () => {},
       sendSpectateRequest: () => {},
       sendSpectateStop: () => {},
-      sendSpectateFrame: () => {},
+      sendSpectatePacket: () => {},
       unsubscribe: () => {},
     };
   }
@@ -431,9 +431,9 @@ export function subscribeToDuelMatch(
         callbacks.onSpectateStop?.(String(payload.spectatorId));
       }
     })
-    .on('broadcast', { event: 'spectate_frame' }, ({ payload }) => {
-      if (payload && payload.playerId && payload.frame && payload.playerId !== selfId) {
-        callbacks.onSpectateFrame?.(payload as SpectateFramePayload);
+    .on('broadcast', { event: 'spectate_packet' }, ({ payload }) => {
+      if (payload && payload.playerId && payload.kind && payload.playerId !== selfId) {
+        callbacks.onSpectatePacket?.(payload as SpectatePacket);
       }
     })
     .subscribe();
@@ -460,11 +460,11 @@ export function subscribeToDuelMatch(
         payload: { spectatorId: selfId },
       });
     },
-    sendSpectateFrame: (payload: SpectateFramePayload) => {
+    sendSpectatePacket: (packet: SpectatePacket) => {
       void ch.send({
         type: 'broadcast',
-        event: 'spectate_frame',
-        payload,
+        event: 'spectate_packet',
+        payload: packet,
       });
     },
     unsubscribe: () => {

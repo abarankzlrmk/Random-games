@@ -1,6 +1,12 @@
 import type { GameCallbacks, MiniGameInstance } from '../../types/arcade';
 import { arcadeAudio } from '../../utils/audio';
 import {
+  gameCancelRaf,
+  gameNow,
+  gameRaf,
+  isGameFastForwarding,
+} from '../../utils/gameClock';
+import {
   FloatingTextSystem,
   HitStop,
   ParticleSystem,
@@ -43,7 +49,7 @@ export function createEchoGridGame(
   const difficulty = new DifficultyTracker();
 
   let rafId = 0;
-  let lastTime = performance.now();
+  let lastTime = gameNow();
   let time = 0;
   let paused = false;
 
@@ -353,19 +359,19 @@ export function createEchoGridGame(
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
     update(dt);
-    draw();
-    rafId = requestAnimationFrame(loop);
+    if (!isGameFastForwarding()) draw();
+    rafId = gameRaf(loop);
   }
 
   reset();
-  rafId = requestAnimationFrame(loop);
+  rafId = gameRaf(loop);
 
   return {
     triggerAction,
     restart: reset,
     setPaused: (p: boolean) => {
       paused = p;
-      lastTime = performance.now();
+      lastTime = gameNow();
     },
     resize(w: number, h: number) {
       width = w;
@@ -373,7 +379,7 @@ export function createEchoGridGame(
       ctx = setupHiDPICanvas(canvas, w, h).ctx;
     },
     destroy() {
-      cancelAnimationFrame(rafId);
+      gameCancelRaf(rafId);
     },
   };
 }

@@ -19,7 +19,9 @@ const PENTATONIC_HZ = [
 class ArcadeAudio {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private suppressed = false;
   private lastPulseAt = 0;
+  private noiseSeed = 0x6d2b79f5;
 
   public isMuted(): boolean {
     return this.muted;
@@ -29,8 +31,12 @@ class ArcadeAudio {
     this.muted = muted;
   }
 
+  public setSuppressed(suppressed: boolean): void {
+    this.suppressed = suppressed;
+  }
+
   public unlock(): void {
-    if (this.muted) return;
+    if (this.muted || this.suppressed) return;
     const ctx = this.getCtx();
     if (ctx && ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
@@ -38,7 +44,7 @@ class ArcadeAudio {
   }
 
   private getCtx(): AudioContext | null {
-    if (this.muted) return null;
+    if (this.muted || this.suppressed) return null;
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtx =
@@ -53,13 +59,23 @@ class ArcadeAudio {
     return this.ctx;
   }
 
+  private nextNoise(): number {
+    // Local xorshift32 so procedural noise never consumes seeded gameplay Math.random()
+    let x = this.noiseSeed | 0;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this.noiseSeed = x;
+    return ((x >>> 0) / 4294967296) * 2 - 1;
+  }
+
   private createNoiseBuffer(ctx: AudioContext, duration: number): AudioBuffer {
     const sampleRate = ctx.sampleRate;
     const length = Math.max(1, Math.floor(sampleRate * duration));
     const buffer = ctx.createBuffer(1, length, sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
+      data[i] = this.nextNoise();
     }
     return buffer;
   }
@@ -76,6 +92,11 @@ class ArcadeAudio {
     if (pack === 'minimal') return 0.72;
     if (pack === 'arcade') return 0.85;
     return 1;
+  }
+
+  private haptic(kind: 'tap' | 'perfect' | 'fail' | 'phase'): void {
+    if (this.suppressed) return;
+    triggerHaptic(kind);
   }
 
   public playShot(tier = 0): void {
@@ -98,7 +119,7 @@ class ArcadeAudio {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.095);
-    triggerHaptic('tap');
+    this.haptic('tap');
   }
 
   public playGlassShatter(combo: number, tier = 0): void {
@@ -196,7 +217,7 @@ class ArcadeAudio {
   }
 
   public playMatchFound(): void {
-    triggerHaptic('perfect');
+    this.haptic('perfect');
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -218,7 +239,7 @@ class ArcadeAudio {
   }
 
   public playDuelVictory(): void {
-    triggerHaptic('perfect');
+    this.haptic('perfect');
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -240,7 +261,7 @@ class ArcadeAudio {
   }
 
   public playDuelDefeat(): void {
-    triggerHaptic('fail');
+    this.haptic('fail');
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -263,7 +284,7 @@ class ArcadeAudio {
   }
 
   public playCritical(): void {
-    triggerHaptic('perfect');
+    this.haptic('perfect');
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -394,7 +415,7 @@ class ArcadeAudio {
   }
 
   public playFail(): void {
-    triggerHaptic('fail');
+    this.haptic('fail');
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -420,7 +441,7 @@ class ArcadeAudio {
   }
 
   public playPhaseUp(tier: number): void {
-    triggerHaptic('phase');
+    this.haptic('phase');
     const ctx = this.getCtx();
     if (!ctx) return;
     const now = ctx.currentTime;

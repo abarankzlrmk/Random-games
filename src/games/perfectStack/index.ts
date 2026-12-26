@@ -1,6 +1,12 @@
 import type { GameCallbacks, MiniGameInstance } from '../../types/arcade';
 import { arcadeAudio } from '../../utils/audio';
 import {
+  gameCancelRaf,
+  gameNow,
+  gameRaf,
+  isGameFastForwarding,
+} from '../../utils/gameClock';
+import {
   FloatingTextSystem,
   HitStop,
   ParticleSystem,
@@ -71,7 +77,7 @@ export function createPerfectStackGame(
   const difficulty = new DifficultyTracker();
 
   let rafId = 0;
-  let lastTime = performance.now();
+  let lastTime = gameNow();
   let time = 0;
 
   let phase: 'ready' | 'playing' | 'gameover' = 'ready';
@@ -547,12 +553,12 @@ export function createPerfectStackGame(
     if (!paused) {
       update(dt);
     }
-    render();
-    rafId = requestAnimationFrame(loop);
+    if (!isGameFastForwarding()) render();
+    rafId = gameRaf(loop);
   }
 
   reset();
-  rafId = requestAnimationFrame(loop);
+  rafId = gameRaf(loop);
 
   return {
     triggerAction: () => {
@@ -561,7 +567,7 @@ export function createPerfectStackGame(
     restart: reset,
     setPaused: (p: boolean) => {
       paused = p;
-      lastTime = performance.now();
+      lastTime = gameNow();
     },
     resize(w: number, h: number) {
       const dx = (w - width) / 2;
@@ -580,7 +586,7 @@ export function createPerfectStackGame(
       }
     },
     destroy() {
-      cancelAnimationFrame(rafId);
+      gameCancelRaf(rafId);
     },
   };
 }

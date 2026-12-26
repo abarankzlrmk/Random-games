@@ -2,7 +2,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import type { GameId } from '../types/arcade';
 import type { DuelPlayerGameStat } from '../utils/duelHistory';
-import type { SpectateFramePayload } from '../utils/spectatorStream';
+import type { SpectatePacket } from '../utils/spectatorStream';
 import { createSeededRng } from '../utils/prng';
 
 export type PartyFormat = 'single' | 'marathon' | 'sprint';
@@ -297,7 +297,7 @@ export type PartyEvent =
   | { type: 'start'; config: PartyMatchConfig }
   | { type: 'spectate_request'; spectatorId: string; targetId: string }
   | { type: 'spectate_stop'; spectatorId: string; targetId: string }
-  | { type: 'spectate_frame'; payload: SpectateFramePayload }
+  | { type: 'spectate_packet'; packet: SpectatePacket }
   | ({ type: 'score' } & PartyScorePayload);
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -457,11 +457,11 @@ export class PartyRoomClient {
           });
         }
       })
-      .on('broadcast', { event: 'spectate_frame' }, ({ payload }) => {
-        if (payload && payload.playerId && payload.frame && payload.playerId !== this.selfId) {
+      .on('broadcast', { event: 'spectate_packet' }, ({ payload }) => {
+        if (payload && payload.playerId && payload.kind && payload.playerId !== this.selfId) {
           this.onEvent({
-            type: 'spectate_frame',
-            payload: payload as SpectateFramePayload,
+            type: 'spectate_packet',
+            packet: payload as SpectatePacket,
           });
         }
       })
@@ -1189,12 +1189,12 @@ export class PartyRoomClient {
     });
   }
 
-  public sendSpectateFrame(payload: SpectateFramePayload): void {
+  public sendSpectatePacket(packet: SpectatePacket): void {
     if (!this.channel) return;
     void this.channel.send({
       type: 'broadcast',
-      event: 'spectate_frame',
-      payload,
+      event: 'spectate_packet',
+      payload: packet,
     });
   }
 

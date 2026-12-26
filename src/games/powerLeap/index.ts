@@ -1,6 +1,13 @@
 import type { GameCallbacks, MiniGameInstance } from '../../types/arcade';
 import { arcadeAudio } from '../../utils/audio';
 import {
+  gameCancelRaf,
+  gameNow,
+  gameRaf,
+  isGameFastForwarding,
+  shouldIgnoreInputEvent,
+} from '../../utils/gameClock';
+import {
   FloatingTextSystem,
   HitStop,
   ParticleSystem,
@@ -42,7 +49,7 @@ export function createPowerLeapGame(
   const difficulty = new DifficultyTracker();
 
   let rafId = 0;
-  let lastTime = performance.now();
+  let lastTime = gameNow();
   let time = 0;
   let paused = false;
 
@@ -113,7 +120,7 @@ export function createPowerLeapGame(
     leaps = 0;
     diffFactor = 0;
     overdrive = 0;
-    restartedAt = performance.now();
+    restartedAt = gameNow();
     const curX = Math.max(44, width * 0.16);
     curPlat = { x: curX, baseX: curX, w: 92, moveAmp: 0, moveSpeed: 0, movePhase: 0 };
     spawnNextPlatform();
@@ -140,7 +147,7 @@ export function createPowerLeapGame(
   function beginCharge(): void {
     if (paused || phase === 'gameover') return;
     // Ignore accidental trigger from the same click/key that just restarted the run
-    if (performance.now() - restartedAt < 120) return;
+    if (gameNow() - restartedAt < 120) return;
     arcadeAudio.unlock();
     if (phase === 'ready') {
       phase = 'charging';
@@ -166,16 +173,19 @@ export function createPowerLeapGame(
   }
 
   function onPointerDown(e: PointerEvent): void {
+    if (shouldIgnoreInputEvent(e)) return;
     if (!e.isPrimary) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     beginCharge();
   }
 
-  function onPointerUp(): void {
+  function onPointerUp(e: PointerEvent): void {
+    if (shouldIgnoreInputEvent(e)) return;
     releaseCharge();
   }
 
   function onKeyDown(e: KeyboardEvent): void {
+    if (shouldIgnoreInputEvent(e)) return;
     if (e.code === 'Space' || e.code === 'ArrowUp') {
       if (e.repeat) return;
       e.preventDefault();
@@ -184,6 +194,7 @@ export function createPowerLeapGame(
   }
 
   function onKeyUp(e: KeyboardEvent): void {
+    if (shouldIgnoreInputEvent(e)) return;
     if (e.code === 'Space' || e.code === 'ArrowUp') {
       e.preventDefault();
       releaseCharge();
@@ -371,12 +382,12 @@ export function createPowerLeapGame(
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
     update(dt);
-    render();
-    rafId = requestAnimationFrame(loop);
+    if (!isGameFastForwarding()) render();
+    rafId = gameRaf(loop);
   }
 
   reset();
-  rafId = requestAnimationFrame(loop);
+  rafId = gameRaf(loop);
 
   return {
     // Power Leap strictly charges on genuine hold (pointerdown/keydown) + releases on pointerup/keyup.
@@ -394,7 +405,7 @@ export function createPowerLeapGame(
       playerY = getGroundY() - 14;
     },
     destroy: () => {
-      cancelAnimationFrame(rafId);
+      gameCancelRaf(rafId);
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('keydown', onKeyDown);
@@ -402,7 +413,7 @@ export function createPowerLeapGame(
     },
     setPaused: (p) => {
       paused = p;
-      lastTime = performance.now();
+      lastTime = gameNow();
     },
   };
 }

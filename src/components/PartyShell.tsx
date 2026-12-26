@@ -57,12 +57,20 @@ import { arcadeAudio } from '../utils/audio';
 import { formatDurationMs, formatNumber } from '../utils/format';
 import { getOrCreateGuestDisplayName, getOrCreateGuestSessionId } from '../utils/storage';
 import {
-  captureCanvasSnapshot,
+  attachBroadcastInputRecorder,
+  createSpectateFeed,
+  NATIVE_POINTER_GAMES,
+  SPECTATE_DELTA_INTERVAL_MS,
   SPECTATE_EXPIRY_MS,
-  SPECTATE_FRAME_INTERVAL_MS,
   SPECTATE_HEARTBEAT_MS,
-  type SpectateFramePayload,
+  type ReplayInputEvent,
+  type SpectateFeed,
+  type SpectateSyncPayload,
 } from '../utils/spectatorStream';
+import {
+  installDeterministicClock,
+  type DeterministicClockHandle,
+} from '../utils/gameClock';
 import { SpectatorView } from './SpectatorView';
 import { recordSpecialMilestone } from '../utils/progression';
 import {
@@ -144,13 +152,31 @@ export function PartyShell({
   const [expandedMatchId, setExpandedMatchId] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [resultLocked, setResultLocked] = useState(false);
-  // Live Spectator state (demand-driven full-screen canvas streaming)
+  // Live Spectator state (TETR.IO-style deterministic 60 FPS live engine mirror)
   const [spectateTargetId, setSpectateTargetId] = useState<string | null>(null);
-  const [spectateFrame, setSpectateFrame] = useState<SpectateFramePayload | null>(null);
+  const spectateFeedRef = useRef<SpectateFeed | null>(null);
+  if (!spectateFeedRef.current) {
+    spectateFeedRef.current = createSpectateFeed();
+  }
   const spectatorsRef = useRef<Map<string, number>>(new Map());
   const spectateTargetRef = useRef<string | null>(null);
   spectateTargetRef.current = spectateTargetId;
-  const pushSpectateFrameRef = useRef<() => void>(() => {});
+  const replayBroadcastRef = useRef<{
+    streamId: string;
+    gameId: GameId;
+    seed: string;
+    simW: number;
+    simH: number;
+    roundIndex: number;
+    totalRounds: number;
+    baseScore: number;
+    chaos: PartyRoomSettings['chaosModifiers'];
+    getTick: () => number;
+    events: ReplayInputEvent[];
+    lastSentIndex: number;
+    lastSentTick: number;
+  } | null>(null);
+  const sendFullSyncRef = useRef<() => void>(() => {});
   const connectSeqRef = useRef(0);
   const autoJoinedKeyRef = useRef<string | null>(null);
   const pendingStartTapRef = useRef(false);
@@ -302,18 +328,16 @@ export function PartyShell({
             matchSavedRef.current = false;
             botTargetsRef.current.clear();
             spectatorsRef.current.clear();
+            spectateFeedRef.current?.clear();
             setSpectateTargetId(null);
-            setSpectateFrame(null);
             setScreen('playing');
           } else if (ev.type === 'spectate_request') {
             spectatorsRef.current.set(ev.spectatorId, Date.now() + SPECTATE_EXPIRY_MS);
-            pushSpectateFrameRef.current();
+            sendFullSyncRef.current();
           } else if (ev.type === 'spectate_stop') {
             spectatorsRef.current.delete(ev.spectatorId);
-          } else if (ev.type === 'spectate_frame') {
-            if (spectateTargetRef.current === ev.payload.playerId) {
-              setSpectateFrame(ev.payload);
-            }
+          } else if (ev.type === 'spectate_packet') {
+            spectateFeedRef.current?.push(ev.packet);
           }
         },
         hostFlag ? settingsRef.current : undefined
@@ -436,42 +460,78 @@ export function PartyShell({
     return () => window.clearTimeout(tId);
   }, [screen, matchConfig, players, persistMatchToHistory]);
 
-  // Broadcast crisp canvas frames ONLY while playing AND at least one spectator is watching
+  // Broadcast lightweight deterministic input deltas ONLY while playing AND watched
   useEffect(() => {
     if (screen !== 'playing' || !matchConfig) {
-      pushSpectateFrameRef.current = () => {};
+      sendFullSyncRef.current = () => {};
       return;
     }
-    const gameId = matchConfig.games[roundIdx] ?? matchConfig.games[0];
-    if (!gameId) {
-      pushSpectateFrameRef.current = () => {};
-      return;
-    }
-    const sendFrameNow = () => {
+    const buildSync = (): SpectateSyncPayload | null => {
+      const s = replayBroadcastRef.current;
+      if (!s) return null;
+      const tick = s.getTick();
+      s.lastSentIndex = s.events.length;
+      s.lastSentTick = tick;
+      return {
+        kind: 'sync',
+        playerId: selfId,
+        playerName: playerName.trim() || getOrCreateGuestDisplayName('racer', lang),
+        streamId: s.streamId,
+        gameId: s.gameId,
+        seed: s.seed,
+        simW: s.simW,
+        simH: s.simH,
+        roundIndex: s.roundIndex,
+        totalRounds: s.totalRounds,
+        baseScore: s.baseScore,
+        score: myTotalRef.current + myRoundScoreRef.current,
+        combo: myRoundComboRef.current,
+        upToTick: tick,
+        events: [...s.events],
+        chaos: s.chaos,
+      };
+    };
+
+    const sendFullSync = () => {
       const now = Date.now();
       for (const [sid, exp] of spectatorsRef.current.entries()) {
         if (exp <= now) spectatorsRef.current.delete(sid);
       }
       if (spectatorsRef.current.size === 0) return;
-      const frame = captureCanvasSnapshot(canvasRef.current);
-      if (!frame) return;
-      clientRef.current?.sendSpectateFrame({
+      const syncPkt = buildSync();
+      if (syncPkt) {
+        clientRef.current?.sendSpectatePacket(syncPkt);
+      }
+    };
+    sendFullSyncRef.current = sendFullSync;
+
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      for (const [sid, exp] of spectatorsRef.current.entries()) {
+        if (exp <= now) spectatorsRef.current.delete(sid);
+      }
+      if (spectatorsRef.current.size === 0) return;
+      const s = replayBroadcastRef.current;
+      if (!s) return;
+      const tick = s.getTick();
+      const unsent = s.events.slice(s.lastSentIndex);
+      if (unsent.length === 0 && tick === s.lastSentTick) return;
+      s.lastSentIndex = s.events.length;
+      s.lastSentTick = tick;
+      clientRef.current?.sendSpectatePacket({
+        kind: 'delta',
         playerId: selfId,
-        playerName: playerName.trim() || getOrCreateGuestDisplayName('racer', lang),
-        gameId,
+        streamId: s.streamId,
         score: myTotalRef.current + myRoundScoreRef.current,
         combo: myRoundComboRef.current,
-        roundIndex: roundIdx,
-        totalRounds: matchConfig.games.length,
-        frame,
-        ts: now,
+        upToTick: tick,
+        events: unsent,
       });
-    };
-    pushSpectateFrameRef.current = sendFrameNow;
-    const id = window.setInterval(sendFrameNow, SPECTATE_FRAME_INTERVAL_MS);
+    }, SPECTATE_DELTA_INTERVAL_MS);
+
     return () => {
       window.clearInterval(id);
-      pushSpectateFrameRef.current = () => {};
+      sendFullSyncRef.current = () => {};
     };
   }, [lang, matchConfig, playerName, roundIdx, screen, selfId]);
 
@@ -480,7 +540,6 @@ export function PartyShell({
     if (screen !== 'spectating') {
       if (spectateTargetId) {
         setSpectateTargetId(null);
-        setSpectateFrame(null);
       }
       return;
     }
@@ -489,12 +548,10 @@ export function PartyShell({
     );
     if (activeRivals.length === 0) {
       setSpectateTargetId(null);
-      setSpectateFrame(null);
       setScreen('podium');
       return;
     }
     if (!spectateTargetId || !activeRivals.some((p) => p.id === spectateTargetId)) {
-      setSpectateFrame(null);
       setSpectateTargetId(activeRivals[0].id);
     }
   }, [players, screen, selfId, spectateTargetId]);
@@ -630,7 +687,6 @@ export function PartyShell({
             ?.getPlayers()
             .filter((p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected) ?? [];
         if (activeHumans.length > 0) {
-          setSpectateFrame(null);
           setSpectateTargetId(activeHumans[0].id);
           setScreen('spectating');
         } else {
@@ -681,7 +737,6 @@ export function PartyShell({
               .getPlayers()
               .filter((p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected);
             if (activeHumans.length > 0) {
-              setSpectateFrame(null);
               setSpectateTargetId(activeHumans[0].id);
               setScreen('spectating');
             } else {
@@ -829,15 +884,17 @@ export function PartyShell({
         const botKey = `${p.id}-${roundIdx}`;
         let target = botTargetsRef.current.get(botKey);
         if (target === undefined) {
-          // Progressive bot difficulty per round (weaker early bots, stronger finalists)
-          target = Math.floor(260 + roundIdx * 160 + Math.random() * 1250);
+          // Local hash so bot ticks never consume seeded gameplay Math.random()
+          const h = Math.abs(Math.sin((roundIdx + 1) * 91.7 + p.id.charCodeAt(p.id.length - 1) * 17.3));
+          target = Math.floor(260 + roundIdx * 160 + h * 1250);
           botTargetsRef.current.set(botKey, target);
         }
         const alreadyDone = p.roundIndex === roundIdx && p.finishedRound;
         if (alreadyDone) continue;
 
         const baseRoundScore = p.roundIndex === roundIdx ? p.roundScore : 0;
-        const gain = Math.floor(90 + Math.random() * 165);
+        const stepNoise = ((Date.now() + p.id.charCodeAt(p.id.length - 1) * 37) % 100) / 100;
+        const gain = Math.floor(90 + stepNoise * 165);
         const nextRound = Math.min(target, baseRoundScore + gain);
         const delta = nextRound - baseRoundScore;
         const doneNow = nextRound >= target;
@@ -873,8 +930,12 @@ export function PartyShell({
       matchConfig.settings.format === 'sprint' &&
       matchConfig.settings.lifeRule === 'endless-retry';
     const shouldAutoStart = roundIdx > 0 || hasMatchStartedRef.current;
-    const restoreSeed = installScopedSeed(`${matchConfig.seed}-r${roundIdx}`);
+    const roundSeed = `${matchConfig.seed}-r${roundIdx}`;
+    const restoreSeed = installScopedSeed(roundSeed);
     setActiveChaosModifiers(matchConfig.settings.chaosModifiers);
+    const clock: DeterministicClockHandle = installDeterministicClock('broadcast');
+    let stopBroadcastLoop: (() => void) | null = null;
+    let detachRecorder: (() => void) | null = null;
     let cancelled = false;
     let activeInstance: MiniGameInstance | null = null;
     let retryTimer: number | null = null;
@@ -885,6 +946,7 @@ export function PartyShell({
     clearCtx?.clearRect(0, 0, canvas.width, canvas.height);
     instanceRef.current?.destroy();
     instanceRef.current = null;
+    replayBroadcastRef.current = null;
     setLoadingEngine(true);
 
     const mountWithRetry = (attempt: number) => {
@@ -893,6 +955,28 @@ export function PartyShell({
         .then((factory) => {
           if (cancelled || screenRef.current !== 'playing') return;
           setLoadingEngine(false);
+
+          const initRect = container.getBoundingClientRect();
+          const initW = Math.max(240, Math.round(initRect.width || canvas.clientWidth || 800));
+          const initH = Math.max(240, Math.round(initRect.height || canvas.clientHeight || 520));
+          const streamId = `${matchConfig.matchId}-r${roundIdx}`;
+          const session = {
+            streamId,
+            gameId: gid,
+            seed: roundSeed,
+            simW: initW,
+            simH: initH,
+            roundIndex: roundIdx,
+            totalRounds: matchConfig.games.length,
+            baseScore: myTotalRef.current,
+            chaos: matchConfig.settings.chaosModifiers,
+            getTick: clock.getTick,
+            events: [] as ReplayInputEvent[],
+            lastSentIndex: 0,
+            lastSentTick: -1,
+          };
+          replayBroadcastRef.current = session;
+
           const inst = factory(canvas, {
             onStarted: () => {
               if (cancelled) return;
@@ -961,7 +1045,10 @@ export function PartyShell({
                 retryTimer = window.setTimeout(() => {
                   retryTimer = null;
                   if (!cancelled && screenRef.current === 'playing' && activeInstance) {
+                    const tNow = clock.getTick();
+                    session.events.push({ t: tNow, k: 'restart' });
                     activeInstance.restart();
+                    session.events.push({ t: tNow, k: 'act' });
                     activeInstance.triggerAction();
                   }
                 }, 0);
@@ -972,23 +1059,42 @@ export function PartyShell({
           });
           activeInstance = inst;
           instanceRef.current = inst;
-          const rect = container.getBoundingClientRect();
-          if (rect.width > 0 && rect.height > 0) inst.resize(rect.width, rect.height);
+          inst.resize(initW, initH);
+
+          detachRecorder = attachBroadcastInputRecorder(canvas, gid, clock.getTick, (ev) => {
+            session.events.push(ev);
+          });
+
           // Skip "Tap to start" overlay on every round/game after Round 1 starts; keep 160ms swallow guard active
           if (shouldAutoStart) {
             roundStartedRef.current = true;
             setRoundStarted(true);
             swallowUntilRef.current = Math.max(swallowUntilRef.current, performance.now() + 160);
+            session.events.push({ t: clock.getTick(), k: 'act' });
             inst.triggerAction();
           } else if (pendingStartTapRef.current) {
             pendingStartTapRef.current = false;
+            session.events.push({ t: clock.getTick(), k: 'act' });
             inst.triggerAction();
           }
 
+          stopBroadcastLoop = clock.startBroadcastLoop();
+          // Immediately push full sync if any spectator is already watching from previous round
+          sendFullSyncRef.current();
+
+          let lastW = initW;
+          let lastH = initH;
           ro = new ResizeObserver(() => {
             if (cancelled) return;
             const r = container.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0) inst.resize(r.width, r.height);
+            const nw = Math.max(240, Math.round(r.width));
+            const nh = Math.max(240, Math.round(r.height));
+            if (r.width > 0 && r.height > 0 && (Math.abs(nw - lastW) > 1 || Math.abs(nh - lastH) > 1)) {
+              lastW = nw;
+              lastH = nh;
+              inst.resize(nw, nh);
+              session.events.push({ t: clock.getTick(), k: 'rs', w: nw, h: nh });
+            }
           });
           ro.observe(container);
         })
@@ -1007,6 +1113,8 @@ export function PartyShell({
       cancelled = true;
       setLoadingEngine(false);
       if (retryTimer) window.clearTimeout(retryTimer);
+      detachRecorder?.();
+      stopBroadcastLoop?.();
       ro?.disconnect();
       if (activeInstance) {
         activeInstance.destroy();
@@ -1016,6 +1124,8 @@ export function PartyShell({
         instanceRef.current.destroy();
         instanceRef.current = null;
       }
+      replayBroadcastRef.current = null;
+      clock.destroy();
       const ctx = canvas.getContext('2d');
       ctx?.clearRect(0, 0, canvas.width, canvas.height);
       restoreSeed();
@@ -1064,6 +1174,10 @@ export function PartyShell({
         e.preventDefault();
         if (performance.now() < swallowUntilRef.current) return;
         if (instanceRef.current) {
+          if (activeGid !== 'power-leap') {
+            const s = replayBroadcastRef.current;
+            if (s) s.events.push({ t: s.getTick(), k: 'act' });
+          }
           instanceRef.current.triggerAction();
         } else {
           pendingStartTapRef.current = true;
@@ -2428,7 +2542,12 @@ export function PartyShell({
                 if (performance.now() < swallowUntilRef.current) return;
                 if (screenRef.current === 'playing') {
                   if (instanceRef.current) {
-                    instanceRef.current.triggerAction();
+                    const gidNow = currentRoundGame?.id;
+                    if (!gidNow || !NATIVE_POINTER_GAMES.has(gidNow)) {
+                      const s = replayBroadcastRef.current;
+                      if (s) s.events.push({ t: s.getTick(), k: 'act' });
+                      instanceRef.current.triggerAction();
+                    }
                   } else {
                     pendingStartTapRef.current = true;
                   }
@@ -2437,6 +2556,8 @@ export function PartyShell({
               onClick={() => {
                 if (screenRef.current === 'playing' && !roundStartedRef.current) {
                   if (instanceRef.current) {
+                    const s = replayBroadcastRef.current;
+                    if (s) s.events.push({ t: s.getTick(), k: 'act' });
                     instanceRef.current.triggerAction();
                   } else {
                     pendingStartTapRef.current = true;
@@ -2508,14 +2629,16 @@ export function PartyShell({
           );
           const activeTarget =
             activeRivals.find((p) => p.id === spectateTargetId) ?? activeRivals[0] ?? null;
-          if (!activeTarget) return null;
+          if (!activeTarget || !spectateFeedRef.current) return null;
           return (
             <SpectatorView
+              targetId={activeTarget.id}
               targetName={activeTarget.name}
               targetScore={activeTarget.totalScore}
-              frame={
-                spectateFrame && spectateFrame.playerId === activeTarget.id ? spectateFrame : null
-              }
+              feed={spectateFeedRef.current}
+              onRequestSync={() => {
+                clientRef.current?.sendSpectateRequest(activeTarget.id);
+              }}
               targets={activeRivals.map((r) => ({
                 id: r.id,
                 name: r.name,
@@ -2523,12 +2646,10 @@ export function PartyShell({
               }))}
               selectedTargetId={activeTarget.id}
               onSelectTarget={(nextId) => {
-                setSpectateFrame(null);
                 setSpectateTargetId(nextId);
               }}
               onShowResults={() => {
                 setSpectateTargetId(null);
-                setSpectateFrame(null);
                 setScreen('podium');
               }}
             />
@@ -2592,7 +2713,6 @@ export function PartyShell({
                     <button
                       type="button"
                       onClick={() => {
-                        setSpectateFrame(null);
                         setSpectateTargetId(activeRivals[0].id);
                         setScreen('spectating');
                       }}
@@ -2643,7 +2763,6 @@ export function PartyShell({
                             <button
                               type="button"
                               onClick={() => {
-                                setSpectateFrame(null);
                                 setSpectateTargetId(p.id);
                                 setScreen('spectating');
                               }}

@@ -1,6 +1,14 @@
 import type { GameCallbacks, MiniGameInstance } from '../../types/arcade';
 import { arcadeAudio } from '../../utils/audio';
 import {
+  gameCancelRaf,
+  gameNow,
+  gameRaf,
+  getCanvasPointerPos,
+  isGameFastForwarding,
+  shouldIgnoreInputEvent,
+} from '../../utils/gameClock';
+import {
   FloatingTextSystem,
   HitStop,
   ParticleSystem,
@@ -34,7 +42,7 @@ export function createNumberRushGame(
   const difficulty = new DifficultyTracker();
 
   let rafId = 0;
-  let lastTime = performance.now();
+  let lastTime = gameNow();
   let time = 0;
   let paused = false;
 
@@ -191,6 +199,7 @@ export function createNumberRushGame(
   }
 
   function onPointerDown(e: PointerEvent): void {
+    if (shouldIgnoreInputEvent(e)) return;
     if (!e.isPrimary) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (paused || phase === 'gameover') return;
@@ -201,9 +210,7 @@ export function createNumberRushGame(
       return;
     }
 
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const { x, y } = getCanvasPointerPos(canvas, e, width, height);
     const { gap, cellSize, left, top } = getGridGeom();
 
     for (let i = 0; i < 16; i++) {
@@ -389,12 +396,12 @@ export function createNumberRushGame(
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
     update(dt);
-    render();
-    rafId = requestAnimationFrame(loop);
+    if (!isGameFastForwarding()) render();
+    rafId = gameRaf(loop);
   }
 
   reset();
-  rafId = requestAnimationFrame(loop);
+  rafId = gameRaf(loop);
 
   return {
     triggerAction,
@@ -407,12 +414,12 @@ export function createNumberRushGame(
       ctx = setupHiDPICanvas(canvas, width, height).ctx;
     },
     destroy: () => {
-      cancelAnimationFrame(rafId);
+      gameCancelRaf(rafId);
       canvas.removeEventListener('pointerdown', onPointerDown);
     },
     setPaused: (p) => {
       paused = p;
-      lastTime = performance.now();
+      lastTime = gameNow();
     },
   };
 }

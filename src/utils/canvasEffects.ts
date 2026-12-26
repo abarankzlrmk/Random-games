@@ -54,6 +54,17 @@ export function getMultiplier(combo: number): number {
   return Math.min(6, 1 + Math.floor(combo / 4));
 }
 
+// Local visual-only PRNG so particles & screen shake never disturb seeded gameplay Math.random()
+let fxSeed = 0x9e3779b9;
+function fxRandom(): number {
+  let x = fxSeed | 0;
+  x ^= x << 13;
+  x ^= x >>> 17;
+  x ^= x << 5;
+  fxSeed = x;
+  return (x >>> 0) / 4294967296;
+}
+
 export class ParticleSystem {
   private particles: Particle[] = [];
 
@@ -88,14 +99,14 @@ export class ParticleSystem {
     }
 
     for (let i = 0; i < count; i++) {
-      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
-      const mag = speed * (0.4 + Math.random() * 0.85);
+      const angle = (Math.PI * 2 * i) / count + (fxRandom() - 0.5) * 0.45;
+      const mag = speed * (0.4 + fxRandom() * 0.85);
       const maxLife =
         kind === 'confetti'
-          ? 0.9 + Math.random() * 0.6
+          ? 0.9 + fxRandom() * 0.6
           : kind === 'shard'
-            ? 0.5 + Math.random() * 0.35
-            : 0.32 + Math.random() * 0.28;
+            ? 0.5 + fxRandom() * 0.35
+            : 0.32 + fxRandom() * 0.28;
       this.particles.push({
         x,
         y,
@@ -105,16 +116,16 @@ export class ParticleSystem {
         maxLife,
         size:
           kind === 'shard'
-            ? 4 + Math.random() * 6
+            ? 4 + fxRandom() * 6
             : kind === 'confetti'
-              ? 5 + Math.random() * 5
+              ? 5 + fxRandom() * 5
               : kind === 'dust'
-                ? 3 + Math.random() * 5
-                : 2 + Math.random() * 3.5,
+                ? 3 + fxRandom() * 5
+                : 2 + fxRandom() * 3.5,
         color,
         kind,
-        rotation: Math.random() * Math.PI * 2,
-        vRot: (Math.random() - 0.5) * 14,
+        rotation: fxRandom() * Math.PI * 2,
+        vRot: (fxRandom() - 0.5) * 14,
         gravity: kind === 'confetti' ? 420 : kind === 'shard' ? 680 : kind === 'dust' ? -40 : 260,
       });
     }
@@ -256,8 +267,8 @@ export class ScreenShake {
   public getOffset(): { x: number; y: number } {
     if (this.intensity <= 0.2) return { x: 0, y: 0 };
     return {
-      x: (Math.random() - 0.5) * 2 * this.intensity,
-      y: (Math.random() - 0.5) * 2 * this.intensity,
+      x: (fxRandom() - 0.5) * 2 * this.intensity,
+      y: (fxRandom() - 0.5) * 2 * this.intensity,
     };
   }
 }

@@ -33,12 +33,21 @@ import { formatRelativeTime } from '../utils/storage';
 import { getEloTier } from '../utils/eloTiers';
 import { installScopedSeed } from '../utils/prng';
 import {
-  captureCanvasSnapshot,
+  attachBroadcastInputRecorder,
+  createSpectateFeed,
+  NATIVE_POINTER_GAMES,
+  SPECTATE_DELTA_INTERVAL_MS,
   SPECTATE_EXPIRY_MS,
-  SPECTATE_FRAME_INTERVAL_MS,
   SPECTATE_HEARTBEAT_MS,
-  type SpectateFramePayload,
+  type ReplayInputEvent,
+  type SpectateFeed,
+  type SpectatePacket,
+  type SpectateSyncPayload,
 } from '../utils/spectatorStream';
+import {
+  installDeterministicClock,
+  type DeterministicClockHandle,
+} from '../utils/gameClock';
 import { SpectatorView } from './SpectatorView';
 import {
   claimDuelForfeit,
@@ -134,10 +143,27 @@ export function RankedArenaShell({
   const [stageStarted, setStageStarted] = useState(false);
   const [afkStartLeftSec, setAfkStartLeftSec] = useState(AFK_START_LIMIT_SEC);
   const [afkTimedOut, setAfkTimedOut] = useState(false);
-  // Live Spectator state (demand-driven full-screen canvas streaming)
-  const [spectateFrame, setSpectateFrame] = useState<SpectateFramePayload | null>(null);
+  // Live Spectator state (TETR.IO-style deterministic 60 FPS live engine mirror)
+  const spectateFeedRef = useRef<SpectateFeed | null>(null);
+  if (!spectateFeedRef.current) {
+    spectateFeedRef.current = createSpectateFeed();
+  }
   const spectatorActiveUntilRef = useRef<number>(0);
-  const pushSpectateFrameRef = useRef<() => void>(() => {});
+  const replayBroadcastRef = useRef<{
+    streamId: string;
+    gameId: GameId;
+    seed: string;
+    simW: number;
+    simH: number;
+    roundIndex: number;
+    totalRounds: number;
+    baseScore: number;
+    getTick: () => number;
+    events: ReplayInputEvent[];
+    lastSentIndex: number;
+    lastSentTick: number;
+  } | null>(null);
+  const sendFullSyncRef = useRef<() => void>(() => {});
   const pendingStartTapRef = useRef(false);
   const stageStartedRef = useRef(false);
   stageStartedRef.current = stageStarted;
@@ -157,7 +183,7 @@ export function RankedArenaShell({
     sendLiveScore: (sc: number) => void;
     sendSpectateRequest: () => void;
     sendSpectateStop: () => void;
-    sendSpectateFrame: (payload: SpectateFramePayload) => void;
+    sendSpectatePacket: (packet: SpectatePacket) => void;
     unsubscribe: () => void;
   } | null>(null);
   const queueUnsubRef = useRef<(() => void) | null>(null);
@@ -335,7 +361,6 @@ export function RankedArenaShell({
               else if (updated.winner_id !== null) playDuelDefeat();
             }
             if (viewRef.current === 'spectating') {
-              setSpectateFrame(null);
               setView('result');
             }
             void refreshMyElo();
@@ -347,14 +372,17 @@ export function RankedArenaShell({
         },
         onSpectateRequest: () => {
           spectatorActiveUntilRef.current = Date.now() + SPECTATE_EXPIRY_MS;
-          pushSpectateFrameRef.current();
+          sendFullSyncRef.current();
         },
         onSpectateStop: () => {
           spectatorActiveUntilRef.current = 0;
         },
-        onSpectateFrame: (payload) => {
+        onSpectatePacket: (packet) => {
           oppLastSeenMsRef.current = Date.now();
-          setSpectateFrame(payload);
+          spectateFeedRef.current?.push(packet);
+          if (packet.score > 0) {
+            setRivalLiveScore((prev) => Math.max(prev, packet.score));
+          }
         },
       });
 
@@ -364,6 +392,7 @@ export function RankedArenaShell({
       playedOutcomeMatchIdRef.current = null;
       pendingStartTapRef.current = false;
       stageComboRef.current = 0;
+      spectateFeedRef.current?.clear();
       setOppSilentSec(0);
       setMatchAgeSec(0);
       setClaimingForfeit(false);
@@ -380,7 +409,6 @@ export function RankedArenaShell({
       setSprintStarted(false);
       setRivalLiveScore(0);
       setStageStats([]);
-      setSpectateFrame(null);
       spectatorActiveUntilRef.current = 0;
       playMatchFound();
       setView('playing');
@@ -475,7 +503,6 @@ export function RankedArenaShell({
       const oppAlreadyDone =
         active.status === 'completed' ||
         (isMeP1 ? active.player2_finished : active.player1_finished);
-      setSpectateFrame(null);
       setView(oppAlreadyDone ? 'result' : 'spectating');
       setSubmittingResult(true);
 
@@ -489,7 +516,6 @@ export function RankedArenaShell({
             if (updated.winner_id === user.id) playDuelVictory();
             else if (updated.winner_id !== null) playDuelDefeat();
           }
-          setSpectateFrame(null);
           setView('result');
           void refreshMyElo();
         }
@@ -512,7 +538,6 @@ export function RankedArenaShell({
           if (res.match.winner_id === user.id) playDuelVictory();
           else if (res.match.winner_id !== null) playDuelDefeat();
         }
-        setSpectateFrame(null);
         setView('result');
         void refreshMyElo();
         void loadRankedHistory(true);
@@ -573,7 +598,6 @@ export function RankedArenaShell({
                 else if (fresh.winner_id !== null) playDuelDefeat();
               }
               if (viewRef.current === 'spectating') {
-                setSpectateFrame(null);
                 setView('result');
               }
               void refreshMyElo();
@@ -682,7 +706,6 @@ export function RankedArenaShell({
             else if (fresh.winner_id !== null) playDuelDefeat();
           }
           if (viewRef.current === 'spectating') {
-            setSpectateFrame(null);
             setView('result');
           }
           void refreshMyElo();
@@ -744,17 +767,22 @@ export function RankedArenaShell({
     let cancelled = false;
     let activeInstance: MiniGameInstance | null = null;
     let ro: ResizeObserver | null = null;
+    let stopBroadcastLoop: (() => void) | null = null;
+    let detachRecorder: (() => void) | null = null;
     let lastSend = 0;
 
     const clearCtx = canvas.getContext('2d');
     clearCtx?.clearRect(0, 0, canvas.width, canvas.height);
     instanceRef.current?.destroy();
     instanceRef.current = null;
+    replayBroadcastRef.current = null;
     stageComboRef.current = 0;
     setLoadingEngine(true);
 
+    const stageSeed = `${match.seed}-s${stageIdx}`;
     restoreSeedRef.current?.();
-    restoreSeedRef.current = installScopedSeed(`${match.seed}-s${stageIdx}`);
+    restoreSeedRef.current = installScopedSeed(stageSeed);
+    const clock: DeterministicClockHandle = installDeterministicClock('broadcast');
 
     const mountWithRetry = (attempt: number) => {
       currentGame
@@ -762,6 +790,25 @@ export function RankedArenaShell({
         .then((factory) => {
           if (cancelled || viewRef.current !== 'playing') return;
           setLoadingEngine(false);
+
+          const initRect = container.getBoundingClientRect();
+          const initW = Math.max(240, Math.round(initRect.width || canvas.clientWidth || 800));
+          const initH = Math.max(240, Math.round(initRect.height || canvas.clientHeight || 520));
+          const session = {
+            streamId: `${match.id}-s${stageIdx}`,
+            gameId: currentGameId,
+            seed: stageSeed,
+            simW: initW,
+            simH: initH,
+            roundIndex: stageIdx,
+            totalRounds: gamesList.length,
+            baseScore: match.mode === 'marathon' ? accumulatedRef.current : 0,
+            getTick: clock.getTick,
+            events: [] as ReplayInputEvent[],
+            lastSentIndex: 0,
+            lastSentTick: -1,
+          };
+          replayBroadcastRef.current = session;
 
           const inst = factory(canvas, {
             onStarted: () => {
@@ -821,7 +868,10 @@ export function RankedArenaShell({
                 sprintRetryTimerRef.current = window.setTimeout(() => {
                   sprintRetryTimerRef.current = null;
                   if (!cancelled && viewRef.current === 'playing' && activeInstance) {
+                    const tNow = clock.getTick();
+                    session.events.push({ t: tNow, k: 'restart' });
                     activeInstance.restart();
+                    session.events.push({ t: tNow, k: 'act' });
                     activeInstance.triggerAction();
                   }
                 }, 0);
@@ -857,23 +907,40 @@ export function RankedArenaShell({
 
           activeInstance = inst;
           instanceRef.current = inst;
-          const rect = container.getBoundingClientRect();
-          if (rect.width > 0 && rect.height > 0) inst.resize(rect.width, rect.height);
+          inst.resize(initW, initH);
+
+          detachRecorder = attachBroadcastInputRecorder(canvas, currentGameId, clock.getTick, (ev) => {
+            session.events.push(ev);
+          });
 
           // Auto-start Marathon Stages 2 & 3 smoothly, or honour an early tap during load
           if (match.mode === 'marathon' && stageIdx > 0) {
             stageStartedRef.current = true;
             setStageStarted(true);
+            session.events.push({ t: clock.getTick(), k: 'act' });
             inst.triggerAction();
           } else if (pendingStartTapRef.current) {
             pendingStartTapRef.current = false;
+            session.events.push({ t: clock.getTick(), k: 'act' });
             inst.triggerAction();
           }
 
+          stopBroadcastLoop = clock.startBroadcastLoop();
+          sendFullSyncRef.current();
+
+          let lastW = initW;
+          let lastH = initH;
           ro = new ResizeObserver(() => {
             if (cancelled) return;
             const r = container.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0) inst.resize(r.width, r.height);
+            const nw = Math.max(240, Math.round(r.width));
+            const nh = Math.max(240, Math.round(r.height));
+            if (r.width > 0 && r.height > 0 && (Math.abs(nw - lastW) > 1 || Math.abs(nh - lastH) > 1)) {
+              lastW = nw;
+              lastH = nh;
+              inst.resize(nw, nh);
+              session.events.push({ t: clock.getTick(), k: 'rs', w: nw, h: nh });
+            }
           });
           ro.observe(container);
         })
@@ -895,6 +962,8 @@ export function RankedArenaShell({
         window.clearTimeout(sprintRetryTimerRef.current);
         sprintRetryTimerRef.current = null;
       }
+      detachRecorder?.();
+      stopBroadcastLoop?.();
       ro?.disconnect();
       if (activeInstance) {
         activeInstance.destroy();
@@ -904,6 +973,8 @@ export function RankedArenaShell({
         instanceRef.current.destroy();
         instanceRef.current = null;
       }
+      replayBroadcastRef.current = null;
+      clock.destroy();
       const ctx = canvas.getContext('2d');
       ctx?.clearRect(0, 0, canvas.width, canvas.height);
       restoreSeedRef.current?.();
@@ -911,7 +982,7 @@ export function RankedArenaShell({
     };
   }, [currentGame, currentGameId, gamesList.length, match?.id, match?.mode, match?.seed, stageIdx, view]);
 
-  // Demand-driven crisp canvas broadcast while playing AND opponent is spectating
+  // Demand-driven TETR.IO-style live input broadcast while playing AND opponent is spectating
   const matchIdForSpectate = match?.id ?? null;
   const matchModeForSpectate = match?.mode ?? null;
   const rivalFinishedForSpectate = Boolean(
@@ -923,49 +994,75 @@ export function RankedArenaShell({
 
   useEffect(() => {
     if (view !== 'playing' || !matchIdForSpectate || !matchModeForSpectate || !user?.id) {
-      pushSpectateFrameRef.current = () => {};
+      sendFullSyncRef.current = () => {};
       return;
     }
     const mSnap = matchRef.current;
     if (!mSnap) {
-      pushSpectateFrameRef.current = () => {};
+      sendFullSyncRef.current = () => {};
       return;
     }
-    const gId = (mSnap.games_json[stageIdx] ?? mSnap.games_json[0]) as GameId | undefined;
-    if (!gId) {
-      pushSpectateFrameRef.current = () => {};
-      return;
-    }
-    const totalRounds = Array.isArray(mSnap.games_json) ? mSnap.games_json.length : 1;
     const pName = mSnap.player1_id === user.id ? mSnap.player1_name : mSnap.player2_name;
     const userId = user.id;
-    const sendFrameNow = () => {
+
+    const getCurTotal = () =>
+      matchModeForSpectate === 'marathon'
+        ? accumulatedRef.current + stageScoreRef.current
+        : matchModeForSpectate === 'sprint'
+          ? Math.max(sprintBestRef.current, stageScoreRef.current)
+          : stageScoreRef.current;
+
+    const sendFullSync = () => {
       if (Date.now() >= spectatorActiveUntilRef.current) return;
-      const frame = captureCanvasSnapshot(canvasRef.current);
-      if (!frame) return;
-      const curTotal =
-        matchModeForSpectate === 'marathon'
-          ? accumulatedRef.current + stageScoreRef.current
-          : matchModeForSpectate === 'sprint'
-            ? Math.max(sprintBestRef.current, stageScoreRef.current)
-            : stageScoreRef.current;
-      duelSubRef.current?.sendSpectateFrame({
+      const s = replayBroadcastRef.current;
+      if (!s) return;
+      const tick = s.getTick();
+      s.lastSentIndex = s.events.length;
+      s.lastSentTick = tick;
+      const syncPkt: SpectateSyncPayload = {
+        kind: 'sync',
         playerId: userId,
         playerName: pName,
-        gameId: gId,
-        score: curTotal,
+        streamId: s.streamId,
+        gameId: s.gameId,
+        seed: s.seed,
+        simW: s.simW,
+        simH: s.simH,
+        roundIndex: s.roundIndex,
+        totalRounds: s.totalRounds,
+        baseScore: s.baseScore,
+        score: getCurTotal(),
         combo: stageComboRef.current,
-        roundIndex: stageIdx,
-        totalRounds,
-        frame,
-        ts: Date.now(),
-      });
+        upToTick: tick,
+        events: [...s.events],
+      };
+      duelSubRef.current?.sendSpectatePacket(syncPkt);
     };
-    pushSpectateFrameRef.current = sendFrameNow;
-    const id = window.setInterval(sendFrameNow, SPECTATE_FRAME_INTERVAL_MS);
+    sendFullSyncRef.current = sendFullSync;
+
+    const id = window.setInterval(() => {
+      if (Date.now() >= spectatorActiveUntilRef.current) return;
+      const s = replayBroadcastRef.current;
+      if (!s) return;
+      const tick = s.getTick();
+      const unsent = s.events.slice(s.lastSentIndex);
+      if (unsent.length === 0 && tick === s.lastSentTick) return;
+      s.lastSentIndex = s.events.length;
+      s.lastSentTick = tick;
+      duelSubRef.current?.sendSpectatePacket({
+        kind: 'delta',
+        playerId: userId,
+        streamId: s.streamId,
+        score: getCurTotal(),
+        combo: stageComboRef.current,
+        upToTick: tick,
+        events: unsent,
+      });
+    }, SPECTATE_DELTA_INTERVAL_MS);
+
     return () => {
       window.clearInterval(id);
-      pushSpectateFrameRef.current = () => {};
+      sendFullSyncRef.current = () => {};
     };
   }, [matchIdForSpectate, matchModeForSpectate, stageIdx, user?.id, view]);
 
@@ -973,7 +1070,6 @@ export function RankedArenaShell({
   useEffect(() => {
     if (view !== 'spectating') return;
     if (!matchIdForSpectate || rivalFinishedForSpectate) {
-      setSpectateFrame(null);
       setView('result');
     }
   }, [matchIdForSpectate, rivalFinishedForSpectate, view]);
@@ -1025,6 +1121,10 @@ export function RankedArenaShell({
         e.preventDefault();
         if (performance.now() < swallowUntilRef.current) return;
         if (instanceRef.current) {
+          if (currentGameId !== 'power-leap') {
+            const s = replayBroadcastRef.current;
+            if (s) s.events.push({ t: s.getTick(), k: 'act' });
+          }
           instanceRef.current.triggerAction();
         } else {
           pendingStartTapRef.current = true;
@@ -1180,10 +1280,7 @@ export function RankedArenaShell({
                 <span className="hidden sm:inline"> ({oppEloBefore})</span>
               </div>
               <div className="font-mono-num text-base sm:text-xl font-bold text-zinc-600 dark:text-zinc-300">
-                {formatNumber(
-                  Math.max(rivalLiveScore, spectateFrame?.score ?? 0),
-                  lang
-                )}
+                {formatNumber(rivalLiveScore, lang)}
               </div>
             </div>
           </div>
@@ -2059,7 +2156,11 @@ export function RankedArenaShell({
                 if (performance.now() < swallowUntilRef.current) return;
                 if (viewRef.current === 'playing') {
                   if (instanceRef.current) {
-                    instanceRef.current.triggerAction();
+                    if (!NATIVE_POINTER_GAMES.has(currentGameId)) {
+                      const s = replayBroadcastRef.current;
+                      if (s) s.events.push({ t: s.getTick(), k: 'act' });
+                      instanceRef.current.triggerAction();
+                    }
                   } else {
                     pendingStartTapRef.current = true;
                   }
@@ -2068,6 +2169,8 @@ export function RankedArenaShell({
               onClick={() => {
                 if (viewRef.current === 'playing' && !stageStartedRef.current) {
                   if (instanceRef.current) {
+                    const s = replayBroadcastRef.current;
+                    if (s) s.events.push({ t: s.getTick(), k: 'act' });
                     instanceRef.current.triggerAction();
                   } else {
                     pendingStartTapRef.current = true;
@@ -2084,12 +2187,15 @@ export function RankedArenaShell({
           </div>
         )}
 
-        {/* FULL-SCREEN AUTO-SPECTATE VIEW AFTER BURNOUT */}
-        {view === 'spectating' && match && (
+        {/* FULL-SCREEN TETR.IO-STYLE AUTO-SPECTATE VIEW AFTER BURNOUT */}
+        {view === 'spectating' && match && spectateFeedRef.current && (
           <SpectatorView
+            targetId={isP1 ? match.player2_id : match.player1_id}
             targetName={oppName}
             targetScore={rivalLiveScore}
-            frame={spectateFrame}
+            feed={spectateFeedRef.current}
+            onRequestSync={() => duelSubRef.current?.sendSpectateRequest()}
+            onLiveScore={(sc) => setRivalLiveScore((prev) => Math.max(prev, sc))}
             onShowResults={() => setView('result')}
             statusBanner={
               oppSilentSec >= 10
@@ -2234,7 +2340,6 @@ export function RankedArenaShell({
                       <button
                         type="button"
                         onClick={() => {
-                          setSpectateFrame(null);
                           setView('spectating');
                         }}
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 text-xs font-bold shadow-sm transition-colors"

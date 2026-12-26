@@ -1,6 +1,12 @@
 import type { GameCallbacks, MiniGameInstance } from '../../types/arcade';
 import { arcadeAudio } from '../../utils/audio';
 import {
+  gameCancelRaf,
+  gameNow,
+  gameRaf,
+  isGameFastForwarding,
+} from '../../utils/gameClock';
+import {
   FloatingTextSystem,
   HitStop,
   ParticleSystem,
@@ -48,7 +54,7 @@ export function createRazorGapGame(
   const difficulty = new DifficultyTracker();
 
   let rafId = 0;
-  let lastTime = performance.now();
+  let lastTime = gameNow();
   let time = 0;
 
   let phase: 'ready' | 'playing' | 'gameover' = 'ready';
@@ -630,12 +636,12 @@ export function createRazorGapGame(
     if (!paused) {
       update(dt);
     }
-    render();
-    rafId = requestAnimationFrame(loop);
+    if (!isGameFastForwarding()) render();
+    rafId = gameRaf(loop);
   }
 
   reset();
-  rafId = requestAnimationFrame(loop);
+  rafId = gameRaf(loop);
 
   return {
     triggerAction: () => {
@@ -644,7 +650,7 @@ export function createRazorGapGame(
     restart: reset,
     setPaused: (p: boolean) => {
       paused = p;
-      lastTime = performance.now();
+      lastTime = gameNow();
     },
     resize(w: number, h: number) {
       const oldOrbX = orbX;
@@ -657,7 +663,7 @@ export function createRazorGapGame(
       ctx = setupHiDPICanvas(canvas, width, height).ctx;
     },
     destroy() {
-      cancelAnimationFrame(rafId);
+      gameCancelRaf(rafId);
     },
   };
 }

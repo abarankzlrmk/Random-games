@@ -1,6 +1,14 @@
 import type { GameCallbacks, MiniGameInstance } from '../../types/arcade';
 import { arcadeAudio } from '../../utils/audio';
 import {
+  gameCancelRaf,
+  gameNow,
+  gameRaf,
+  getCanvasPointerPos,
+  isGameFastForwarding,
+  shouldIgnoreInputEvent,
+} from '../../utils/gameClock';
+import {
   FloatingTextSystem,
   HitStop,
   ParticleSystem,
@@ -46,7 +54,7 @@ export function createAimTrainerGame(
   const difficulty = new DifficultyTracker();
 
   let rafId = 0;
-  let lastTime = performance.now();
+  let lastTime = gameNow();
   let time = 0;
   let paused = false;
 
@@ -122,7 +130,7 @@ export function createAimTrainerGame(
       r,
       life,
       maxLife: life,
-      spawnedAt: performance.now(),
+      spawnedAt: gameNow(),
       isDecoy,
       hitAnim: 0,
     });
@@ -189,11 +197,8 @@ export function createAimTrainerGame(
     }
   }
 
-  function handleShot(clientX: number, clientY: number): void {
+  function handleShot(x: number, y: number): void {
     if (paused || phase === 'gameover') return;
-    const rect = canvas.getBoundingClientRect();
-    const x = clientX - rect.left;
-    const y = clientY - rect.top;
 
     // Check top-most (last) hit first with tiny generous padding
     for (let i = targets.length - 1; i >= 0; i--) {
@@ -213,7 +218,7 @@ export function createAimTrainerGame(
           return;
         }
 
-        const rtMs = Math.max(80, Math.round(performance.now() - t.spawnedAt));
+        const rtMs = Math.max(80, Math.round(gameNow() - t.spawnedAt));
         totalReactionMs += rtMs;
         lastMsText = `${rtMs} ms`;
         hits += 1;
@@ -260,6 +265,7 @@ export function createAimTrainerGame(
   }
 
   function onPointerDown(e: PointerEvent): void {
+    if (shouldIgnoreInputEvent(e)) return;
     if (!e.isPrimary) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (paused || phase === 'gameover') return;
@@ -268,7 +274,8 @@ export function createAimTrainerGame(
       startPlay();
       return;
     }
-    handleShot(e.clientX, e.clientY);
+    const { x, y } = getCanvasPointerPos(canvas, e, width, height);
+    handleShot(x, y);
   }
 
   canvas.addEventListener('pointerdown', onPointerDown);
@@ -518,12 +525,12 @@ export function createAimTrainerGame(
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
     update(dt);
-    render();
-    rafId = requestAnimationFrame(loop);
+    if (!isGameFastForwarding()) render();
+    rafId = gameRaf(loop);
   }
 
   reset();
-  rafId = requestAnimationFrame(loop);
+  rafId = gameRaf(loop);
 
   return {
     triggerAction,
@@ -536,12 +543,12 @@ export function createAimTrainerGame(
       ctx = setupHiDPICanvas(canvas, width, height).ctx;
     },
     destroy: () => {
-      cancelAnimationFrame(rafId);
+      gameCancelRaf(rafId);
       canvas.removeEventListener('pointerdown', onPointerDown);
     },
     setPaused: (p) => {
       paused = p;
-      lastTime = performance.now();
+      lastTime = gameNow();
     },
   };
 }

@@ -1,6 +1,14 @@
 import type { GameCallbacks, MiniGameInstance } from '../../types/arcade';
 import { arcadeAudio } from '../../utils/audio';
 import {
+  gameCancelRaf,
+  gameNow,
+  gameRaf,
+  getCanvasPointerPos,
+  isGameFastForwarding,
+  shouldIgnoreInputEvent,
+} from '../../utils/gameClock';
+import {
   FloatingTextSystem,
   HitStop,
   ParticleSystem,
@@ -50,7 +58,7 @@ export function createReverseReflexGame(
   const difficulty = new DifficultyTracker();
 
   let rafId = 0;
-  let lastTime = performance.now();
+  let lastTime = gameNow();
   let time = 0;
   let paused = false;
 
@@ -102,7 +110,7 @@ export function createReverseReflexGame(
     maxTimer = Math.max(0.58, 2.35 - f * 1.38 - od * 0.36);
     timer = maxTimer;
     arrowPop = 0;
-    promptShownAt = performance.now();
+    promptShownAt = gameNow();
   }
 
   function reset(): void {
@@ -167,7 +175,7 @@ export function createReverseReflexGame(
     const centerY = Math.max(120, height * 0.38);
 
     if (dir === expected) {
-      const rt = Math.max(80, Math.round(performance.now() - promptShownAt));
+      const rt = Math.max(80, Math.round(gameNow() - promptShownAt));
       totalRt += rt;
       streak += 1;
       combo += 1;
@@ -203,14 +211,13 @@ export function createReverseReflexGame(
   }
 
   function onPointerDown(e: PointerEvent): void {
+    if (shouldIgnoreInputEvent(e)) return;
     if (!e.isPrimary) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (paused || phase === 'gameover') return;
     arcadeAudio.unlock();
 
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const { x, y } = getCanvasPointerPos(canvas, e, width, height);
 
     if (phase === 'ready') {
       startPlay();
@@ -230,13 +237,14 @@ export function createReverseReflexGame(
   }
 
   function onPointerUp(e: PointerEvent): void {
+    if (shouldIgnoreInputEvent(e)) return;
     if (!swipeStart || paused || phase !== 'playing') {
       swipeStart = null;
       return;
     }
-    const rect = canvas.getBoundingClientRect();
-    const dx = e.clientX - rect.left - swipeStart.x;
-    const dy = e.clientY - rect.top - swipeStart.y;
+    const { x, y } = getCanvasPointerPos(canvas, e, width, height);
+    const dx = x - swipeStart.x;
+    const dy = y - swipeStart.y;
     swipeStart = null;
     if (Math.hypot(dx, dy) < 28) return;
     if (Math.abs(dx) > Math.abs(dy)) {
@@ -247,6 +255,7 @@ export function createReverseReflexGame(
   }
 
   function onKeyDown(e: KeyboardEvent): void {
+    if (shouldIgnoreInputEvent(e)) return;
     if (paused || phase === 'gameover') return;
     let dir: Dir | null = null;
     if (e.code === 'ArrowUp' || e.code === 'KeyW') dir = 'up';
@@ -461,12 +470,12 @@ export function createReverseReflexGame(
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
     update(dt);
-    render();
-    rafId = requestAnimationFrame(loop);
+    if (!isGameFastForwarding()) render();
+    rafId = gameRaf(loop);
   }
 
   reset();
-  rafId = requestAnimationFrame(loop);
+  rafId = gameRaf(loop);
 
   return {
     triggerAction,
@@ -479,14 +488,14 @@ export function createReverseReflexGame(
       ctx = setupHiDPICanvas(canvas, width, height).ctx;
     },
     destroy: () => {
-      cancelAnimationFrame(rafId);
+      gameCancelRaf(rafId);
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('keydown', onKeyDown);
     },
     setPaused: (p) => {
       paused = p;
-      lastTime = performance.now();
+      lastTime = gameNow();
     },
   };
 }

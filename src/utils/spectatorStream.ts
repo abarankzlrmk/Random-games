@@ -1,98 +1,191 @@
 import type { GameId } from '../types/arcade';
+import type { ChaosModifiers } from './chaos';
 
-export interface SpectateFramePayload {
+export type ReplayInputEvent =
+  | { t: number; k: 'act' }
+  | { t: number; k: 'pd'; nx: number; ny: number }
+  | { t: number; k: 'pu'; nx: number; ny: number }
+  | { t: number; k: 'kd'; code: string }
+  | { t: number; k: 'ku'; code: string }
+  | { t: number; k: 'rs'; w: number; h: number }
+  | { t: number; k: 'restart' };
+
+export interface SpectateSyncPayload {
+  kind: 'sync';
   playerId: string;
   playerName: string;
+  streamId: string;
   gameId: GameId;
-  score: number;
-  combo: number;
+  seed: string;
+  simW: number;
+  simH: number;
   roundIndex: number;
   totalRounds: number;
-  frame: string; // Lightweight WebP/JPEG data URL (~8-24 KB)
-  ts: number;
+  baseScore: number;
+  score: number;
+  combo: number;
+  upToTick: number;
+  events: ReplayInputEvent[];
+  chaos?: ChaosModifiers | null;
 }
 
-export const SPECTATE_FRAME_INTERVAL_MS = 115; // ~8.7 FPS — smooth gameplay feel while staying light on Realtime
+export interface SpectateDeltaPayload {
+  kind: 'delta';
+  playerId: string;
+  streamId: string;
+  score: number;
+  combo: number;
+  upToTick: number;
+  events: ReplayInputEvent[];
+}
+
+export type SpectatePacket = SpectateSyncPayload | SpectateDeltaPayload;
+
+export interface SpectateFeed {
+  push: (packet: SpectatePacket) => void;
+  subscribe: (listener: (packet: SpectatePacket) => void) => () => void;
+  getLastSync: (playerId: string) => SpectateSyncPayload | null;
+  clear: () => void;
+}
+
+export function createSpectateFeed(): SpectateFeed {
+  const listeners = new Set<(packet: SpectatePacket) => void>();
+  const lastSyncByPlayer = new Map<string, SpectateSyncPayload>();
+  return {
+    push: (packet) => {
+      if (packet.kind === 'sync') {
+        lastSyncByPlayer.set(packet.playerId, packet);
+      }
+      for (const cb of listeners) {
+        cb(packet);
+      }
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getLastSync: (playerId) => lastSyncByPlayer.get(playerId) ?? null,
+    clear: () => {
+      lastSyncByPlayer.clear();
+    },
+  };
+}
+
+export const SPECTATE_DELTA_INTERVAL_MS = 90; // ~11 lightweight (~100B) delta packets/s while watched
 export const SPECTATE_HEARTBEAT_MS = 2600;
 export const SPECTATE_EXPIRY_MS = 6500;
-const SOFT_FRAME_DATA_CHARS = 52_000;
-const HARD_FRAME_DATA_CHARS = 78_000;
 
-let sharedOffscreenCanvas: HTMLCanvasElement | null = null;
-let sharedOffscreenCtx: CanvasRenderingContext2D | null = null;
-let supportsWebp: boolean | null = null;
+/**
+ * Games that listen directly to native pointerdown/pointerup/keydown/keyup on canvas/window.
+ * All other 10 games are driven purely by `inst.triggerAction()`.
+ */
+export const NATIVE_POINTER_GAMES = new Set<GameId>([
+  'aim-trainer',
+  'memory-flash',
+  'number-rush',
+  'power-leap',
+  'quick-split',
+  'reverse-reflex',
+  'split-mind',
+]);
 
-function getOffscreen(w: number, h: number): {
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
-} | null {
-  if (typeof document === 'undefined') return null;
-  if (!sharedOffscreenCanvas) {
-    sharedOffscreenCanvas = document.createElement('canvas');
-    sharedOffscreenCtx = sharedOffscreenCanvas.getContext('2d');
-  }
-  if (!sharedOffscreenCtx) return null;
-  if (sharedOffscreenCanvas.width !== w || sharedOffscreenCanvas.height !== h) {
-    sharedOffscreenCanvas.width = w;
-    sharedOffscreenCanvas.height = h;
-  }
-  return { canvas: sharedOffscreenCanvas, ctx: sharedOffscreenCtx };
+const POINTER_UP_GAMES = new Set<GameId>(['power-leap', 'reverse-reflex']);
+const KEY_DOWN_GAMES = new Set<GameId>([
+  'power-leap',
+  'quick-split',
+  'reverse-reflex',
+  'split-mind',
+]);
+const KEY_UP_GAMES = new Set<GameId>(['power-leap']);
+
+const RECORDABLE_KEY_CODES = new Set<string>([
+  'Space',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'KeyW',
+  'KeyA',
+  'KeyS',
+  'KeyD',
+]);
+
+function roundCoord(v: number): number {
+  return Math.round(Math.max(0, Math.min(1, v)) * 10000) / 10000;
 }
 
 /**
- * Captures a crisp, aspect-preserved snapshot of the active game canvas.
- * Adaptive compression keeps payloads fast and safely below WebSocket limits.
+ * Attaches lightweight capture-phase listeners for the 7 native-input games so every
+ * tap, swipe, hold, and key press is stamped with its exact deterministic 60Hz tick.
  */
-export function captureCanvasSnapshot(
-  source: HTMLCanvasElement | null,
-  maxWidth = 640,
-  maxHeight = 640
-): string | null {
-  if (!source || source.width < 10 || source.height < 10) return null;
-  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return null;
-  try {
-    const scale = Math.min(1, maxWidth / source.width, maxHeight / source.height);
-    const outW = Math.max(120, Math.round(source.width * scale));
-    const outH = Math.max(120, Math.round(source.height * scale));
-    const off = getOffscreen(outW, outH);
-    if (!off) return null;
+export function attachBroadcastInputRecorder(
+  canvas: HTMLCanvasElement,
+  gameId: GameId,
+  getTick: () => number,
+  record: (ev: ReplayInputEvent) => void
+): () => void {
+  const cleanups: Array<() => void> = [];
 
-    off.ctx.clearRect(0, 0, outW, outH);
-    off.ctx.drawImage(source, 0, 0, outW, outH);
-
-    let dataUrl: string;
-    if (supportsWebp !== false) {
-      dataUrl = off.canvas.toDataURL('image/webp', 0.58);
-      if (supportsWebp === null) {
-        supportsWebp = dataUrl.startsWith('data:image/webp');
-      }
-      if (!supportsWebp) {
-        dataUrl = off.canvas.toDataURL('image/jpeg', 0.52);
-      }
-    } else {
-      dataUrl = off.canvas.toDataURL('image/jpeg', 0.52);
-    }
-
-    if (dataUrl.length > SOFT_FRAME_DATA_CHARS) {
-      dataUrl =
-        supportsWebp !== false
-          ? off.canvas.toDataURL('image/webp', 0.36)
-          : off.canvas.toDataURL('image/jpeg', 0.34);
-    }
-    if (dataUrl.length > HARD_FRAME_DATA_CHARS) {
-      const smallerW = Math.max(120, Math.round(outW * 0.72));
-      const smallerH = Math.max(120, Math.round(outH * 0.72));
-      const smallOff = getOffscreen(smallerW, smallerH);
-      if (!smallOff) return null;
-      smallOff.ctx.clearRect(0, 0, smallerW, smallerH);
-      smallOff.ctx.drawImage(source, 0, 0, smallerW, smallerH);
-      dataUrl =
-        supportsWebp !== false
-          ? smallOff.canvas.toDataURL('image/webp', 0.34)
-          : smallOff.canvas.toDataURL('image/jpeg', 0.3);
-    }
-    return dataUrl.length <= HARD_FRAME_DATA_CHARS ? dataUrl : null;
-  } catch {
-    return null;
+  if (NATIVE_POINTER_GAMES.has(gameId)) {
+    const onPointerDown = (e: PointerEvent) => {
+      if (!e.isPrimary) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      record({
+        t: getTick(),
+        k: 'pd',
+        nx: roundCoord((e.clientX - rect.left) / rect.width),
+        ny: roundCoord((e.clientY - rect.top) / rect.height),
+      });
+    };
+    canvas.addEventListener('pointerdown', onPointerDown, true);
+    cleanups.push(() => canvas.removeEventListener('pointerdown', onPointerDown, true));
   }
+
+  if (POINTER_UP_GAMES.has(gameId)) {
+    const onPointerUp = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const nx = rect.width > 0 ? roundCoord((e.clientX - rect.left) / rect.width) : 0.5;
+      const ny = rect.height > 0 ? roundCoord((e.clientY - rect.top) / rect.height) : 0.5;
+      record({ t: getTick(), k: 'pu', nx, ny });
+    };
+    window.addEventListener('pointerup', onPointerUp, true);
+    cleanups.push(() => window.removeEventListener('pointerup', onPointerUp, true));
+  }
+
+  if (KEY_DOWN_GAMES.has(gameId)) {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || !RECORDABLE_KEY_CODES.has(e.code)) return;
+      if (gameId === 'power-leap' && e.code !== 'Space' && e.code !== 'ArrowUp') return;
+      if (
+        (gameId === 'quick-split' || gameId === 'split-mind') &&
+        e.code !== 'ArrowLeft' &&
+        e.code !== 'ArrowRight' &&
+        e.code !== 'KeyA' &&
+        e.code !== 'KeyD'
+      ) {
+        return;
+      }
+      if (gameId === 'reverse-reflex' && e.code === 'Space') return;
+      record({ t: getTick(), k: 'kd', code: e.code });
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    cleanups.push(() => window.removeEventListener('keydown', onKeyDown, true));
+  }
+
+  if (KEY_UP_GAMES.has(gameId)) {
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.code !== 'ArrowUp') return;
+      record({ t: getTick(), k: 'ku', code: e.code });
+    };
+    window.addEventListener('keyup', onKeyUp, true);
+    cleanups.push(() => window.removeEventListener('keyup', onKeyUp, true));
+  }
+
+  return () => {
+    for (const fn of cleanups) fn();
+  };
 }
