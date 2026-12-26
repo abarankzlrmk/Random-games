@@ -65,7 +65,6 @@ import {
   SPECTATE_EXPIRY_MS,
   SPECTATE_FINISH_FREEZE_MS,
   SPECTATE_HEARTBEAT_MS,
-  SPECTATE_INPUT_THROTTLE_MS,
   type LiveSpectateStreamMeta,
   type ReplayInputEvent,
   type SpectateFeed,
@@ -587,10 +586,6 @@ export function PartyShell({
         if (exp <= now) spectatorsRef.current.delete(sid);
       }
       if (spectatorsRef.current.size === 0) return;
-      const perfNow = performance.now();
-      if (!opts?.force && perfNow - lastDeltaFlushAtRef.current < SPECTATE_INPUT_THROTTLE_MS) {
-        return;
-      }
       const s = replayBroadcastRef.current;
       if (!s) return;
       const isFinal = opts?.alive === false;
@@ -602,6 +597,11 @@ export function PartyShell({
         nextIdx += 1;
       }
       if (!opts?.force && unsent.length === 0 && sealedTick <= s.lastSentTick) return;
+      const perfNow = performance.now();
+      // Always ship sealed real inputs (unsent.length > 0) immediately with 0ms throttle; only pace idle heartbeats
+      if (!opts?.force && unsent.length === 0 && perfNow - lastDeltaFlushAtRef.current < SPECTATE_DELTA_INTERVAL_MS - 4) {
+        return;
+      }
       s.lastSentIndex = nextIdx;
       s.lastSentTick = Math.max(s.lastSentTick, sealedTick);
       lastDeltaFlushAtRef.current = perfNow;
@@ -1912,13 +1912,66 @@ export function PartyShell({
                       ? screen === 'playing'
                         ? myTotal + liveMyRoundScore
                         : myTotal
-                      : p.totalScore,
+                      : screen === 'spectating' && p.id === spectateTargetId
+                        ? Math.max(p.totalScore, spectateLiveScore)
+                        : p.totalScore,
                     lang
                   )}
                 </span>
               </div>
             ))}
           </div>
+
+          {/* Dedicated non-overlapping Live Spectator Bar above the full-screen canvas */}
+          {screen === 'spectating' && (() => {
+            const activeRivals = sortedPlayers.filter(
+              (p) => p.id !== selfId && !p.isBot && !p.finishedMatch && !p.disconnected
+            );
+            const activeTarget =
+              activeRivals.find((p) => p.id === spectateTargetId) ?? activeRivals[0] ?? null;
+            if (!activeTarget) return null;
+            const specDisplayName = spectateStreamMeta?.playerName || activeTarget.name;
+            const specDisplayScore = Math.max(spectateLiveScore, activeTarget.totalScore);
+            return (
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-indigo-400/35 bg-indigo-950/95 dark:bg-[#101426] px-2.5 sm:px-4 py-1.5 sm:py-2 text-white shadow-md z-20">
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-500/25 border border-rose-400/45 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-rose-200">
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        spectateFrozen ? 'bg-amber-400' : 'bg-rose-500 animate-pulse'
+                      }`}
+                    />
+                    {lang === 'en' ? 'LIVE' : 'CANLI'}
+                  </span>
+                  <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-indigo-300" />
+                  <span className="truncate text-xs sm:text-sm font-extrabold tracking-tight">
+                    {lang === 'en' ? `Spectating: ${specDisplayName}` : `İzleniyor: ${specDisplayName}`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+                  <span className="font-mono-num text-xs sm:text-sm font-black text-emerald-400">
+                    {formatNumber(specDisplayScore, lang)}
+                  </span>
+                  {spectateLiveCombo >= 2 && (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/20 border border-amber-400/35 px-1.5 sm:px-2 py-0.5 font-mono-num text-[10px] sm:text-xs font-extrabold text-amber-300">
+                      <Flame className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                      x{spectateLiveCombo}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSpectateTargetId(null);
+                      setScreen('podium');
+                    }}
+                    className="inline-flex items-center rounded-full bg-white/15 hover:bg-white/25 px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-bold text-white transition-colors"
+                  >
+                    {lang === 'en' ? 'Results' : 'Sonuç'}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {screen === 'playing' && isActiveEndlessSprint && matchConfig && (
             <div
@@ -2770,8 +2823,6 @@ export function PartyShell({
           const activeTarget = isSpectating
             ? activeRivals.find((p) => p.id === spectateTargetId) ?? activeRivals[0] ?? null
             : null;
-          const specDisplayName = spectateStreamMeta?.playerName || activeTarget?.name || '';
-          const specDisplayScore = Math.max(spectateLiveScore, activeTarget?.totalScore ?? 0);
           const blackoutOn = isSpectating
             ? Boolean(spectateStreamMeta?.chaos?.blackout)
             : Boolean(matchConfig?.settings.chaosModifiers?.blackout);
@@ -2797,47 +2848,12 @@ export function PartyShell({
                 </div>
               )}
 
-              {/* Subtle full-screen edge glow + clear centered floating spectator pill */}
+              {/* Subtle full-screen edge glow indicating live spectate mode without overlapping game HUD */}
               {isSpectating && (
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 z-10 ring-2 ring-inset ring-indigo-400/40 shadow-[inset_0_0_32px_rgba(99,102,241,0.18)]"
+                  className="pointer-events-none absolute inset-0 z-10 ring-2 ring-inset ring-indigo-400/40 shadow-[inset_0_0_28px_rgba(99,102,241,0.16)]"
                 />
-              )}
-              {isSpectating && activeTarget && (
-                <div className="absolute left-1/2 top-4 z-20 -translate-x-1/2 flex items-center gap-2.5 rounded-full border border-indigo-400/50 bg-zinc-950/85 pl-3.5 pr-2 py-2 text-white shadow-[0_8px_28px_rgba(0,0,0,0.5),0_0_24px_rgba(99,102,241,0.3)] backdrop-blur-md max-w-[calc(100%-1.5rem)]">
-                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-rose-500/20 border border-rose-400/40 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-rose-200">
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        spectateFrozen ? 'bg-amber-400' : 'bg-rose-500 animate-pulse'
-                      }`}
-                    />
-                    {lang === 'en' ? 'LIVE' : 'CANLI'}
-                  </span>
-                  <Eye className="h-4 w-4 shrink-0 text-indigo-300" />
-                  <span className="truncate max-w-[150px] sm:max-w-[240px] text-sm font-extrabold tracking-tight">
-                    {lang === 'en' ? `Spectating: ${specDisplayName}` : `İzleniyor: ${specDisplayName}`}
-                  </span>
-                  <span className="font-mono-num text-sm font-black text-emerald-400 shrink-0">
-                    {formatNumber(specDisplayScore, lang)}
-                  </span>
-                  {spectateLiveCombo >= 2 && (
-                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/20 border border-amber-400/30 px-2 py-0.5 font-mono-num text-xs font-extrabold text-amber-300">
-                      <Flame className="h-3 w-3" />
-                      x{spectateLiveCombo}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSpectateTargetId(null);
-                      setScreen('podium');
-                    }}
-                    className="ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-3 py-1 text-xs font-bold text-white transition-colors"
-                  >
-                    <span>{lang === 'en' ? 'Results' : 'Sonuç'}</span>
-                  </button>
-                </div>
               )}
 
               <canvas

@@ -225,6 +225,8 @@ export function installDeterministicClock(
         for (let i = 0; i < stepsToRun; i++) {
           const isLast = i === stepsToRun - 1;
           stepOnce(!isLast);
+        }
+        if (stepsToRun > 0) {
           onAfterTick?.(session.tick);
         }
         rafId = window.requestAnimationFrame(frame);
@@ -242,22 +244,22 @@ export function installDeterministicClock(
       let lastReal = performance.now();
       let accumulator = 0;
       const VSYNC_SNAP_EPS = 1.6;
-      const TARGET_BUFFER_TICKS = 5; // ~83ms smooth jitter cushion absorbs WebSocket variance
+      const TARGET_BUFFER_TICKS = 3; // ~50ms tight jitter cushion for snappy live spectating on mobile & PC
 
       const frame = (realNow: number) => {
         if (stopped || activeSession !== session) return;
         if (getDeadAtTick) {
           session.deadAtTick = getDeadAtTick();
         }
-        const realDt = Math.min(50, Math.max(0, realNow - lastReal));
+        const realDt = Math.min(60, Math.max(0, realNow - lastReal));
         lastReal = realNow;
         const target = getTargetTick();
         const behind = target - session.tick;
 
-        if (behind > 42) {
-          // Silent high-speed catch-up (joining mid-match), landing with a smooth buffer cushion
+        if (behind > 24) {
+          // Silent high-speed catch-up (initial join or mobile network spike), landing right at target - 3 ticks
           const desiredEnd = Math.max(session.tick + 1, target - TARGET_BUFFER_TICKS);
-          const catchUpCount = Math.min(desiredEnd - session.tick, 450);
+          const catchUpCount = Math.min(desiredEnd - session.tick, 480);
           arcadeAudio.setSuppressed(true);
           try {
             for (let i = 0; i < catchUpCount; i++) {
@@ -271,19 +273,25 @@ export function installDeterministicClock(
           accumulator = 0;
           onAfterRenderTick?.(session.tick);
         } else if (behind > 0) {
-          // Adaptive micro-pacing: fast-finish once broadcaster died, slight speed-up if buffer grows (>12), gentle slow-down if buffer thins (<=1)
+          // Proactive drift-recovery pacing:
+          // - Fast-finish when broadcaster died (1.5x)
+          // - Smoothly trim mobile network drift (>=6 ticks behind) back down to 3-tick (~50ms) target
+          // - Allow up to 2 steps/frame in normal play so 45-55fps mobile frames NEVER accumulate lag
           const paceMultiplier =
             session.deadAtTick !== null
-              ? 1.35
-              : behind >= 14
-                ? 1.18
-                : behind <= 1
-                  ? 0.9
-                  : 1.0;
+              ? 1.5
+              : behind >= 10
+                ? 1.38
+                : behind >= 6
+                  ? 1.16
+                  : behind <= 1
+                    ? 0.94
+                    : 1.0;
           accumulator += realDt * paceMultiplier;
 
           let stepsToRun = 0;
-          const maxSteps = session.deadAtTick !== null || behind >= 16 ? 2 : 1;
+          const maxSteps =
+            session.deadAtTick !== null || behind >= 10 ? 3 : behind >= 2 ? 2 : 1;
           while (
             accumulator >= FIXED_STEP_MS - VSYNC_SNAP_EPS &&
             session.tick + stepsToRun < target &&

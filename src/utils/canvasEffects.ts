@@ -36,7 +36,8 @@ export function setupHiDPICanvas(
   width: number,
   height: number
 ): { ctx: CanvasRenderingContext2D; dpr: number } {
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  // Cap at 2x Retina DPR: visually razor-sharp while cutting 3x mobile GPU fill-rate by 2.25x for locked 60 FPS
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = Math.max(1, Math.floor(width));
   const h = Math.max(1, Math.floor(height));
   if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
