@@ -5,6 +5,7 @@ import {
   gameNow,
   gameRaf,
   isGameFastForwarding,
+  isReplayProtected,
 } from '../../utils/gameClock';
 import {
   FloatingTextSystem,
@@ -187,10 +188,12 @@ export function createBottleStreakGame(
     laserFlash = 1;
 
     // Find closest active target to the crosshair
+    const replaySafe = isReplayProtected();
     let best: TargetItem | null = null;
     let bestDist = Infinity;
     for (const t of targets) {
       if (t.destroyed) continue;
+      if (replaySafe && t.kind === 'bomb') continue;
       const dist = Math.abs(t.x - cx);
       if (dist < bestDist) {
         bestDist = dist;
@@ -200,7 +203,7 @@ export function createBottleStreakGame(
 
     // Proportional hitboxes matching rendered bottle/bomb scale on both Mobile & PC
     const tScale = getTargetScale();
-    if (best && best.kind === 'bomb' && bestDist <= Math.round(22 * tScale)) {
+    if (!replaySafe && best && best.kind === 'bomb' && bestDist <= Math.round(22 * tScale)) {
       failKind = 'bomb';
       laserColor = '#ef4444';
       best.destroyed = true;
@@ -219,8 +222,13 @@ export function createBottleStreakGame(
     const isBottle = best && best.kind !== 'bomb';
     const hitRadius = Math.round(26 * tScale);
     const perfectRadius = Math.round(13 * tScale);
+    const effectiveHitRadius = replaySafe ? hitRadius * 4.2 : hitRadius;
 
-    if (!isBottle || !best || bestDist > hitRadius) {
+    if (!isBottle || !best || bestDist > effectiveHitRadius) {
+      if (replaySafe) {
+        arcadeAudio.playShot(difficulty.tier);
+        return;
+      }
       failKind = 'miss';
       laserColor = '#f43f5e';
       arcadeAudio.playMissCrack();
@@ -330,6 +338,11 @@ export function createBottleStreakGame(
       if (t.destroyed) {
         t.destroyProgress = Math.min(1, t.destroyProgress + dt * 6);
       } else if (t.kind !== 'bomb' && t.x < missCutoff) {
+        if (isReplayProtected()) {
+          t.destroyed = true;
+          t.destroyProgress = 1;
+          continue;
+        }
         failKind = 'miss';
         arcadeAudio.playMissCrack();
         texts.spawn(t.x, getRailY() - 88, getCanvasStrings().missedBottle, '#f43f5e', 1.22);

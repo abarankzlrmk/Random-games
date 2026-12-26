@@ -5,6 +5,7 @@ import {
   gameNow,
   gameRaf,
   isGameFastForwarding,
+  isReplayProtected,
   shouldIgnoreInputEvent,
 } from '../../utils/gameClock';
 import {
@@ -240,8 +241,12 @@ export function createPowerLeapGame(
       playerY = getGroundY() - 14 - Math.sin(t * Math.PI) * arcHeight;
 
       if (jumpProgress >= 1) {
-        const landed =
+        let landed =
           playerX >= nextPlat.x - 6 && playerX <= nextPlat.x + nextPlat.w + 6;
+        if (!landed && isReplayProtected()) {
+          playerX = Math.max(nextPlat.x + 8, Math.min(nextPlat.x + nextPlat.w - 8, playerX));
+          landed = true;
+        }
         if (landed) {
           leaps += 1;
           const center = nextPlat.x + nextPlat.w / 2;

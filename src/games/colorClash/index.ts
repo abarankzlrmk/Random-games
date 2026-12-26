@@ -5,6 +5,7 @@ import {
   gameNow,
   gameRaf,
   isGameFastForwarding,
+  isReplayProtected,
 } from '../../utils/gameClock';
 import {
   FloatingTextSystem,
@@ -187,6 +188,7 @@ export function createColorClashGame(
       callbacks.onScoreChange(score, combo, mult);
       spawnCard();
     } else {
+      if (isReplayProtected()) return;
       particles.burst(width / 2, height * 0.48, '#f43f5e', 24, 'spark', 280);
       texts.spawn(width / 2, height * 0.38, isEn() ? 'TRAP!' : 'TUZAK!', '#f43f5e', 1.25);
       endGame(
@@ -219,6 +221,10 @@ export function createColorClashGame(
     cardTimer -= dt;
     if (cardTimer <= 0) {
       if (isMatch) {
+        if (isReplayProtected()) {
+          spawnCard();
+          return;
+        }
         texts.spawn(width / 2, height * 0.38, isEn() ? 'MISSED!' : 'KAÇIRDIN!', '#f43f5e', 1.2);
         endGame(
           isEn()

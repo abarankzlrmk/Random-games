@@ -2,7 +2,6 @@ import { getEscalatedAccent } from './difficulty';
 import { getCurrentLang, TRANSLATIONS } from '../i18n/translations';
 import { isDarkTheme } from '../context/ThemeContext';
 import { getUserPreferences, isReducedMotionPreferred } from './haptics';
-import { getSpectateViewport } from './gameClock';
 
 export type ParticleKind = 'shard' | 'spark' | 'confetti' | 'ring' | 'dust';
 
@@ -40,23 +39,6 @@ export function setupHiDPICanvas(
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const w = Math.max(1, Math.floor(width));
   const h = Math.max(1, Math.floor(height));
-  const specVp = getSpectateViewport();
-  if (specVp && specVp.containerW > 0 && specVp.containerH > 0) {
-    const cw = Math.max(1, Math.floor(specVp.containerW));
-    const ch = Math.max(1, Math.floor(specVp.containerH));
-    if (canvas.width !== Math.floor(cw * dpr) || canvas.height !== Math.floor(ch * dpr)) {
-      canvas.width = Math.floor(cw * dpr);
-      canvas.height = Math.floor(ch * dpr);
-    }
-    canvas.style.width = `${cw}px`;
-    canvas.style.height = `${ch}px`;
-    const scale = Math.min(cw / w, ch / h);
-    const offsetX = (cw - w * scale) * 0.5;
-    const offsetY = (ch - h * scale) * 0.5;
-    const ctx = canvas.getContext('2d')!;
-    ctx.setTransform(scale * dpr, 0, 0, scale * dpr, offsetX * dpr, offsetY * dpr);
-    return { ctx, dpr };
-  }
   if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
     canvas.width = Math.floor(w * dpr);
     canvas.height = Math.floor(h * dpr);

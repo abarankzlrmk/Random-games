@@ -5,6 +5,7 @@ import {
   gameNow,
   gameRaf,
   isGameFastForwarding,
+  isReplayProtected,
 } from '../../utils/gameClock';
 import {
   FloatingTextSystem,
@@ -170,6 +171,11 @@ export function createOverchargeGaugeGame(
     texts.spawn(cx, cy - r * 0.56, label, '#fb923c', 1.15);
 
     if (stability <= 0) {
+      if (isReplayProtected()) {
+        stability = 1;
+        callbacks.onScoreChange(score, combo, getMultiplier(combo));
+        return false;
+      }
       endGame(failReason, true);
       return true;
     }
@@ -194,6 +200,14 @@ export function createOverchargeGaugeGame(
 
     // 1. Red Overload Zone: instant core explosion!
     if (needlePos >= RED_ZONE_START) {
+      if (isReplayProtected()) {
+        pressure = 0;
+        armedRedWall = false;
+        needleDir = -1;
+        relocateSweetSpot(true);
+        callbacks.onScoreChange(score, combo, getMultiplier(combo));
+        return;
+      }
       texts.spawn(cx, cy - r * 0.65, getCanvasStrings().redBlast, '#ef4444', 1.32);
       endGame(getCanvasStrings().redBlastReason, true);
       return;

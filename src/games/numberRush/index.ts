@@ -6,6 +6,7 @@ import {
   gameRaf,
   getCanvasPointerPos,
   isGameFastForwarding,
+  isReplayProtected,
   shouldIgnoreInputEvent,
 } from '../../utils/gameClock';
 import {
@@ -191,8 +192,17 @@ export function createNumberRushGame(
       callbacks.onScoreChange(score, combo, 1);
 
       if (lives <= 0) {
+        if (isReplayProtected()) {
+          lives = 1;
+          timer = Math.max(1, timer);
+          return;
+        }
         endGame(isEn() ? '3 wrong taps!' : '3 hatalı dokunuş!');
       } else if (timer <= 0) {
+        if (isReplayProtected()) {
+          startRound();
+          return;
+        }
         endGame(isEn() ? "Time's up!" : 'Süre doldu!');
       }
     }
@@ -258,6 +268,10 @@ export function createNumberRushGame(
 
     timer -= dt;
     if (timer <= 0) {
+      if (isReplayProtected()) {
+        startRound();
+        return;
+      }
       timer = 0;
       endGame(isEn() ? "Time's up!" : 'Süre doldu!');
     }

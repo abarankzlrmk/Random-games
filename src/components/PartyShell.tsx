@@ -170,6 +170,7 @@ export function PartyShell({
   const spectateStreamIdRef = useRef<string | null>(null);
   const spectateEventsByTickRef = useRef<Map<number, ReplayInputEvent[]>>(new Map());
   const spectateTargetTickRef = useRef<number>(0);
+  const spectateDeadAtTickRef = useRef<number | null>(null);
   const spectateLocalDeadTickRef = useRef<number | null>(null);
   const lastResyncReqAtRef = useRef<number>(0);
   const [spectateResyncNonce, setSpectateResyncNonce] = useState(0);
@@ -180,8 +181,6 @@ export function PartyShell({
     streamId: string;
     gameId: GameId;
     seed: string;
-    simW: number;
-    simH: number;
     roundIndex: number;
     totalRounds: number;
     baseScore: number;
@@ -552,8 +551,6 @@ export function PartyShell({
         streamId: s.streamId,
         gameId: s.gameId,
         seed: s.seed,
-        simW: s.simW,
-        simH: s.simH,
         roundIndex: s.roundIndex,
         totalRounds: s.totalRounds,
         baseScore: s.baseScore,
@@ -677,6 +674,7 @@ export function PartyShell({
     spectateStreamIdRef.current = null;
     spectateEventsByTickRef.current.clear();
     spectateTargetTickRef.current = 0;
+    spectateDeadAtTickRef.current = null;
     spectateLocalDeadTickRef.current = null;
     setSpectateStreamMeta(null);
     setSpectateLiveScore(0);
@@ -693,6 +691,7 @@ export function PartyShell({
       spectateEventsByTickRef.current = map;
       spectateTargetTickRef.current = Math.max(0, pkt.upToTick);
       spectateStreamIdRef.current = pkt.streamId;
+      spectateDeadAtTickRef.current = null;
       spectateLocalDeadTickRef.current = null;
       setSpectateFrozen(false);
       setSpectateLiveScore((prev) => Math.max(prev, pkt.score));
@@ -703,8 +702,6 @@ export function PartyShell({
         playerName: pkt.playerName,
         gameId: pkt.gameId,
         seed: pkt.seed,
-        simW: Math.max(240, Math.round(pkt.simW || 800)),
-        simH: Math.max(240, Math.round(pkt.simH || 520)),
         roundIndex: pkt.roundIndex,
         totalRounds: pkt.totalRounds,
         baseScore: pkt.baseScore,
@@ -742,7 +739,7 @@ export function PartyShell({
       }
       setSpectateLiveCombo((prev) => (prev === pkt.combo ? prev : pkt.combo));
       if (pkt.alive === false) {
-        setSpectateFrozen(true);
+        spectateDeadAtTickRef.current = pkt.upToTick;
       } else if (
         spectateLocalDeadTickRef.current !== null &&
         pkt.upToTick > spectateLocalDeadTickRef.current + 18
@@ -778,12 +775,16 @@ export function PartyShell({
       meta: spectateStreamMeta,
       eventsByTickRef: spectateEventsByTickRef,
       targetTickRef: spectateTargetTickRef,
+      deadAtTickRef: spectateDeadAtTickRef,
       onLiveScore: (total, combo) => {
         setSpectateLiveScore((prev) => (total > prev ? total : prev));
         setSpectateLiveCombo((prev) => (prev === combo ? prev : combo));
       },
       onGameOver: (atTick) => {
         spectateLocalDeadTickRef.current = atTick;
+        if (spectateDeadAtTickRef.current !== null) {
+          setSpectateFrozen(true);
+        }
       },
     });
   }, [screen, spectateStreamMeta, spectateResyncNonce]);
@@ -1176,16 +1177,11 @@ export function PartyShell({
           if (cancelled || screenRef.current !== 'playing') return;
           setLoadingEngine(false);
 
-          const initRect = container.getBoundingClientRect();
-          const initW = Math.max(240, Math.round(initRect.width || canvas.clientWidth || 800));
-          const initH = Math.max(240, Math.round(initRect.height || canvas.clientHeight || 520));
           const streamId = `${matchConfig.matchId}-r${roundIdx}`;
           const session = {
             streamId,
             gameId: gid,
             seed: roundSeed,
-            simW: initW,
-            simH: initH,
             roundIndex: roundIdx,
             totalRounds: matchConfig.games.length,
             baseScore: myTotalRef.current,
@@ -1280,7 +1276,10 @@ export function PartyShell({
           });
           activeInstance = inst;
           instanceRef.current = inst;
-          inst.resize(initW, initH);
+          const rect = container.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            inst.resize(rect.width, rect.height);
+          }
 
           detachRecorder = attachBroadcastInputRecorder(canvas, gid, clock.getTick, (ev) => {
             session.events.push(ev);
@@ -1308,18 +1307,11 @@ export function PartyShell({
           // Immediately push full sync if any spectator is already watching from previous round
           sendFullSyncRef.current();
 
-          let lastW = initW;
-          let lastH = initH;
           ro = new ResizeObserver(() => {
             if (cancelled) return;
             const r = container.getBoundingClientRect();
-            const nw = Math.max(240, Math.round(r.width));
-            const nh = Math.max(240, Math.round(r.height));
-            if (r.width > 0 && r.height > 0 && (Math.abs(nw - lastW) > 1 || Math.abs(nh - lastH) > 1)) {
-              lastW = nw;
-              lastH = nh;
-              inst.resize(nw, nh);
-              session.events.push({ t: clock.getTick(), k: 'rs', w: nw, h: nh });
+            if (r.width > 0 && r.height > 0) {
+              inst.resize(r.width, r.height);
             }
           });
           ro.observe(container);

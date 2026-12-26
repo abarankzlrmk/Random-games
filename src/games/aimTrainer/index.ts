@@ -6,6 +6,7 @@ import {
   gameRaf,
   getCanvasPointerPos,
   isGameFastForwarding,
+  isReplayProtected,
   shouldIgnoreInputEvent,
 } from '../../utils/gameClock';
 import {
@@ -193,6 +194,10 @@ export function createAimTrainerGame(
     texts.spawn(x, y - 10, label, '#ef4444', 1.05);
     callbacks.onScoreChange(score, combo, 1);
     if (lives <= 0) {
+      if (isReplayProtected()) {
+        lives = 1;
+        return;
+      }
       endGame(reason);
     }
   }

@@ -14,25 +14,29 @@ interface ClockSession {
   tick: number;
   nowMs: number;
   fastForwarding: boolean;
+  deadAtTick: number | null;
   nextRafId: number;
   callbacks: Map<number, FrameRequestCallback>;
 }
 
 let activeSession: ClockSession | null = null;
 
-export interface SpectateViewport {
-  containerW: number;
-  containerH: number;
+export function setReplayDeadAtTick(deadTick: number | null): void {
+  if (activeSession && activeSession.mode === 'replay') {
+    activeSession.deadAtTick = deadTick;
+  }
 }
 
-let activeSpectateViewport: SpectateViewport | null = null;
-
-export function setSpectateViewport(vp: SpectateViewport | null): void {
-  activeSpectateViewport = vp;
-}
-
-export function getSpectateViewport(): SpectateViewport | null {
-  return activeSpectateViewport;
+/**
+ * True during live spectating while the broadcaster is still provably alive
+ * (or well before their confirmed death tick). Prevents a 1–2px cross-device
+ * near-miss on the spectator's full-screen canvas from falsely freezing the run
+ * while the opponent is still playing.
+ */
+export function isReplayProtected(): boolean {
+  if (!activeSession || activeSession.mode !== 'replay') return false;
+  if (activeSession.deadAtTick === null) return true;
+  return activeSession.tick < activeSession.deadAtTick - 10;
 }
 
 const syntheticEvents = new WeakSet<Event>();
@@ -158,6 +162,7 @@ export interface DeterministicClockHandle {
   startBroadcastLoop: (onAfterTick?: (tick: number) => void) => () => void;
   startReplayLoop: (opts: {
     getTargetTick: () => number;
+    getDeadAtTick?: () => number | null;
     applyEventsAtTick: (tick: number) => void;
     onAfterRenderTick?: (tick: number) => void;
   }) => () => void;
@@ -172,6 +177,7 @@ export function installDeterministicClock(
     tick: 0,
     nowMs: 0,
     fastForwarding: false,
+    deadAtTick: null,
     nextRafId: 1,
     callbacks: new Map(),
   };
@@ -230,7 +236,7 @@ export function installDeterministicClock(
         window.cancelAnimationFrame(rafId);
       };
     },
-    startReplayLoop: ({ getTargetTick, applyEventsAtTick, onAfterRenderTick }) => {
+    startReplayLoop: ({ getTargetTick, getDeadAtTick, applyEventsAtTick, onAfterRenderTick }) => {
       let stopped = false;
       let rafId = 0;
       let lastReal = performance.now();
@@ -240,6 +246,9 @@ export function installDeterministicClock(
 
       const frame = (realNow: number) => {
         if (stopped || activeSession !== session) return;
+        if (getDeadAtTick) {
+          session.deadAtTick = getDeadAtTick();
+        }
         const realDt = Math.min(50, Math.max(0, realNow - lastReal));
         lastReal = realNow;
         const target = getTargetTick();
@@ -287,9 +296,14 @@ export function installDeterministicClock(
           }
         } else {
           accumulator = Math.min(accumulator, FIXED_STEP_MS * 0.5);
+          if (session.deadAtTick !== null && session.tick >= session.deadAtTick) {
+            onAfterRenderTick?.(session.tick);
+          }
         }
 
-        rafId = window.requestAnimationFrame(frame);
+        if (!stopped) {
+          rafId = window.requestAnimationFrame(frame);
+        }
       };
 
       rafId = window.requestAnimationFrame(frame);
@@ -304,7 +318,6 @@ export function installDeterministicClock(
       if (activeSession === session) {
         activeSession = null;
       }
-      activeSpectateViewport = null;
       arcadeAudio.setSuppressed(false);
     },
   };

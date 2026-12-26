@@ -5,6 +5,7 @@ import {
   gameNow,
   gameRaf,
   isGameFastForwarding,
+  isReplayProtected,
 } from '../../utils/gameClock';
 import {
   FloatingTextSystem,
@@ -209,6 +210,7 @@ export function createEchoGridGame(
         spawnTarget(true);
       }
     } else {
+      if (isReplayProtected()) return;
       particles.burst(center.x, center.y, '#f43f5e', 20, 'spark', 240);
       texts.spawn(center.x, center.y - 12, isEn() ? 'EMPTY!' : 'BOŞ HÜCRE!', '#f43f5e', 1.2);
       endGame(
@@ -243,9 +245,15 @@ export function createEchoGridGame(
 
     if (phase !== 'playing') return;
 
-    for (const target of targets) {
+    for (let i = targets.length - 1; i >= 0; i--) {
+      const target = targets[i];
       target.life -= dt;
       if (target.life <= 0) {
+        if (isReplayProtected()) {
+          targets.splice(i, 1);
+          spawnTarget(true);
+          continue;
+        }
         const c = getCellCenter(target.index);
         texts.spawn(c.x, c.y, isEn() ? 'EXPIRED!' : 'SÜRE DOLDU!', '#f43f5e', 1.2);
         endGame(

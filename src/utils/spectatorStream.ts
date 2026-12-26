@@ -7,7 +7,7 @@ import {
   dispatchReplayPointer,
   installDeterministicClock,
   isGameFastForwarding,
-  setSpectateViewport,
+  setReplayDeadAtTick,
   type DeterministicClockHandle,
 } from './gameClock';
 import { installScopedSeed } from './prng';
@@ -18,7 +18,6 @@ export type ReplayInputEvent =
   | { t: number; k: 'pu'; nx: number; ny: number }
   | { t: number; k: 'kd'; code: string }
   | { t: number; k: 'ku'; code: string }
-  | { t: number; k: 'rs'; w: number; h: number }
   | { t: number; k: 'restart' };
 
 export interface SpectateSyncPayload {
@@ -28,8 +27,6 @@ export interface SpectateSyncPayload {
   streamId: string;
   gameId: GameId;
   seed: string;
-  simW: number;
-  simH: number;
   roundIndex: number;
   totalRounds: number;
   baseScore: number;
@@ -209,8 +206,6 @@ export interface LiveSpectateStreamMeta {
   playerName: string;
   gameId: GameId;
   seed: string;
-  simW: number;
-  simH: number;
   roundIndex: number;
   totalRounds: number;
   baseScore: number;
@@ -219,8 +214,8 @@ export interface LiveSpectateStreamMeta {
 
 /**
  * Mounts the REAL mini-game engine directly onto the shell's existing full-screen `<canvas>`
- * at native Retina DPR, projecting the broadcaster's exact logical physics space (simW x simH)
- * so close-call hitboxes and timings match 100% bit-for-bit across any screen size.
+ * at 100% native edge-to-edge Retina resolution in read-only spectate mode.
+ * Zero separate viewer boxes, zero letterboxing, zero images/video.
  */
 export function mountLiveSpectateEngine(args: {
   canvas: HTMLCanvasElement;
@@ -228,32 +223,38 @@ export function mountLiveSpectateEngine(args: {
   meta: LiveSpectateStreamMeta;
   eventsByTickRef: { current: Map<number, ReplayInputEvent[]> };
   targetTickRef: { current: number };
+  deadAtTickRef: { current: number | null };
   onLiveScore?: (totalScore: number, combo: number) => void;
   onGameOver?: (atTick: number) => void;
 }): () => void {
-  const { canvas, container, meta, eventsByTickRef, targetTickRef, onLiveScore, onGameOver } = args;
+  const {
+    canvas,
+    container,
+    meta,
+    eventsByTickRef,
+    targetTickRef,
+    deadAtTickRef,
+    onLiveScore,
+    onGameOver,
+  } = args;
 
   let cancelled = false;
   let inst: MiniGameInstance | null = null;
   let stopLoop: (() => void) | null = null;
   let ro: ResizeObserver | null = null;
   let clock: DeterministicClockHandle | null = null;
+  let localGameOverFired = false;
 
   arcadeAudio.unlock();
 
   const restoreSeed = installScopedSeed(meta.seed);
   setActiveChaosModifiers(meta.chaos ?? undefined);
   clock = installDeterministicClock('replay');
+  setReplayDeadAtTick(deadAtTickRef.current);
 
-  let simW = Math.max(240, Math.round(meta.simW || 800));
-  let simH = Math.max(240, Math.round(meta.simH || 520));
-
-  const syncViewport = () => {
-    const rect = container.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      setSpectateViewport({ containerW: rect.width, containerH: rect.height });
-    }
-  };
+  const rect = container.getBoundingClientRect();
+  let curW = Math.max(240, Math.round(rect.width || canvas.clientWidth || 800));
+  let curH = Math.max(240, Math.round(rect.height || canvas.clientHeight || 520));
 
   // Drain any queued events with tick <= currentTick in ascending order (never strands an event!)
   const applyEventsUpToTick = (tick: number) => {
@@ -261,7 +262,6 @@ export function mountLiveSpectateEngine(args: {
     const map = eventsByTickRef.current;
     if (map.size === 0) return;
 
-    // Fast path: check exact tick when no stale past keys exist
     const pendingTicks: number[] = [];
     for (const k of map.keys()) {
       if (k <= tick) pendingTicks.push(k);
@@ -277,19 +277,15 @@ export function mountLiveSpectateEngine(args: {
         if (ev.k === 'act') {
           inst.triggerAction();
         } else if (ev.k === 'pd') {
-          dispatchReplayPointer(canvas, 'pointerdown', ev.nx, ev.ny, simW, simH);
+          dispatchReplayPointer(canvas, 'pointerdown', ev.nx, ev.ny, curW, curH);
         } else if (ev.k === 'pu') {
-          dispatchReplayPointer(window, 'pointerup', ev.nx, ev.ny, simW, simH);
+          dispatchReplayPointer(window, 'pointerup', ev.nx, ev.ny, curW, curH);
         } else if (ev.k === 'kd') {
           dispatchReplayKey('keydown', ev.code);
         } else if (ev.k === 'ku') {
           dispatchReplayKey('keyup', ev.code);
-        } else if (ev.k === 'rs') {
-          simW = Math.max(240, Math.round(ev.w));
-          simH = Math.max(240, Math.round(ev.h));
-          syncViewport();
-          inst.resize(simW, simH);
         } else if (ev.k === 'restart') {
+          localGameOverFired = false;
           inst.restart();
         }
       }
@@ -302,13 +298,9 @@ export function mountLiveSpectateEngine(args: {
     .then((factory) => {
       if (cancelled || !clock) return;
 
-      // Step 1: Set canvas layout size to broadcaster's exact simW x simH before factory reads clientWidth/Height
-      setSpectateViewport(null);
-      canvas.style.width = `${simW}px`;
-      canvas.style.height = `${simH}px`;
-
-      // Step 2: Enable native full-screen Retina projection before setupHiDPICanvas runs inside factory & resize
-      syncViewport();
+      const latestRect = container.getBoundingClientRect();
+      curW = Math.max(240, Math.round(latestRect.width || canvas.clientWidth || 800));
+      curH = Math.max(240, Math.round(latestRect.height || canvas.clientHeight || 520));
 
       inst = factory(canvas, {
         onStarted: () => {},
@@ -318,17 +310,24 @@ export function mountLiveSpectateEngine(args: {
           }
         },
         onGameOver: () => {
-          if (!cancelled && clock) {
+          if (!cancelled && clock && !localGameOverFired) {
+            localGameOverFired = true;
             onGameOver?.(clock.getTick());
           }
         },
       });
-      inst.resize(simW, simH);
+      inst.resize(curW, curH);
 
       ro = new ResizeObserver(() => {
         if (cancelled || !inst) return;
-        syncViewport();
-        inst.resize(simW, simH);
+        const r = container.getBoundingClientRect();
+        const nw = Math.max(240, Math.round(r.width));
+        const nh = Math.max(240, Math.round(r.height));
+        if (r.width > 0 && r.height > 0 && (Math.abs(nw - curW) > 1 || Math.abs(nh - curH) > 1)) {
+          curW = nw;
+          curH = nh;
+          inst.resize(curW, curH);
+        }
       });
       ro.observe(container);
 
@@ -342,7 +341,22 @@ export function mountLiveSpectateEngine(args: {
 
       stopLoop = clock.startReplayLoop({
         getTargetTick: () => targetTickRef.current,
+        getDeadAtTick: () => deadAtTickRef.current,
         applyEventsAtTick: applyEventsUpToTick,
+        onAfterRenderTick: (tick) => {
+          if (
+            !cancelled &&
+            !localGameOverFired &&
+            deadAtTickRef.current !== null &&
+            tick >= deadAtTickRef.current
+          ) {
+            localGameOverFired = true;
+            stopLoop?.();
+            stopLoop = null;
+            arcadeAudio.playFail();
+            onGameOver?.(tick);
+          }
+        },
       });
     })
     .catch(() => {
@@ -358,7 +372,6 @@ export function mountLiveSpectateEngine(args: {
     inst = null;
     clock?.destroy();
     clock = null;
-    setSpectateViewport(null);
     restoreSeed();
     resetChaosModifiers();
     canvas.style.width = '';

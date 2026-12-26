@@ -5,6 +5,7 @@ import {
   gameNow,
   gameRaf,
   isGameFastForwarding,
+  isReplayProtected,
 } from '../../utils/gameClock';
 import {
   FloatingTextSystem,
@@ -315,7 +316,7 @@ export function createRazorGapGame(
     const orbHitR = getOrbHitRadius();
     const hitR = dashTimer > 0 ? orbHitR - 1 : orbHitR;
 
-    if (minClearance < hitR) {
+    if (minClearance < hitR && !isReplayProtected()) {
       texts.spawn(g.x, cy - 64, getCanvasStrings().crushed, '#ef4444', 1.3);
       endGame(getCanvasStrings().crushedReason);
       return;

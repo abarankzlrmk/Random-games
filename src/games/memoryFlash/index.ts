@@ -6,6 +6,7 @@ import {
   gameRaf,
   getCanvasPointerPos,
   isGameFastForwarding,
+  isReplayProtected,
   shouldIgnoreInputEvent,
 } from '../../utils/gameClock';
 import {
@@ -152,6 +153,7 @@ export function createMemoryFlashGame(
         startRound();
       }
     } else {
+      if (isReplayProtected()) return;
       wrongCell = idx;
       particles.burst(center.x, center.y, '#f43f5e', 20, 'spark', 240);
       endGame(isEn() ? 'Wrong cell!' : 'Yanlış hücre!');
@@ -215,6 +217,10 @@ export function createMemoryFlashGame(
       difficulty.update(dt, round * 2, true, score);
       inputTimer -= dt;
       if (inputTimer <= 0) {
+        if (isReplayProtected()) {
+          startRound();
+          return;
+        }
         endGame(isEn() ? 'Time ran out!' : 'Süre doldu!');
       }
     }

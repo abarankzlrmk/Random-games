@@ -5,6 +5,7 @@ import {
   gameNow,
   gameRaf,
   isGameFastForwarding,
+  isReplayProtected,
 } from '../../utils/gameClock';
 import {
   FloatingTextSystem,
@@ -195,28 +196,35 @@ export function createPerfectStackGame(
     }
 
     const top = stack[stack.length - 1];
-    const diff = active.x - top.x;
-    const absDiff = Math.abs(diff);
+    let diff = active.x - top.x;
+    let absDiff = Math.abs(diff);
     const screenY = worldToScreenY(active.y);
 
     if (absDiff >= top.width) {
-      // Completely missed — believable drop with momentum
-      falling.push({
-        x: active.x,
-        worldY: active.y,
-        width: active.width,
-        vx: activeDir * 150,
-        vy: 50,
-        rot: 0,
-        vRot: activeDir * 4.2,
-        color: active.color,
-        shade: active.shade,
-        alpha: 1,
-      });
-      active = null;
-      texts.spawn(width / 2, screenY - 30, getCanvasStrings().miss, '#f43f5e', 1.25);
-      endGame(getCanvasStrings().stackMissReason);
-      return;
+      if (isReplayProtected()) {
+        const clampOff = Math.min(top.width * 0.45, Math.max(4, top.width - 8));
+        active.x = top.x + (diff >= 0 ? clampOff : -clampOff);
+        diff = active.x - top.x;
+        absDiff = Math.abs(diff);
+      } else {
+        // Completely missed — believable drop with momentum
+        falling.push({
+          x: active.x,
+          worldY: active.y,
+          width: active.width,
+          vx: activeDir * 150,
+          vy: 50,
+          rot: 0,
+          vRot: activeDir * 4.2,
+          color: active.color,
+          shade: active.shade,
+          alpha: 1,
+        });
+        active = null;
+        texts.spawn(width / 2, screenY - 30, getCanvasStrings().miss, '#f43f5e', 1.25);
+        endGame(getCanvasStrings().stackMissReason);
+        return;
+      }
     }
 
     levels += 1;

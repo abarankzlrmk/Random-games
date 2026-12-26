@@ -5,6 +5,7 @@ import {
   gameNow,
   gameRaf,
   isGameFastForwarding,
+  isReplayProtected,
 } from '../../utils/gameClock';
 import {
   FloatingTextSystem,
@@ -215,7 +216,7 @@ export function createTwinLaneGame(
           obstacles.splice(i, 1);
           continue;
         }
-        if (ob.kind === 'barrier' && sameLane) {
+        if (ob.kind === 'barrier' && sameLane && !isReplayProtected()) {
           texts.spawn(px, py - 24, isEn() ? 'CRASH!' : 'ÇARPTIN!', '#f43f5e', 1.25);
           endGame(isEn() ? 'Slammed into a laser barrier' : 'Lazer bariyere çarptın');
           return;

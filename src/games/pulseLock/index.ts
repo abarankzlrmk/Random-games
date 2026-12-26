@@ -5,6 +5,7 @@ import {
   gameNow,
   gameRaf,
   isGameFastForwarding,
+  isReplayProtected,
 } from '../../utils/gameClock';
 import {
   FloatingTextSystem,
@@ -169,7 +170,7 @@ export function createPulseLockGame(
     const hitX = cx + Math.cos(needleAngle) * r;
     const hitY = cy + Math.sin(needleAngle) * r;
 
-    if (diff > hitHalfSpan) {
+    if (diff > hitHalfSpan && !isReplayProtected()) {
       arcadeAudio.playMissCrack();
       texts.spawn(cx, cy - r - 28, getCanvasStrings().miss, '#f43f5e', 1.25);
       endGame(getCanvasStrings().pulseMissReason);

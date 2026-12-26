@@ -6,6 +6,7 @@ import {
   gameRaf,
   getCanvasPointerPos,
   isGameFastForwarding,
+  isReplayProtected,
   shouldIgnoreInputEvent,
 } from '../../utils/gameClock';
 import {
@@ -198,7 +199,7 @@ export function createSplitMindGame(
       const ox = getLaneX(ob.side, ob.lane);
       const px = ob.side === 'left' ? leftX : rightX;
 
-      if (Math.abs(ob.y - playerY) < hitRadius && Math.abs(ox - px) < 24) {
+      if (Math.abs(ob.y - playerY) < hitRadius && Math.abs(ox - px) < 24 && !isReplayProtected()) {
         particles.burst(px, playerY, '#f43f5e', 24, 'spark', 260);
         endGame(
           ob.side === 'left'

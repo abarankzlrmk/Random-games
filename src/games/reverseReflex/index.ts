@@ -6,6 +6,7 @@ import {
   gameRaf,
   getCanvasPointerPos,
   isGameFastForwarding,
+  isReplayProtected,
   shouldIgnoreInputEvent,
 } from '../../utils/gameClock';
 import {
@@ -197,6 +198,7 @@ export function createReverseReflexGame(
       callbacks.onScoreChange(score, combo, mult);
       nextArrow();
     } else {
+      if (isReplayProtected()) return;
       particles.burst(centerX, centerY, '#ef4444', 20, 'spark', 240);
       endGame(
         isReverse
@@ -304,6 +306,10 @@ export function createReverseReflexGame(
 
     timer -= dt;
     if (timer <= 0) {
+      if (isReplayProtected()) {
+        nextArrow();
+        return;
+      }
       timer = 0;
       endGame(isEn() ? "Time's up!" : 'Süre doldu!');
     }

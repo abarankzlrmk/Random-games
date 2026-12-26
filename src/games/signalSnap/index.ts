@@ -5,6 +5,7 @@ import {
   gameNow,
   gameRaf,
   isGameFastForwarding,
+  isReplayProtected,
 } from '../../utils/gameClock';
 import {
   FloatingTextSystem,
@@ -214,6 +215,7 @@ export function createSignalSnapGame(
     if (roundState === 'result') return;
 
     if (roundState === 'arming' || roundState === 'holding') {
+      if (isReplayProtected()) return;
       texts.spawn(
         width / 2,
         height * 0.44,
@@ -328,6 +330,10 @@ export function createSignalSnapGame(
     } else if (roundState === 'go') {
       goElapsed += dt;
       if (goElapsed >= deadlineSec) {
+        if (isReplayProtected()) {
+          startRound();
+          return;
+        }
         texts.spawn(
           width / 2,
           height * 0.44,

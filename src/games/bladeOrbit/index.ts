@@ -5,6 +5,7 @@ import {
   gameNow,
   gameRaf,
   isGameFastForwarding,
+  isReplayProtected,
 } from '../../utils/gameClock';
 import {
   FloatingTextSystem,
@@ -256,7 +257,7 @@ export function createBladeOrbitGame(
 
     // Check collision with existing blades using exact radial clearance
     const collided = stuck.some((s) => angleDist(s.angle, relAngle) < minAngle);
-    if (collided) {
+    if (collided && !isReplayProtected()) {
       flying = null;
       deflectBlade = {
         x: cx,

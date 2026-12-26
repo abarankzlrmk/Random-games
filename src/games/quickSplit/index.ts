@@ -6,6 +6,7 @@ import {
   gameRaf,
   getCanvasPointerPos,
   isGameFastForwarding,
+  isReplayProtected,
   shouldIgnoreInputEvent,
 } from '../../utils/gameClock';
 import {
@@ -186,6 +187,10 @@ export function createQuickSplitGame(
       callbacks.onScoreChange(score, combo, mult);
       nextPair();
     } else {
+      if (isReplayProtected()) {
+        nextPair();
+        return;
+      }
       particles.burst(cx, cy, '#f43f5e', 22, 'spark', 240);
       endGame(isEn() ? 'Smaller side picked!' : 'Küçük tarafı seçtin!');
     }
@@ -228,6 +233,10 @@ export function createQuickSplitGame(
       overdrive = diff.overdrive;
       timer -= dt;
       if (timer <= 0) {
+        if (isReplayProtected()) {
+          nextPair();
+          return;
+        }
         endGame(isEn() ? 'Too slow!' : 'Süre bitti!');
       }
     }
