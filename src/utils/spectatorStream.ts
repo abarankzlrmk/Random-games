@@ -44,6 +44,7 @@ export interface SpectateDeltaPayload {
   score: number;
   combo: number;
   alive?: boolean;
+  matchFinished?: boolean;
   upToTick: number;
   events: ReplayInputEvent[];
 }
@@ -53,17 +54,17 @@ export type SpectatePacket = SpectateSyncPayload | SpectateDeltaPayload;
 export interface SpectateFeed {
   push: (packet: SpectatePacket) => void;
   subscribe: (listener: (packet: SpectatePacket) => void) => () => void;
-  getLastSync: (playerId: string) => SpectateSyncPayload | null;
+  getLastSync: (playerId: string, maxAgeMs?: number) => SpectateSyncPayload | null;
   clear: () => void;
 }
 
 export function createSpectateFeed(): SpectateFeed {
   const listeners = new Set<(packet: SpectatePacket) => void>();
-  const lastSyncByPlayer = new Map<string, SpectateSyncPayload>();
+  const lastSyncByPlayer = new Map<string, { packet: SpectateSyncPayload; receivedAt: number }>();
   return {
     push: (packet) => {
       if (packet.kind === 'sync') {
-        lastSyncByPlayer.set(packet.playerId, packet);
+        lastSyncByPlayer.set(packet.playerId, { packet, receivedAt: Date.now() });
       }
       for (const cb of listeners) {
         cb(packet);
@@ -75,7 +76,12 @@ export function createSpectateFeed(): SpectateFeed {
         listeners.delete(listener);
       };
     },
-    getLastSync: (playerId) => lastSyncByPlayer.get(playerId) ?? null,
+    getLastSync: (playerId, maxAgeMs = 1500) => {
+      const entry = lastSyncByPlayer.get(playerId);
+      if (!entry) return null;
+      if (maxAgeMs > 0 && Date.now() - entry.receivedAt > maxAgeMs) return null;
+      return entry.packet;
+    },
     clear: () => {
       lastSyncByPlayer.clear();
     },
@@ -86,7 +92,7 @@ export const SPECTATE_INPUT_THROTTLE_MS = 22; // Immediate ~22ms-throttled push 
 export const SPECTATE_DELTA_INTERVAL_MS = 50; // Lightweight (~80B) tick-advance heartbeat for silky 60fps pacing
 export const SPECTATE_HEARTBEAT_MS = 2600;
 export const SPECTATE_EXPIRY_MS = 6500;
-export const SPECTATE_FINISH_FREEZE_MS = 750; // Smooth final-frame freeze before opening Result/Podium modal
+export const SPECTATE_FINISH_FREEZE_MS = 140; // Crisp death-impact beat before opening Result/Podium modal
 
 /**
  * Games that listen directly to native pointerdown/pointerup/keydown/keyup on canvas/window.

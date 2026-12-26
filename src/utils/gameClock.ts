@@ -271,12 +271,19 @@ export function installDeterministicClock(
           accumulator = 0;
           onAfterRenderTick?.(session.tick);
         } else if (behind > 0) {
-          // Adaptive micro-pacing: slight speed-up if buffer grows (>12), gentle slow-down if buffer thins (<=1)
-          const paceMultiplier = behind >= 14 ? 1.18 : behind <= 1 ? 0.9 : 1.0;
+          // Adaptive micro-pacing: fast-finish once broadcaster died, slight speed-up if buffer grows (>12), gentle slow-down if buffer thins (<=1)
+          const paceMultiplier =
+            session.deadAtTick !== null
+              ? 1.35
+              : behind >= 14
+                ? 1.18
+                : behind <= 1
+                  ? 0.9
+                  : 1.0;
           accumulator += realDt * paceMultiplier;
 
           let stepsToRun = 0;
-          const maxSteps = behind >= 16 ? 2 : 1;
+          const maxSteps = session.deadAtTick !== null || behind >= 16 ? 2 : 1;
           while (
             accumulator >= FIXED_STEP_MS - VSYNC_SNAP_EPS &&
             session.tick + stepsToRun < target &&

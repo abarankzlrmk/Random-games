@@ -150,6 +150,7 @@ export function RankedArenaShell({
   const [spectateStreamMeta, setSpectateStreamMeta] = useState<LiveSpectateStreamMeta | null>(null);
   const [spectateLiveCombo, setSpectateLiveCombo] = useState(0);
   const [spectateFrozen, setSpectateFrozen] = useState(false);
+  const [spectateMatchDone, setSpectateMatchDone] = useState(false);
   const spectateFeedRef = useRef<SpectateFeed | null>(null);
   if (!spectateFeedRef.current) {
     spectateFeedRef.current = createSpectateFeed();
@@ -158,7 +159,10 @@ export function RankedArenaShell({
   const spectateEventsByTickRef = useRef<Map<number, ReplayInputEvent[]>>(new Map());
   const spectateTargetTickRef = useRef<number>(0);
   const spectateDeadAtTickRef = useRef<number | null>(null);
+  const spectateMatchFinishedRef = useRef<boolean>(false);
   const spectateLocalDeadTickRef = useRef<number | null>(null);
+  const spectateFrozenRef = useRef(false);
+  spectateFrozenRef.current = spectateFrozen;
   const lastResyncReqAtRef = useRef<number>(0);
   const [spectateResyncNonce, setSpectateResyncNonce] = useState(0);
   const spectatorActiveUntilRef = useRef<number>(0);
@@ -175,7 +179,9 @@ export function RankedArenaShell({
     lastSentTick: number;
   } | null>(null);
   const sendFullSyncRef = useRef<() => void>(() => {});
-  const flushDeltaRef = useRef<(opts?: { force?: boolean; alive?: boolean }) => void>(() => {});
+  const flushDeltaRef = useRef<
+    (opts?: { force?: boolean; alive?: boolean; matchFinished?: boolean }) => void
+  >(() => {});
   const lastDeltaFlushAtRef = useRef(0);
   const pendingStartTapRef = useRef(false);
   const stageStartedRef = useRef(false);
@@ -420,6 +426,8 @@ export function RankedArenaShell({
       setRivalLiveScore(0);
       setStageStats([]);
       spectatorActiveUntilRef.current = 0;
+      spectateFeedRef.current?.clear();
+      setSpectateMatchDone(false);
       playMatchFound();
       setView('playing');
     },
@@ -500,7 +508,7 @@ export function RankedArenaShell({
       const active = matchRef.current;
       if (!active || viewRef.current === 'result' || viewRef.current === 'spectating') return;
 
-      flushDeltaRef.current({ force: true, alive: false });
+      flushDeltaRef.current({ force: true, alive: false, matchFinished: true });
       instanceRef.current?.destroy();
       instanceRef.current = null;
       restoreSeedRef.current?.();
@@ -899,7 +907,7 @@ export function RankedArenaShell({
               if (stageIdx + 1 >= gamesList.length) {
                 void finishMatchRef.current(nextAcc, { stages: nextStats });
               } else {
-                flushDeltaRef.current({ force: true, alive: false });
+                flushDeltaRef.current({ force: true, alive: false, matchFinished: false });
                 arcadeAudio.playStageClear();
                 setStageIdx((i) => i + 1);
                 setView('intermission');
@@ -1051,7 +1059,7 @@ export function RankedArenaShell({
     };
     sendFullSyncRef.current = sendFullSync;
 
-    const flushDelta = (opts?: { force?: boolean; alive?: boolean }) => {
+    const flushDelta = (opts?: { force?: boolean; alive?: boolean; matchFinished?: boolean }) => {
       if (Date.now() >= spectatorActiveUntilRef.current) return;
       const perfNow = performance.now();
       if (!opts?.force && perfNow - lastDeltaFlushAtRef.current < SPECTATE_INPUT_THROTTLE_MS) {
@@ -1078,6 +1086,7 @@ export function RankedArenaShell({
         score: getCurTotal(),
         combo: stageComboRef.current,
         alive: opts?.alive ?? true,
+        matchFinished: opts?.matchFinished,
         upToTick: sealedTick,
         events: unsent,
       });
@@ -1093,16 +1102,17 @@ export function RankedArenaShell({
     };
   }, [matchIdForSpectate, matchModeForSpectate, stageIdx, user?.id, view]);
 
-  // Smoothly freeze the final frame briefly, then open the Duel Result modal once rival finishes
+  // Snappy transition to Duel Result modal right after rival crashes/finishes (matching local death speed)
   useEffect(() => {
     if (view !== 'spectating') return;
-    if (!matchIdForSpectate || rivalFinishedForSpectate) {
+    if (!matchIdForSpectate || rivalFinishedForSpectate || spectateMatchDone) {
+      const delayMs = spectateFrozenRef.current ? 70 : SPECTATE_FINISH_FREEZE_MS;
       const tid = window.setTimeout(() => {
         setView('result');
-      }, SPECTATE_FINISH_FREEZE_MS);
+      }, delayMs);
       return () => window.clearTimeout(tid);
     }
-  }, [matchIdForSpectate, rivalFinishedForSpectate, view]);
+  }, [matchIdForSpectate, rivalFinishedForSpectate, spectateMatchDone, view]);
 
   // Spectator heartbeat & cleanup while watching opponent finish (stable across match row updates)
   useEffect(() => {
@@ -1137,10 +1147,12 @@ export function RankedArenaShell({
     spectateEventsByTickRef.current.clear();
     spectateTargetTickRef.current = 0;
     spectateDeadAtTickRef.current = null;
+    spectateMatchFinishedRef.current = false;
     spectateLocalDeadTickRef.current = null;
     setSpectateStreamMeta(null);
     setSpectateLiveCombo(0);
     setSpectateFrozen(false);
+    setSpectateMatchDone(false);
 
     const ingestSync = (pkt: SpectateSyncPayload) => {
       const map = new Map<number, ReplayInputEvent[]>();
@@ -1153,8 +1165,10 @@ export function RankedArenaShell({
       spectateTargetTickRef.current = Math.max(0, pkt.upToTick);
       spectateStreamIdRef.current = pkt.streamId;
       spectateDeadAtTickRef.current = null;
+      spectateMatchFinishedRef.current = false;
       spectateLocalDeadTickRef.current = null;
       setSpectateFrozen(false);
+      setSpectateMatchDone(false);
       if (pkt.score > 0) setRivalLiveScore((prev) => Math.max(prev, pkt.score));
       setSpectateLiveCombo(pkt.combo);
       setSpectateResyncNonce((n) => n + 1);
@@ -1174,7 +1188,18 @@ export function RankedArenaShell({
       if (pkt.playerId !== oppIdForSpectate) return;
       if (pkt.kind === 'sync') {
         if (spectateStreamIdRef.current === pkt.streamId) {
-          spectateTargetTickRef.current = Math.max(spectateTargetTickRef.current, pkt.upToTick);
+          const prevTarget = spectateTargetTickRef.current;
+          if (pkt.upToTick > prevTarget) {
+            const map = spectateEventsByTickRef.current;
+            for (const ev of pkt.events) {
+              if (ev.t > prevTarget) {
+                const arr = map.get(ev.t);
+                if (arr) arr.push(ev);
+                else map.set(ev.t, [ev]);
+              }
+            }
+            spectateTargetTickRef.current = pkt.upToTick;
+          }
           return;
         }
         ingestSync(pkt);
@@ -1201,6 +1226,9 @@ export function RankedArenaShell({
       setSpectateLiveCombo((prev) => (prev === pkt.combo ? prev : pkt.combo));
       if (pkt.alive === false) {
         spectateDeadAtTickRef.current = pkt.upToTick;
+        if (pkt.matchFinished) {
+          spectateMatchFinishedRef.current = true;
+        }
       } else if (
         spectateLocalDeadTickRef.current !== null &&
         pkt.upToTick > spectateLocalDeadTickRef.current + 18
@@ -1244,6 +1272,9 @@ export function RankedArenaShell({
         spectateLocalDeadTickRef.current = atTick;
         if (spectateDeadAtTickRef.current !== null) {
           setSpectateFrozen(true);
+          if (spectateMatchFinishedRef.current) {
+            setSpectateMatchDone(true);
+          }
         }
       },
     });
@@ -1256,6 +1287,7 @@ export function RankedArenaShell({
       return;
     }
     if ((viewRef.current === 'playing' || viewRef.current === 'intermission') && matchRef.current) {
+      flushDeltaRef.current({ force: true, alive: false, matchFinished: true });
       const currentTotal =
         matchRef.current.mode === 'marathon'
           ? accumulatedRef.current + stageScoreRef.current
@@ -1276,7 +1308,7 @@ export function RankedArenaShell({
         return;
       }
       if ((e.code === 'Space' || e.code === 'ArrowUp') && viewRef.current === 'playing') {
-        if (currentGameId === 'reverse-reflex' && stageStarted && e.code === 'ArrowUp') return;
+        if (currentGameId === 'reverse-reflex' && e.code === 'ArrowUp') return;
         if (e.repeat) return;
         e.preventDefault();
         if (performance.now() < swallowUntilRef.current) return;
@@ -2318,31 +2350,40 @@ export function RankedArenaShell({
                 </div>
               )}
 
-              {/* Minimal floating spectator pill over the exact same full-screen game canvas */}
+              {/* Subtle full-screen edge glow + clear centered floating spectator pill */}
               {isSpectating && (
-                <div className="absolute right-3 top-3 z-20 flex items-center gap-2 rounded-full border border-white/15 bg-zinc-950/75 pl-2.5 pr-1.5 py-1 text-white shadow-xl backdrop-blur-md max-w-[calc(100%-1.5rem)]">
-                  <span
-                    className={`h-2 w-2 shrink-0 rounded-full ${
-                      spectateFrozen ? 'bg-amber-400' : 'bg-rose-500 animate-pulse'
-                    }`}
-                  />
-                  <Eye className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
-                  <span className="truncate max-w-[140px] sm:max-w-[200px] text-xs font-bold">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-10 ring-2 ring-inset ring-indigo-400/40 shadow-[inset_0_0_32px_rgba(99,102,241,0.18)]"
+                />
+              )}
+              {isSpectating && (
+                <div className="absolute left-1/2 top-4 z-20 -translate-x-1/2 flex items-center gap-2.5 rounded-full border border-indigo-400/50 bg-zinc-950/85 pl-3.5 pr-2 py-2 text-white shadow-[0_8px_28px_rgba(0,0,0,0.5),0_0_24px_rgba(99,102,241,0.3)] backdrop-blur-md max-w-[calc(100%-1.5rem)]">
+                  <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-rose-500/20 border border-rose-400/40 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-rose-200">
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        spectateFrozen ? 'bg-amber-400' : 'bg-rose-500 animate-pulse'
+                      }`}
+                    />
+                    {lang === 'en' ? 'LIVE' : 'CANLI'}
+                  </span>
+                  <Eye className="h-4 w-4 shrink-0 text-indigo-300" />
+                  <span className="truncate max-w-[150px] sm:max-w-[240px] text-sm font-extrabold tracking-tight">
                     {lang === 'en' ? `Spectating: ${specDisplayName}` : `İzleniyor: ${specDisplayName}`}
                   </span>
-                  <span className="font-mono-num text-xs font-extrabold text-emerald-400 shrink-0">
+                  <span className="font-mono-num text-sm font-black text-emerald-400 shrink-0">
                     {formatNumber(rivalLiveScore, lang)}
                   </span>
                   {spectateLiveCombo >= 2 && (
-                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-amber-300">
-                      <Flame className="h-2.5 w-2.5" />
+                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-500/20 border border-amber-400/30 px-2 py-0.5 font-mono-num text-xs font-extrabold text-amber-300">
+                      <Flame className="h-3 w-3" />
                       x{spectateLiveCombo}
                     </span>
                   )}
                   <button
                     type="button"
                     onClick={() => setView('result')}
-                    className="ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-white/12 hover:bg-white/22 px-2.5 py-1 text-[10px] font-bold text-zinc-100 transition-colors"
+                    className="ml-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-3 py-1 text-xs font-bold text-white transition-colors"
                   >
                     <span>{lang === 'en' ? 'Results' : 'Sonuç'}</span>
                   </button>
@@ -2350,7 +2391,7 @@ export function RankedArenaShell({
               )}
 
               {isSpectating && oppSilentSec >= 10 && (
-                <div className="absolute left-1/2 top-16 z-20 -translate-x-1/2 flex flex-col items-center gap-2 px-3">
+                <div className="absolute left-1/2 top-20 z-20 -translate-x-1/2 flex flex-col items-center gap-2 px-3">
                   <div className="rounded-full border border-amber-400/50 bg-zinc-950/85 px-3.5 py-1.5 text-xs font-bold text-amber-200 shadow-lg backdrop-blur-md whitespace-nowrap">
                     {lang === 'en'
                       ? `Opponent disconnected… (${Math.max(0, FORFEIT_DISCONNECT_SEC - oppSilentSec)}s)`
@@ -2405,7 +2446,9 @@ export function RankedArenaShell({
                   isSpectating
                     ? undefined
                     : () => {
+                        if (performance.now() < swallowUntilRef.current) return;
                         if (viewRef.current === 'playing' && !stageStartedRef.current) {
+                          if (NATIVE_POINTER_GAMES.has(currentGameId)) return;
                           if (instanceRef.current) {
                             const s = replayBroadcastRef.current;
                             if (s) {
@@ -2534,7 +2577,7 @@ export function RankedArenaShell({
                   <div className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-700 dark:text-sky-300">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     <span>
-                      {submittingResult
+                      {submittingResult || spectateMatchDone
                         ? t.syncing
                         : oppSilentSec >= 10
                           ? lang === 'en'
